@@ -154,6 +154,7 @@ public final class SSHTransport: @unchecked Sendable {
     public func terminalArguments(for host: HostProfile, tmuxSession: String? = nil, multiplexer: MultiplexerAttachment? = nil, graphicsCompatible: Bool = false, currentDirectory: String? = nil) throws -> [String] {
         var result = try options(for: host) + ["-tt", host.address]
         if let tmuxSession { result += [RemoteTmuxCommand.attach(session: tmuxSession)] }
+        else if let multiplexer, multiplexer.kind == .herdr, usesWindowsShell(host) { result += [HostMonitorService.powershell(MultiplexerService.windowsAttachScript(multiplexer))] }
         else if let multiplexer { result += ["/bin/sh -c " + RemotePath.quote(MultiplexerService.attachScript(multiplexer))] }
         else if let currentDirectory, TerminalDirectory.validPath(currentDirectory), graphicsCompatible {
             let directory = RemotePath.quote(currentDirectory)
@@ -181,14 +182,17 @@ public final class SSHTransport: @unchecked Sendable {
     public func run(_ host: HostProfile, command: String, input: Data?, cancellation: CancellationFlag, timeout: TimeInterval, outputLimit: Int) throws -> CommandResult {
         try ProcessRunner.run(executable: "/usr/bin/ssh", arguments: options(for: host) + [host.address, command], environment: environment(for: host), cancellation: cancellation, timeout: timeout, outputLimit: outputLimit, input: input)
     }
-    public func requirePosixShell(_ host: HostProfile, cancellation: CancellationFlag = CancellationFlag()) throws {
+    /// `tool` 为提示中的工具名（tmux、Zellij、herdr），默认 tmux。
+    public func requirePosixShell(_ host: HostProfile, tool: String = "tmux", cancellation: CancellationFlag = CancellationFlag()) throws {
         guard try supportsPosixShell(host, cancellation: cancellation) else {
-            guard shellLock.withLock({ windowsHosts.contains(connectionDigest(host)) }) else {
-                throw WorkbenchError.message(L10n.text("目标 SSH 没有可用的 /bin/sh，无法执行 tmux 管理；普通终端仍可使用。"))
+            guard usesWindowsShell(host) else {
+                throw WorkbenchError.message(L10n.text("目标 SSH 没有可用的 /bin/sh，无法执行 \(tool) 管理；普通终端仍可使用。"))
             }
-            throw WorkbenchError.message(L10n.text("当前 SSH 使用 Windows 原生 Shell，不能直接管理 tmux。请打开普通终端；如需 tmux，请连接已配置的 Linux 或 WSL SSH 服务。"))
+            throw WorkbenchError.message(L10n.text("当前 SSH 使用 Windows 原生 Shell，不能直接管理 \(tool)。请打开普通终端；如需 \(tool)，请连接已配置的 Linux 或 WSL SSH 服务。"))
         }
     }
+    /// 已由 `supportsPosixShell` 探测为 Windows 原生 Shell（PowerShell 可用）；未探测时为 false。
+    public func usesWindowsShell(_ host: HostProfile) -> Bool { shellLock.withLock { windowsHosts.contains(connectionDigest(host)) } }
     public func supportsPosixShell(_ host: HostProfile, cancellation: CancellationFlag = CancellationFlag()) throws -> Bool {
         try cancellation.check()
         let key = connectionDigest(host)

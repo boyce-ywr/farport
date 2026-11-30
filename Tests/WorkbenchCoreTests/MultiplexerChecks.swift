@@ -16,6 +16,11 @@ func checkMultiplexers() throws {
     try expect(herdr.map(\.name) == ["default", "x"] && herdr.map(\.running) == [true, false], "herdr 会话列表解析运行状态并忽略非法名称")
     let dirs = MultiplexerParsing.herdrSessions(#"{"sessions":[{"name":"default","running":false,"session_dir":"/u/.config/herdr"},{"name":"w","running":false,"session_dir":"/u/.config/herdr/sessions/w"},{"name":"r","running":true,"session_dir":"/u/.config/herdr/sessions/r"}]}"#)
     try expect(dirs.map(\.renamable) == [false, true, false] && dirs[1].directory == "/u/.config/herdr/sessions/w", "herdr 仅已停止的非 default 会话可重命名")
+    let windowsDirs = MultiplexerParsing.herdrSessions(#"{"sessions":[{"name":"default","running":false,"session_dir":"C:\\Users\\a\\AppData\\Roaming\\herdr"},{"name":"w","running":false,"session_dir":"C:\\Users\\a\\AppData\\Roaming\\herdr\\sessions\\w"}]}"#)
+    try expect(windowsDirs.map(\.renamable) == [false, true], "Windows 的 herdr 会话目录以反斜杠分隔时同样判断可否重命名")
+    let windowsAttach = MultiplexerService.windowsAttachScript(MultiplexerAttachment(kind: .herdr, session: "it's"))
+    try expect(windowsAttach.contains("session attach 'it''s'") && windowsAttach.contains("exit 127") && windowsAttach.contains(#"Programs\Herdr\bin\herdr.exe"#), "Windows herdr 附着按 PowerShell 引用会话名，并在 PATH 与官方安装目录都找不到时退出 127")
+    try expect(MultiplexerService.windowsAttachScript(MultiplexerAttachment(kind: .herdr, session: "w", create: true)).contains("--session 'w'"), "Windows herdr 新建经 --session 在终端中创建")
     try expect(MultiplexerSession(kind: .zellij, name: "z", running: true).renamable && !MultiplexerSession(kind: .zellij, name: "z", running: false).renamable, "Zellij 仅运行中会话可重命名")
     let herdrPanes = MultiplexerParsing.herdrPanes(workspaces: #"{"result":{"workspaces":[{"workspace_id":"w1","label":"proj"}]}}"#,
         panes: #"{"result":{"panes":[{"pane_id":"w1:p2","workspace_id":"w1","tab_id":"w1:t3","cwd":"/a","foreground_cwd":"/b","focused":true,"agent":"claude","agent_status":"working","terminal_title_stripped":"Claude Code"}]}}"#, session: "default")

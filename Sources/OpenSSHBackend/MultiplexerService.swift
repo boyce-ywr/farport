@@ -43,14 +43,55 @@ public struct MultiplexerService: Sendable {
         case (.tmux, _): return script(.tmux, "exec \(exe) attach-session -t \(name)")
         }
     }
+    /// Windows 原生 Shell 上的 herdr（仅 herdr 支持 Windows）：PowerShell 前置段先从 PATH、再从官方安装目录发现 herdr.exe，找不到时退出码 127。
+    /// `farport_herdr 参数…` 运行 herdr 并把输出统一以 UTF-8 写出，退出码存入 `$farport_code`。
+    static let windowsPrelude = #"""
+    $ProgressPreference = 'SilentlyContinue'
+    [Console]::OutputEncoding = [System.Text.Encoding]::UTF8
+    $farport_mux = Get-Command herdr.exe -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1 -ExpandProperty Source
+    if (-not $farport_mux -and $env:LOCALAPPDATA) {
+        $farport_candidate = Join-Path $env:LOCALAPPDATA 'Programs\Herdr\bin\herdr.exe'
+        if (Test-Path -LiteralPath $farport_candidate -PathType Leaf) { $farport_mux = $farport_candidate }
+    }
+    if (-not $farport_mux) {
+        [Console]::Error.WriteLine('Farport: 未找到可执行的 herdr；已检查 PATH 与 %LOCALAPPDATA%\Programs\Herdr\bin。')
+        exit 127
+    }
+    $global:farport_code = 0
+    function farport_herdr {
+        $farport_all = @(& $farport_mux @args 2>&1)
+        $global:farport_code = $LASTEXITCODE
+        $farport_err = @($farport_all | Where-Object { $_ -is [System.Management.Automation.ErrorRecord] } | ForEach-Object { $_.Exception.Message })
+        $farport_out = @($farport_all | Where-Object { $_ -isnot [System.Management.Automation.ErrorRecord] })
+        if ($farport_out.Count) { [Console]::Out.Write(($farport_out -join "`n") + "`n") }
+        if ($farport_err.Count) { [Console]::Error.Write(($farport_err -join "`n") + "`n") }
+    }
+    """#
+    static func windowsScript(_ body: String) -> String { windowsPrelude + "\n" + body }
+    /// PowerShell 单引号字面量。
+    static func powershellQuote(_ value: String) -> String { "'" + value.replacingOccurrences(of: "'", with: "''") + "'" }
+    /// 运行一次 herdr 并以其退出码结束。
+    static func windowsInvoke(_ arguments: [String]) -> String { "farport_herdr " + arguments.map(powershellQuote).joined(separator: " ") + "\nexit $global:farport_code" }
+    /// Windows 终端标签中执行的 herdr 附着脚本：直接运行 herdr，让其占用 SSH 分配的终端。
+    public static func windowsAttachScript(_ attachment: MultiplexerAttachment) -> String {
+        let name = powershellQuote(attachment.session)
+        return windowsScript((attachment.create ? "& $farport_mux --session \(name)" : "& $farport_mux session attach \(name)") + "\nexit $LASTEXITCODE")
+    }
     /// 本机终端与命令不继承外层多路复用器的环境变量，避免工具误判为嵌套会话。
     public static func isolatedEnvironment(_ environment: [String: String]) -> [String: String] {
         environment.filter { key, _ in !(key == "TMUX" || key == "TMUX_PANE" || key.hasPrefix("ZELLIJ") || key.hasPrefix("HERDR_")) }
     }
 
-    func run(_ command: String, cancellation: CancellationFlag, timeout: TimeInterval = 20) throws -> CommandResult {
+    /// `windows` 为 Windows 原生 Shell 上等价的 PowerShell 片段（仅 herdr 提供）；为 nil 时 Windows 主机提示不支持。
+    /// Windows 输出的换行统一为 `\n`。
+    func run(_ command: String, windows: String? = nil, cancellation: CancellationFlag, timeout: TimeInterval = 20) throws -> CommandResult {
         if let host {
-            try transport.requirePosixShell(host, cancellation: cancellation)
+            if let windows, try !transport.supportsPosixShell(host, cancellation: cancellation), transport.usesWindowsShell(host) {
+                let result = try transport.run(host, command: HostMonitorService.powershell(Self.windowsScript(windows)), cancellation: cancellation, timeout: timeout)
+                let text = result.text.replacingOccurrences(of: "\r\n", with: "\n")
+                return CommandResult(output: Data(text.utf8), error: result.error.replacingOccurrences(of: "\r\n", with: "\n").trimmingCharacters(in: .newlines), status: result.status)
+            }
+            try transport.requirePosixShell(host, tool: kind.title, cancellation: cancellation)
             return try transport.run(host, command: Self.wrap(kind, command), cancellation: cancellation, timeout: timeout)
         }
         let configuration = try LocalShellConfiguration()
@@ -59,7 +100,7 @@ public struct MultiplexerService: Sendable {
     }
 
     public func availability(cancellation: CancellationFlag = CancellationFlag()) throws -> Availability {
-        let result = try run("\(Self.executableReference) " + (kind == .tmux ? "-V" : "--version"), cancellation: cancellation, timeout: 15)
+        let result = try run("\(Self.executableReference) " + (kind == .tmux ? "-V" : "--version"), windows: kind == .herdr ? Self.windowsInvoke(["--version"]) : nil, cancellation: cancellation, timeout: 15)
         if result.status == 127 { return .missing }
         let text = try result.checked().text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard let version = MultiplexerKind.parseVersion(text) else { return .outdated(text) }
@@ -75,7 +116,7 @@ public struct MultiplexerService: Sendable {
             if result.status != 0, (result.text + result.error).contains("No active zellij sessions") { return [] }
             return MultiplexerParsing.zellijSessions(try result.checked().text)
         case .herdr:
-            return MultiplexerParsing.herdrSessions(try run("\(exe) session list --json", cancellation: cancellation).checked().text)
+            return MultiplexerParsing.herdrSessions(try run("\(exe) session list --json", windows: Self.windowsInvoke(["session", "list", "--json"]), cancellation: cancellation).checked().text)
         case .tmux: return []
         }
     }
@@ -93,7 +134,12 @@ public struct MultiplexerService: Sendable {
             default: return "printf '\\n%s %s\\n' \(marker) \(index); \(exe) --session \(name) workspace list 2>/dev/null; printf '\\n%s-\\n' \(marker); \(exe) --session \(name) pane list 2>/dev/null"
             }
         }.joined(separator: "; ")
-        let output = try run(commands + "; :", cancellation: cancellation, timeout: 30).checked().text
+        // Windows（仅 herdr）：同样的分隔标记，单个会话失败不影响其他会话。
+        let windows = kind != .herdr ? nil : running.enumerated().map { index, session -> String in
+            let name = Self.powershellQuote(session.name)
+            return "[Console]::Out.Write(\"`n\(marker) \(index)`n\")\nfarport_herdr --session \(name) workspace list\n[Console]::Out.Write(\"`n\(marker)-`n\")\nfarport_herdr --session \(name) pane list"
+        }.joined(separator: "\n") + "\nexit 0"
+        let output = try run(commands + "; :", windows: windows, cancellation: cancellation, timeout: 30).checked().text
         var result: [MultiplexerPane] = []
         for chunk in output.components(separatedBy: "\n" + marker + " ").dropFirst() {
             guard let newline = chunk.firstIndex(of: "\n"), let index = Int(chunk[..<newline]), running.indices.contains(index) else { continue }
@@ -147,7 +193,14 @@ public struct MultiplexerService: Sendable {
         }
         let target = RemotePath.join(RemotePath.parent(directory), name)
         let from = RemotePath.quote(directory), to = RemotePath.quote(target)
-        _ = try run("[ -d \(from) ] && [ -f \(from)/session.json ] && [ ! -e \(to) ] && [ ! -L \(to) ] || exit 3; mv \(from) \(to)", cancellation: cancellation).checked()
+        let windowsFrom = Self.powershellQuote(directory), newName = Self.powershellQuote(name)
+        let windows = """
+        $from = \(windowsFrom); $to = Join-Path (Split-Path -Parent $from) \(newName)
+        if (-not (Test-Path -LiteralPath $from -PathType Container) -or -not (Test-Path -LiteralPath (Join-Path $from 'session.json') -PathType Leaf) -or (Test-Path -LiteralPath $to)) { exit 3 }
+        Move-Item -LiteralPath $from -Destination $to -ErrorAction Stop
+        exit 0
+        """
+        _ = try run("[ -d \(from) ] && [ -f \(from)/session.json ] && [ ! -e \(to) ] && [ ! -L \(to) ] || exit 3; mv \(from) \(to)", windows: windows, cancellation: cancellation).checked()
         let after = try sessions(cancellation: cancellation)
         guard after.contains(where: { $0.name == name && !$0.running }), !after.contains(where: { $0.name == session }) else {
             throw WorkbenchError.message(L10n.text("herdr 会话重命名后列表未更新，请刷新后确认。"))
@@ -156,7 +209,7 @@ public struct MultiplexerService: Sendable {
     /// 停止 herdr 会话：结束其中全部进程，保留布局记录，之后可恢复。
     public func stop(session: String, cancellation: CancellationFlag = CancellationFlag()) throws {
         guard kind == .herdr else { return }
-        _ = try run("\(Self.executableReference) session stop \(RemotePath.quote(session)) --json", cancellation: cancellation).checked()
+        _ = try run("\(Self.executableReference) session stop \(RemotePath.quote(session)) --json", windows: Self.windowsInvoke(["session", "stop", session, "--json"]), cancellation: cancellation).checked()
         guard try sessions(cancellation: cancellation).contains(where: { $0.name == session && !$0.running }) else {
             throw WorkbenchError.message(L10n.text("herdr 会话仍在运行，请刷新后确认。"))
         }
@@ -168,8 +221,8 @@ public struct MultiplexerService: Sendable {
         case .zellij:
             _ = try run("\(exe) delete-session --force \(name)", cancellation: cancellation).checked()
         case .herdr:
-            if session.running { _ = try run("\(exe) session stop \(name) --json", cancellation: cancellation).checked() }
-            _ = try run("\(exe) session delete \(name) --json", cancellation: cancellation).checked()
+            if session.running { _ = try run("\(exe) session stop \(name) --json", windows: Self.windowsInvoke(["session", "stop", session.name, "--json"]), cancellation: cancellation).checked() }
+            _ = try run("\(exe) session delete \(name) --json", windows: Self.windowsInvoke(["session", "delete", session.name, "--json"]), cancellation: cancellation).checked()
         case .tmux: break
         }
         if try sessions(cancellation: cancellation).contains(where: { $0.name == session.name }) {

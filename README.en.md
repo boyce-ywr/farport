@@ -132,7 +132,7 @@ Version 0.1.18 also supports **copying after releasing a normal mouse selection*
 
 **Where does my data go?** Host settings and transfer records stay on your Mac; credentials use macOS Keychain. Transfers go to the destination you choose. HTML preview URLs listen only on localhost but carry a temporary access token—do not share them. More detail is in the [usage guide](docs/usage.md) (Chinese).
 
-**Can I connect to Windows?** The client runs on macOS and can connect to Windows OpenSSH. Native CMD sessions, Chinese input/output, connection tests, and SFTP have live validation. Native Windows shells do not support this tmux manager; use a configured Linux/WSL SSH service for tmux. Farport does not change the default shell. See release notes for validation of other Windows features.
+**Can I connect to Windows?** The client runs on macOS and can connect to Windows OpenSSH. Native CMD sessions, Chinese input/output, connection tests, and SFTP have live validation. On native Windows shells Farport can manage herdr (through PowerShell; herdr 0.9+ must be installed on Windows); tmux and Zellij are not supported there, so use a configured Linux/WSL SSH service for them. Farport does not change the default shell. See release notes for validation of other Windows features.
 
 ## Feedback and development
 

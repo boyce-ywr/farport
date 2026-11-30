@@ -134,7 +134,7 @@ HTML 可引用同级目录或子目录中的图片、CSS、SVG、字体和媒体
 
 **数据会不会上传到其他服务？** 主机配置和任务记录保存在本机，凭据使用 macOS 钥匙串；文件只发送到你选择的目标。HTML 预览地址仅监听本机，但包含临时访问令牌，请勿分享。详见 [安全与使用边界](docs/usage.md)。
 
-**支持 Windows 吗？** 客户端运行在 macOS，可连接 Windows OpenSSH 主机；原生 CMD 终端、中文输入输出、连接测试和 SFTP 已实测。Windows 原生 Shell 不提供这里的 tmux 管理；需要 tmux 时请连接已配置的 Linux/WSL SSH 服务，不会自动修改默认 Shell。Windows 监控等其他能力以版本说明中的验收范围为准。
+**支持 Windows 吗？** 客户端运行在 macOS，可连接 Windows OpenSSH 主机；原生 CMD 终端、中文输入输出、连接测试和 SFTP 已实测。Windows 原生 Shell 上可管理 herdr（经 PowerShell 调用，需 herdr ≥0.9 且已在 Windows 上安装）；tmux 与 Zellij 仍不支持，需要时请连接已配置的 Linux/WSL SSH 服务，不会自动修改默认 Shell。Windows 监控等其他能力以版本说明中的验收范围为准。
 
 ## 反馈与开发
 

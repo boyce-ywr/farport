@@ -27,7 +27,18 @@ extension MultiplexerService {
         printf '\\n%s\\n' \(marker)
         \(exe) --session \(name) pane process-info --pane "$pane"
         """
-        let output = try run(script, cancellation: cancellation, timeout: 15).checked().text
+        let quoted = Self.powershellQuote(session)
+        let windows = """
+        $panes = @(& $farport_mux --session \(quoted) pane list) -join "`n"
+        if ($LASTEXITCODE -ne 0) { exit 4 }
+        [Console]::Out.Write($panes + "`n")
+        $pane = @((ConvertFrom-Json $panes).result.panes | Where-Object { $_.focused -eq $true } | Select-Object -First 1 -ExpandProperty pane_id)
+        if (-not $pane) { exit 5 }
+        [Console]::Out.Write("`n\(marker)`n")
+        farport_herdr --session \(quoted) pane process-info --pane $pane[0]
+        exit $global:farport_code
+        """
+        let output = try run(script, windows: windows, cancellation: cancellation, timeout: 15).checked().text
         let parts = output.components(separatedBy: "\n" + marker + "\n")
         guard parts.count == 2 else { throw unavailable() }
         return try Self.parseFocusedPane(panes: parts[0], process: parts[1])
@@ -63,7 +74,7 @@ extension MultiplexerService {
         }
         func unavailable() -> Error { WorkbenchError.message(L10n.text("无法确认远端 herdr 窗格的 Docker 进程，未发送附件。")) }
         let script = "pane=\(pane.shellPID)\n" + LocalDockerTerminal.remoteForegroundProbe + "\n" + LocalDockerTerminal.remoteForegroundOutput
-        try transport.requirePosixShell(host, cancellation: cancellation)
+        try transport.requirePosixShell(host, tool: kind.title, cancellation: cancellation)
         let result = try transport.run(host, command: "/bin/sh -c " + RemotePath.quote(script), cancellation: cancellation, timeout: 15)
         guard result.status == 0 else { throw unavailable() }
         let terminal = try LocalDockerTerminal.remote(target: target, lines: result.text.components(separatedBy: "\n")[...], host: host, transport: transport, cancellation: cancellation, unavailable: unavailable)

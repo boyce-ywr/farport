@@ -44,9 +44,10 @@ public struct MultiplexerSession: Identifiable, Hashable, Sendable {
     public var id: String { kind.rawValue + ":" + name }
     public init(kind: MultiplexerKind, name: String, running: Bool, directory: String? = nil) { self.kind = kind; self.name = name; self.running = running; self.directory = directory }
     /// herdr 已停止、且数据目录位于 sessions/<名称> 的会话可以重命名；default 会话的数据在 herdr 根目录，不能重命名。Zellij 只能重命名运行中的会话。
+    /// Windows 上 herdr 报告的目录以 `\` 分隔，同样按路径组件判断。
     public var renamable: Bool {
         switch kind {
-        case .herdr: return !running && directory.map { ($0 as NSString).lastPathComponent == name && (($0 as NSString).deletingLastPathComponent as NSString).lastPathComponent == "sessions" } == true
+        case .herdr: return !running && directory.map { $0.split(whereSeparator: { $0 == "/" || $0 == "\\" }).suffix(2).map(String.init) == ["sessions", name] } == true
         case .zellij: return running
         case .tmux: return true
         }

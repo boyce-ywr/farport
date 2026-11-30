@@ -474,11 +474,13 @@ final class TerminalSession: NSObject, ObservableObject, Identifiable, LocalProc
                     terminal.prepareProcessStart()
                     terminal.startProcess(executable: launch.executable, args: launch.arguments, environment: launch.environment.map { "\($0.key)=\($0.value)" }, currentDirectory: launch.directory)
                 } else if let host {
-                    let tmux = inMultiplexer
+                    let tool: MultiplexerKind? = tmuxID != nil ? .tmux : multiplexer?.kind
                     let graphicsCompatible = try await Task.detached {
                         _ = try transport.run(host, command: SSHTransport.connectionProbe, cancellation: cancellation, timeout: automatic ? 20 : 120).checked()
-                        if tmux { try transport.requirePosixShell(host, cancellation: cancellation) }
-                        return try transport.supportsPosixShell(host, cancellation: cancellation)
+                        let posix = try transport.supportsPosixShell(host, cancellation: cancellation)
+                        // herdr 支持 Windows 原生 Shell（经 PowerShell 进入）；tmux、Zellij 仍需 POSIX Shell。
+                        if let tool, !posix, !(tool == .herdr && transport.usesWindowsShell(host)) { try transport.requirePosixShell(host, tool: tool.title, cancellation: cancellation) }
+                        return posix
                     }.value
                     guard !disposed, !cancellation.isCancelled, connectionID == attemptID else { return }
                     guard connectionConfigurationValid() else { connecting = false; started = false; stateKey = "主机配置已变化，请重新打开终端"; releaseNetworkActivity(); return }
