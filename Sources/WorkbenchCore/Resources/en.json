@@ -1,6 +1,8 @@
 {
   "确认": "Confirm",
   "无法打开工作区": "Cannot open workspace",
+  "HTML 预览默认允许脚本": "Allow scripts in HTML previews by default",
+  "开启后打开 HTML 预览时直接运行脚本，不再逐次确认；脚本可读取该 HTML 所在目录及子目录中的文件，外部网络请求仍被阻止。单个预览仍可禁用脚本。": "When on, HTML previews run scripts immediately without asking each time. Scripts can read files in the HTML file's folder and subfolders; external network requests stay blocked. You can still disable scripts for a single preview.",
   "上次运行已结束；点击继续以校验断点。": "The previous run ended. Resume to verify existing partial files.",
   "该主机关联未完成的传输任务。请先完成或取消任务，再修改连接地址、端口、用户、密钥或跳板机。": "This host has unfinished transfers. Complete or cancel them before changing its connection settings.",
   "该主机关联未完成的传输任务，请先完成或取消任务。": "This host has unfinished transfers. Complete or cancel them first.",

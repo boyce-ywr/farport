@@ -60,6 +60,10 @@ final class AppStore: ObservableObject {
     @Published var terminalClipboardReadAllowed = UserDefaults.standard.bool(forKey: "terminalClipboardReadAllowed") {
         didSet { UserDefaults.standard.set(terminalClipboardReadAllowed, forKey: "terminalClipboardReadAllowed") }
     }
+    /// HTML 预览默认允许脚本：开启后打开 HTML 直接启用脚本，“允许脚本”也不再逐次确认；默认关闭。
+    @Published var allowHTMLScriptsByDefault = UserDefaults.standard.bool(forKey: "allowHTMLScriptsByDefault") {
+        didSet { UserDefaults.standard.set(allowHTMLScriptsByDefault, forKey: "allowHTMLScriptsByDefault") }
+    }
     @Published var confirmMultilinePaste = UserDefaults.standard.object(forKey: "confirmMultilinePaste") as? Bool ?? true {
         didSet { UserDefaults.standard.set(confirmMultilinePaste, forKey: "confirmMultilinePaste") }
     }

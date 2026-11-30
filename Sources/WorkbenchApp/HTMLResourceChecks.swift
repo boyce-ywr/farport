@@ -64,14 +64,19 @@ enum HTMLResourceChecks {
         try await wait { !model.busy && model.path == directory }
         guard let file = model.files.first(where: { $0.name == "index.html" }) else { throw WorkbenchError.message("缺少 HTML 样例") }
         model.previewRatio = 0.65; model.showPreview = true; model.selection = [file.path]; model.preview(file)
-        for scene in ["sidebar", "spotlight", "trusted"] {
+        let scriptsByDefault = store.allowHTMLScriptsByDefault
+        defer { store.allowHTMLScriptsByDefault = scriptsByDefault }
+        store.allowHTMLScriptsByDefault = false
+        for scene in ["sidebar", "spotlight", "trusted", "default-allowed"] {
             if scene == "spotlight" { model.activate(file) }
             if scene == "trusted" { model.startWebPreview(allowScripts: true) }
+            // 设置“HTML 预览默认允许脚本”后重新打开预览：不经确认直接执行脚本。
+            if scene == "default-allowed" { model.stopWebPreview(); store.allowHTMLScriptsByDefault = true; model.preview(file) }
             try await wait { !model.previewBusy && model.webURL != nil }
             guard let url = model.webURL else { throw WorkbenchError.message("HTML 资源服务未启动") }
             try await wait { webViews().contains { $0.url == url && !$0.isLoading } }
             guard let webView = webViews().last(where: { $0.url == url }) else { throw WorkbenchError.message("未找到真实 WKWebView") }
-            try await inspect(webView, trusted: scene == "trusted")
+            try await inspect(webView, trusted: scene == "trusted" || scene == "default-allowed")
             if scene == "spotlight", let content = webView.window?.contentView,
                let snapshot = content.bitmapImageRepForCachingDisplay(in: content.bounds) {
                 content.cacheDisplay(in: content.bounds, to: snapshot)

@@ -91,6 +91,8 @@ final class FileModel: ObservableObject {
         }
     }
     func stopWebPreview() { webServer?.stop(); webServer = nil; webURL = nil }
+    /// 设置中开启了“HTML 预览默认允许脚本”。
+    var scriptsByDefault: Bool { store?.allowHTMLScriptsByDefault == true }
     func startWebPreview(allowScripts: Bool = false) {
         guard let file = previewFile, isHTML else { return }
         let identifier = generation; let transport = transport; let host = host
@@ -241,7 +243,7 @@ final class FileModel: ObservableObject {
                 previewBusy = false
                 if result.1.isDirectory, openingLink == file.path { openingLink = nil; load(file.path) }
                 else if media { startMediaPreview() }
-                else if isHTML { startWebPreview() }
+                else if isHTML { startWebPreview(allowScripts: scriptsByDefault) }
             } catch {
                 if generation == identifier && !cancellation.isCancelled {
                     let failure = file.attributes.isSymbolicLink ? L10n.text("无法打开符号链接目标（可能已失效、循环或没有访问权限）：\(error.localizedDescription)") : error.localizedDescription

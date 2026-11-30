@@ -57,11 +57,11 @@ struct FilePreviewContentView: View {
                         Spacer()
                         Button(model.webScripts ? L10n.text("禁用脚本") : L10n.text("允许脚本…")) {
                             if model.webScripts { model.startWebPreview() }
-                            else if confirm(L10n.text("信任此 HTML 报告的脚本？"), L10n.text("脚本将能读取报告所在目录及子目录中的文件。外部网络请求仍被阻止。仅对你信任的报告启用。")) { model.startWebPreview(allowScripts: true) }
+                            else if model.scriptsByDefault || confirm(L10n.text("信任此 HTML 报告的脚本？"), L10n.text("脚本将能读取报告所在目录及子目录中的文件。外部网络请求仍被阻止。仅对你信任的报告启用。")) { model.startWebPreview(allowScripts: true) }
                         }
                     }.font(.caption).buttonStyle(.borderless).padding(10)
                     if let url = model.webURL { HTMLPreview(url: url, allowsScripts: model.webScripts).id(url) }
-                    else { VStack { Text(model.previewBusy ? L10n.text("正在启动安全预览…") : L10n.text("网页预览已停止")); Button(L10n.text("重新预览")) { model.startWebPreview() } }.font(.caption).frame(maxWidth: .infinity, maxHeight: .infinity) }
+                    else { VStack { Text(model.previewBusy ? L10n.text("正在启动安全预览…") : L10n.text("网页预览已停止")); Button(L10n.text("重新预览")) { model.startWebPreview(allowScripts: model.scriptsByDefault) } }.font(.caption).frame(maxWidth: .infinity, maxHeight: .infinity) }
                     HStack {
                         Text(L10n.text("仅本机可访问 · 范围：当前 HTML 所在目录")).lineLimit(1).help(L10n.text("支持同级目录与子目录的图片、CSS、字体和媒体引用，按需读取；脚本需先允许。目录外路径、符号链接和外部网络被阻止。关闭应用后链接失效。"))
                         Spacer(); Button(L10n.text("停止服务")) { model.stopWebPreview() }
