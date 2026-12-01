@@ -17,6 +17,8 @@ interface Pane {
   target: Target; terminal: Terminal; fit: FitAddon; search: SearchAddon; element: HTMLElement; session: number | null; exited: boolean;
   /** 本次连接建立的时间、连续自动重连次数、待执行的重连计时器。 */
   started: number; retries: number; timer: number | null;
+  /** 待执行的自动重连的时刻（毫秒时间戳）；连接事件记录（时间、事件、退出状态），用于诊断。 */
+  retryAt: number; events: string[];
   /** Shell 经 OSC 7 报告的当前目录；没有报告时为空。 */
   cwd: string;
   /** 首次目录报告里的主机名；之后主机名不同的报告（嵌套 SSH、容器）不采信。 */
@@ -107,13 +109,17 @@ function urlLinks(pane: Pane) {
 }
 
 /** 终端里的程序（tmux、herdr、Zellij、vim 等）通过 OSC 52 请求写入剪贴板。只在该窗格有焦点时处理；读取请求一律忽略。 */
+const clipboardReads = new WeakMap<Pane, number>();
 function programClipboard(tab: Tab, pane: Pane) {
   pane.terminal.parser.registerOscHandler(52, (data) => {
     const payload = data.slice(data.indexOf(";") + 1);
     const foreground = document.hasFocus() && active === tab && tab.focused === pane && !document.querySelector(".overlay");
     // 读取请求：仅在设置中允许、且该终端在前台有焦点时，回传文本剪贴板。
     if (payload === "?") {
-      if (settings.terminalClipboardReadAllowed && foreground && pane.session !== null) {
+      // 限频：同一终端每秒最多回应一次读取请求，超出的忽略。
+      const now = Date.now(), last = clipboardReads.get(pane) ?? 0;
+      if (settings.terminalClipboardReadAllowed && foreground && pane.session !== null && now - last >= 1000) {
+        clipboardReads.set(pane, now);
         const session = pane.session, selection = data.slice(0, data.indexOf(";")) || "c";
         void invoke<string>("clipboard_text").then((text) => {
           const bytes = new TextEncoder().encode(text);
@@ -166,8 +172,16 @@ function title(target: Target): string {
   return target.attach ? `${name} · ${target.attach.label ?? target.attach.session}` : name;
 }
 
+/** 记录连接事件，最多保留 40 条。 */
+function record(pane: Pane, event: string) {
+  const now = new Date(), pad = (value: number) => String(value).padStart(2, "0");
+  pane.events.push(`${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())} ${pad(now.getHours())}:${pad(now.getMinutes())}:${pad(now.getSeconds())}  ${event}`);
+  if (pane.events.length > 40) pane.events.shift();
+}
+
 async function spawn(pane: Pane, automatic = false) {
   pane.exited = false;
+  record(pane, automatic ? "auto-reconnect" : pane.events.length === 0 ? "connect" : "reconnect");
   if (pane.timer !== null) { clearTimeout(pane.timer); pane.timer = null; }
   if (!automatic) pane.retries = 0;
   pane.started = Date.now();
@@ -176,14 +190,16 @@ async function spawn(pane: Pane, automatic = false) {
     if (!(message instanceof ArrayBuffer)) {
       const code = typeof message === "object" && message !== null ? Number((message as unknown as { exit: number }).exit) : -1;
       pane.exited = true; pane.session = null;
+      record(pane, `exit status=${code === 4294967295 ? "255 (0xFFFFFFFF)" : code}`);
       // 自动重连：只在 ssh 报告连接层面的失败（退出码 255；Windows 版 OpenSSH 为 0xFFFFFFFF）、且这次连接已稳定超过 30 秒时进行；刚连上就断开多半是认证问题，不重试。
       const stable = Date.now() - pane.started > 30000;
       if (stable) pane.retries = 0;
-      const agentTab = pane.target.kind === "ssh" && pane.target.agent !== undefined && pane.target.agent.action !== "shell";
+      const agentTab = pane.target.kind === "ssh" && pane.target.agent !== undefined && pane.target.agent.action !== "shell" && !pane.target.attach;
       if (pane.target.kind === "ssh" && !agentTab && (code === 255 || code === 4294967295) && settings.automaticallyReconnectSSH && stable && pane.retries < 4) {
         const seconds = [2, 5, 10, 30][pane.retries];
         pane.retries += 1;
         pane.terminal.write(`\r\n\x1b[90m[${t("连接已断开，{0} 秒后自动重连（第 {1} 次）；按 Enter 立即重连，按 Esc 暂停自动重连", seconds, pane.retries)}]\x1b[0m\r\n`);
+        pane.retryAt = Date.now() + seconds * 1000;
         pane.timer = window.setTimeout(() => { pane.timer = null; if (pane.exited) void spawn(pane, true); }, seconds * 1000);
         statusChanged();
       } else pane.terminal.write(`\r\n\x1b[90m[${agentTab ? t("Agent 已结束。按 Enter 在同一目录打开普通终端（不会重新执行启动或恢复命令）") : t("连接已结束，按 Enter 重新连接")}]\x1b[0m\r\n`);
@@ -192,8 +208,12 @@ async function spawn(pane: Pane, automatic = false) {
   };
   try {
     pane.session = await invoke<number>("term_spawn", { target: pane.target, cols: pane.terminal.cols, rows: pane.terminal.rows, output });
+    // Agent 已放进独立的 tmux 会话：之后的重连只附着该会话，不重跑启动或恢复命令。
+    const target = pane.target;
+    if (target.kind === "ssh" && target.agent?.tmux && !target.attach) pane.target = { ...target, attach: { kind: "tmux", session: target.agent.tmux, create: false, label: target.label }, agent: { ...target.agent, tmux: undefined } };
   } catch (error) {
     pane.exited = true;
+    record(pane, "spawn failed");
     pane.terminal.write(`\r\n\x1b[31m${failure(error)}\x1b[0m\r\n\x1b[90m[${t("按 Enter 重试")}]\x1b[0m\r\n`);
   }
 }
@@ -214,9 +234,12 @@ function createPane(tab: Tab, target: Target): Pane {
   // 分栏标题栏（只有一个分栏时隐藏）：来源、最大化、关闭。
   const caption = h("span", { class: "pane-title" });
   const element = h("div", { class: "pane" }, h("div", { class: "pane-head" }, caption, h("div", { class: "spacer" }),
+    h("button", { class: "icon", dataset: { action: "copy" }, title: t("复制"), onclick: () => { focus(tab, pane); copySelection(pane); } }, "⧉"),
+    h("button", { class: "icon", dataset: { action: "paste" }, title: t("粘贴"), onclick: () => { focus(tab, pane); void invoke<string>("clipboard_text").then((text) => { if (text !== "") void pasteText(pane, text); else toast(t("剪贴板里没有文本。"), "error"); }); } }, "⎘"),
+    h("button", { class: "icon", dataset: { action: "files" }, title: t("查看此会话的文件"), onclick: () => { state.selected = pane.target.kind === "ssh" ? pane.target.hostId : null; hooks.render(); hooks.show("files"); } }, "▤"),
     h("button", { class: "icon", title: t("最大化 / 还原当前分栏"), onclick: () => { focus(tab, pane); toggleMaximize(); } }, "⤢"),
     h("button", { class: "icon", title: t("关闭"), onclick: () => { focus(tab, pane); void closePane(); } }, "×")), body);
-  const pane: Pane = { target, terminal, fit, search, element, session: null, exited: false, confirmed: "", clipboard: "ask", started: 0, retries: 0, timer: null, cwd: "", cwdHost: null, inputs: 0 };
+  const pane: Pane = { target, terminal, fit, search, element, session: null, exited: false, confirmed: "", clipboard: "ask", started: 0, retries: 0, timer: null, retryAt: 0, events: [], cwd: "", cwdHost: null, inputs: 0 };
   terminal.open(body);
   caption.textContent = `${target.kind === "ssh" ? "SSH" : "LOCAL"} · ${title(target)}`;
   terminal.onData((data) => {
@@ -225,10 +248,10 @@ function createPane(tab: Tab, target: Target): Pane {
     if (pane.session !== null) void invoke("term_write", { id: pane.session, data });
     else if (pane.exited && data === "\r") {
       // Agent 标签结束后不重跑启动或恢复命令：改为在同一目录开普通 Shell。
-      if (pane.target.kind === "ssh" && pane.target.agent && pane.target.agent.action !== "shell") pane.target = { kind: "ssh", hostId: pane.target.hostId, agent: { ...pane.target.agent, action: "shell", record: undefined }, label: pane.target.label };
+      if (pane.target.kind === "ssh" && pane.target.agent && pane.target.agent.action !== "shell" && !pane.target.attach) pane.target = { kind: "ssh", hostId: pane.target.hostId, agent: { ...pane.target.agent, action: "shell", record: undefined }, label: pane.target.label };
       if (pane.timer === null) terminal.reset(); void spawn(pane);
     }
-    else if (pane.exited && data === "\x1b" && pane.timer !== null) { clearTimeout(pane.timer); pane.timer = null; terminal.write(`\x1b[90m[${t("已暂停自动重连，按 Enter 重新连接")}]\x1b[0m\r\n`); }
+    else if (pane.exited && data === "\x1b" && pane.timer !== null) { clearTimeout(pane.timer); pane.timer = null; record(pane, "auto-reconnect paused"); terminal.write(`\x1b[90m[${t("已暂停自动重连，按 Enter 重新连接")}]\x1b[0m\r\n`); }
   });
   terminal.onBinary((data) => { if (pane.session !== null) void invoke("term_write_bytes", { id: pane.session, data: Array.from(data, (char) => char.charCodeAt(0)) }); });
   terminal.onResize(({ cols, rows }) => { if (pane.session !== null) void invoke("term_resize", { id: pane.session, cols, rows }); });
@@ -446,9 +469,9 @@ function renderBar() {
   for (const tab of tabs) {
     const position = tabs.indexOf(tab), target = tab.focused.target;
     const tabMenu = (event: MouseEvent) => menu(event, [
-      { label: t("重新连接"), action: () => reconnect(tab.focused) },
+      { label: t("重新连接"), action: () => void reconnect(tab.focused) },
       { label: t("定位终端当前目录"), action: () => { select(tab); void revealDirectory(); } },
-      { label: t("复制连接诊断"), action: () => void invoke<string>("diagnostics", { hostId: target.kind === "ssh" ? target.hostId : null }).then((text) => navigator.clipboard.writeText(text)).then(() => toast(t("已复制连接诊断（不含密码与密钥内容）。")), (error) => toast(failure(error), "error")) },
+      { label: t("复制连接诊断"), action: () => void invoke<string>("diagnostics", { hostId: target.kind === "ssh" ? target.hostId : null }).then((text) => navigator.clipboard.writeText(`${text}\n\nconnection events (this terminal):\n${tab.focused.events.join("\n") || "(none)"}`)).then(() => toast(t("已复制连接诊断（不含密码与密钥内容）。")), (error) => toast(failure(error), "error")) },
       { label: t("查看此会话的文件"), action: () => { state.selected = target.kind === "ssh" ? target.hostId : null; hooks.render(); hooks.show("files"); } },
       null,
       { label: t("移到最前"), disabled: position === 0, action: () => { tabs.splice(position, 1); tabs.unshift(tab); renderBar(); } },
@@ -472,10 +495,11 @@ function renderBar() {
       { label: t("新建本机终端"), action: () => void connectPreferred(null) },
       settings.localEntryMultiplexer !== "" && { label: t("新建本机普通终端"), action: () => openPlain(null) },
     ]) }, "+"),
+    h("button", { class: "icon", id: "all-tabs", disabled: tabs.length === 0, title: t("全部标签"), onclick: () => void allTabsDialog() }, "▾"),
     h("div", { class: "spacer" }),
     h("span", { class: "muted" }, selected ? selected.name : t("本机终端")),
-    h("button", { id: "split-right", disabled: !active, title: "Ctrl+Shift+D", onclick: () => void split("row") }, t("左右分屏")),
-    h("button", { id: "split-down", disabled: !active, title: "Ctrl+Shift+E", onclick: () => void split("column") }, t("上下分屏")),
+    h("button", { id: "split-right", disabled: !active, title: "Ctrl+Shift+D", onclick: () => void split("row"), oncontextmenu: (event: MouseEvent) => splitMenu(event, "row") }, t("左右分屏")),
+    h("button", { id: "split-down", disabled: !active, title: "Ctrl+Shift+E", onclick: () => void split("column"), oncontextmenu: (event: MouseEvent) => splitMenu(event, "column") }, t("上下分屏")),
     h("button", { id: "workspaces", onclick: (event: MouseEvent) => workspaceMenu(event) }, t("工作区")),
     h("button", { id: "reveal-directory", disabled: !active, onclick: () => void revealDirectory() }, t("定位目录")),
     h("button", { id: "find-in-terminal", disabled: !active, title: "Ctrl+Shift+F", onclick: () => toggleSearch() }, t("查找")),
@@ -484,7 +508,9 @@ function renderBar() {
   empty.style.display = tabs.length === 0 ? "" : "none";
 }
 
-function reconnect(pane: Pane) {
+/** 手动重连。普通 Shell 仍在运行时先确认：重连会结束其中正在运行的程序；tmux 等会话只是重新附着。 */
+async function reconnect(pane: Pane) {
+  if (pane.session !== null && !pane.target.attach && !await ask(t("重新连接这个终端？"), t("当前 Shell 和其中正在运行的程序会结束，然后重新建立连接。"), t("重新连接"), true)) { pane.terminal.focus(); return; }
   if (pane.session !== null) { void invoke("term_kill", { id: pane.session }); pane.session = null; }
   pane.terminal.reset();
   void spawn(pane);
@@ -509,6 +535,26 @@ function toggleSearch() {
 }
 
 interface Snippet { id: string; name: string; command: string; tags: string; hostId: string }
+/** “全部标签”面板：搜索、切换、关闭。 */
+async function allTabsDialog() {
+  const list = h("div", { class: "snippets" });
+  const filter = h("input", { type: "search", placeholder: t("搜索标签"), id: "all-tabs-search", oninput: () => draw() });
+  let close: (value: string | null) => void = () => {};
+  const draw = () => {
+    const needle = filter.value.trim().toLowerCase();
+    const shown = tabs.filter((tab) => !needle || tab.panes.some((pane) => title(pane.target).toLowerCase().includes(needle)));
+    list.replaceChildren(...shown.map((tab) => h("div", { class: "snippet", dataset: { tab: title(tab.focused.target) } },
+      h("div", { class: "agent-text" }, h("strong", null, title(tab.focused.target)), tab === active && h("span", { class: "badge" }, t("当前")),
+        h("div", { class: "muted" }, `${tab.focused.target.kind === "ssh" ? "SSH" : "LOCAL"} · ${t("{0} 个分栏", tab.panes.length)}${tab.panes.some((pane) => pane.exited) ? ` · ${t("连接已结束")}` : ""}`)),
+      h("button", { class: "primary", dataset: { action: "switch" }, onclick: () => { close("switch"); select(tab); } }, t("切换")),
+      h("button", { class: "danger-text", dataset: { action: "close" }, onclick: async () => { await closeTab(tab); if (tabs.length === 0) close("empty"); else draw(); } }, t("关闭")))),
+      shown.length === 0 ? h("p", { class: "muted" }, t("没有匹配的标签。")) : "");
+  };
+  draw();
+  await dialog(t("全部标签"), [filter, list], [{ label: t("关闭"), value: "close" }], (panel, closer) => { panel.classList.add("wide"); close = closer; filter.focus(); });
+  active?.focused.terminal.focus();
+}
+
 /** 常用命令：只保存手动添加的单行命令，插入终端后不回车。 */
 async function snippetsDialog() {
   if (!active) return;
@@ -524,22 +570,31 @@ async function snippetsDialog() {
     list.replaceChildren(...shown.map((item) => h("div", { class: "snippet", dataset: { name: item.name } },
       h("div", { class: "agent-text" }, h("strong", null, item.name), item.tags !== "" && h("span", { class: "badge" }, item.tags), h("div", { class: "muted mono" }, item.command)),
       h("button", { class: "primary", onclick: () => { insert = item.command; close("insert"); } }, t("插入终端，不回车")),
+      h("button", { dataset: { action: "edit" }, onclick: () => { editing = item.id; name.value = item.name; command.value = item.command; tags.value = item.tags; scope.value = item.hostId; saveButton.textContent = t("保存修改"); name.focus(); } }, t("编辑")),
       h("button", { class: "danger-text", onclick: () => { snippets = snippets.filter((other) => other.id !== item.id); save(); draw(); } }, t("删除")))),
       shown.length === 0 ? h("p", { class: "muted" }, t("还没有保存的命令。")) : "");
   };
   const name = h("input", { type: "text", placeholder: t("名称"), id: "snippet-name" }), command = h("input", { type: "text", class: "mono", placeholder: t("单行命令"), spellcheck: "false", id: "snippet-command" }), tags = h("input", { type: "text", placeholder: t("标签") });
   const scope = h("select", null, h("option", { value: "" }, t("全部主机与本机")), h("option", { value: hostId }, title(pane.target)));
+  let editing: string | null = null;
+  const saveButton = h("button", { id: "snippet-save", onclick: () => {
+        if (!name.value.trim() || !command.value.trim() || /[\r\n]/.test(command.value)) { toast(t("请填写名称和单行命令。"), "error"); return; }
+        const next = { id: editing ?? crypto.randomUUID(), name: name.value.trim(), command: command.value.trim(), tags: tags.value.trim(), hostId: scope.value };
+        snippets = editing ? snippets.map((item) => (item.id === editing ? next : item)) : [...snippets, next]; save();
+        editing = null; saveButton.textContent = t("保存");
+        name.value = ""; command.value = ""; tags.value = ""; draw();
+      } }, t("保存"));
   draw();
   await dialog(t("常用命令"), [filter, list,
-    h("div", { class: "section" }, h("div", { class: "section-title" }, t("新建命令")), h("div", { class: "row" }, name, tags, scope), h("div", { class: "row" }, command,
-      h("button", { id: "snippet-save", onclick: () => {
-        if (!name.value.trim() || !command.value.trim() || /[\r\n]/.test(command.value)) { toast(t("请填写名称和单行命令。"), "error"); return; }
-        snippets.push({ id: crypto.randomUUID(), name: name.value.trim(), command: command.value.trim(), tags: tags.value.trim(), hostId: scope.value }); save();
-        name.value = ""; command.value = ""; tags.value = ""; draw();
-      } }, t("保存")))),
+    h("div", { class: "section" }, h("div", { class: "section-title" }, t("新建或编辑命令")), h("div", { class: "row" }, name, tags, scope), h("div", { class: "row" }, command, saveButton)),
     h("p", { class: "muted" }, t("只保存手动添加的单行命令，不记录终端输入。请勿保存密码。插入后需自行回车。"))],
     [{ label: t("关闭"), value: "close" }], (panel, closer) => { panel.classList.add("wide"); close = closer; filter.focus(); });
-  if (insert !== null && pane.session !== null) { await invoke("term_write", { id: pane.session, data: insert }); }
+  // 插入前复查：原终端仍然连接着，且仍是打开对话框时的那个分栏。
+  if (insert !== null) {
+    if (pane.session === null || pane.exited) toast(t("终端未连接，没有插入命令。"), "error");
+    else if (active?.focused !== pane) toast(t("当前分栏已变化，没有插入命令。"), "error");
+    else await invoke("term_write", { id: pane.session, data: insert });
+  }
   pane.terminal.focus();
 }
 
@@ -619,6 +674,16 @@ async function revealDirectory() {
   void openPath(pane.target.kind === "ssh" ? pane.target.hostId : null, directory, false);
 }
 
+/** 分屏按钮的右键菜单：在当前标签里分出本机或另一台主机的终端。 */
+function splitMenu(event: MouseEvent, direction: "row" | "column") {
+  if (!active) return;
+  menu(event, [
+    { label: t("此电脑"), action: () => void split(direction, { kind: "local", shell: state.shell }) },
+    null,
+    ...state.hosts.map((item) => ({ label: item.name, action: () => void split(direction, { kind: "ssh", hostId: item.id }) })),
+  ]);
+}
+
 async function split(direction: "row" | "column", override?: Target) {
   if (!active) return;
   const tab = active, current = tab.focused;
@@ -635,7 +700,7 @@ async function split(direction: "row" | "column", override?: Target) {
   current.element.replaceWith(container);
   container.append(current.element, divider(tab, container, direction), pane.element);
   renderBar();
-  requestAnimationFrame(() => { tab.panes.forEach(fitPane); void spawn(pane); focus(tab, pane); saveLast(); });
+  requestAnimationFrame(() => { tab.panes.forEach(fitPane); void spawn(pane); focus(tab, pane); statusChanged(); });
 }
 
 function disposePane(pane: Pane) {
@@ -771,7 +836,7 @@ export function mountTerminal(container: HTMLElement) {
     else if (!event.shiftKey && !event.altKey && key === "]") cyclePane(1);
     else if (event.altKey && (key === "arrowleft" || key === "arrowright") && tabs.length > 1 && active) select(tabs[(tabs.indexOf(active) + (key === "arrowleft" ? tabs.length - 1 : 1)) % tabs.length]);
     else if (event.altKey && /^[1-9]$/.test(key)) { const tab = tabs[Number(key) - 1]; if (tab) select(tab); }
-    else if (event.shiftKey && key === "r") { if (active) reconnect(active.focused); }
+    else if (event.shiftKey && key === "r") { if (active) void reconnect(active.focused); }
     else if (event.shiftKey && key === "w") void closePane();
     else if (event.shiftKey && key === "d") void split("row");
     else if (event.shiftKey && key === "e") void split("column");
@@ -810,9 +875,20 @@ function saveLast() {
   const strip = (target: Target): Target => (target.kind === "ssh" ? { kind: "ssh", hostId: target.hostId, attach: target.attach ? { ...target.attach, create: false } : undefined } : { kind: "local", shell: target.shell, attach: target.attach ? { ...target.attach, create: false } : undefined });
   localStorage.setItem("farport.lastWorkspace", JSON.stringify({ title: "", updated: Date.now(), tabs: tabs.map((tab) => tab.panes.map((pane) => strip(pane.target))) }));
 }
+/** 状态栏入口：立即重连全部等待中的终端，或暂停它们的自动重连。 */
+export function resolveReconnects(now: boolean) {
+  for (const pane of tabs.flatMap((tab) => tab.panes)) {
+    if (pane.timer === null) continue;
+    clearTimeout(pane.timer); pane.timer = null;
+    if (now) { pane.terminal.reset(); void spawn(pane); }
+    else { record(pane, "auto-reconnect paused"); pane.terminal.write(`\x1b[90m[${t("已暂停自动重连，按 Enter 重新连接")}]\x1b[0m\r\n`); }
+  }
+  statusChanged();
+}
 export function terminalStatus() {
   const panes = tabs.flatMap((tab) => tab.panes);
-  return { terminals: panes.length, reconnecting: panes.filter((pane) => pane.timer !== null).length, ended: panes.filter((pane) => pane.exited && pane.timer === null).length,
+  const waiting = panes.filter((pane) => pane.timer !== null);
+  return { terminals: panes.length, reconnecting: waiting.length, seconds: waiting.length > 0 ? Math.max(0, Math.ceil((Math.min(...waiting.map((pane) => pane.retryAt)) - Date.now()) / 1000)) : 0, ended: panes.filter((pane) => pane.exited && pane.timer === null).length,
     kind: active ? (active.focused.target.kind === "ssh" ? "SSH" : "LOCAL") : "" };
 }
 /** 语言切换后重建带文字的固定元素。 */

@@ -1,5 +1,6 @@
 import { invoke } from "@tauri-apps/api/core";
 import { failure, t } from "./i18n";
+import { entryMultiplexer } from "./connect";
 import { host, hooks, state } from "./state";
 import { focusAgentTab } from "./terminal";
 import { ask, clear, h, menu, promptText, toast } from "./ui";
@@ -26,7 +27,7 @@ function ago(seconds: number): string {
 }
 
 /** 全部工具一起看；默认每个工具只解析最近 50 个会话文件，“读取更早的对话”才全量。 */
-let all = localStorage.getItem("farport.agentAll") === "1", full = false;
+let all = localStorage.getItem("farport.agentAll") === "1", full = false, shownRows = 20;
 
 async function load() {
   const current = host(state.selected);
@@ -53,7 +54,10 @@ function launch(action: "new" | "picker" | "resume" | "shell", directory: string
   const executable = listing?.tools.find((item) => item.tool === use)?.executable ?? "";
   if (action !== "shell" && !executable) { toast(t("这台主机上没有找到 {0}。", titles[use]), "error"); return; }
   const label = action === "shell" ? short(directory) : `${titles[use]} · ${record?.title || short(directory)}`;
-  hooks.openTerminal({ kind: "ssh", hostId: state.selected!, agent: { tool: use, directory, executable, action, record }, label });
+  // 主机“连接时进入”为 tmux 时，Agent 放进独立的 tmux 会话：断线后重连只附着，不重跑命令（与 Mac 版一致）。
+  const current = host(state.selected);
+  const tmux = action !== "shell" && current && entryMultiplexer(current) === "tmux" ? `farport-agent-${crypto.randomUUID()}` : undefined;
+  hooks.openTerminal({ kind: "ssh", hostId: state.selected!, agent: { tool: use, directory, executable, action, record, tmux }, label });
 }
 
 async function chooseDirectory(action: "new" | "picker" | "shell") {
@@ -104,7 +108,7 @@ function render() {
   const status = [!all && !installed ? t("这台主机上没有找到 {0}。", titles[tool]) : "", !full ? t("每个工具只读取了最近 50 个会话文件") : "", t("{0} 条会话", rows.length), listing.truncated ? t("列表不完整：扫描达到时间或大小上限。") : "", notes.length > 0 ? t("提示：{0}", notes.join("、")) : ""].filter(Boolean).join(" · ");
   root.append(h("p", { class: listing.truncated || (!all && !installed) ? "error" : "muted", id: "agents-status" }, status,
     !full && h("button", { id: "agents-older", class: "link", onclick: () => { full = true; void load(); } }, t("读取更早的对话"))));
-  for (const record of rows.slice(0, 500)) {
+  for (const record of rows.slice(0, needle ? 500 : shownRows)) {
     const process = live.get(record.sessionID);
     const active = record.lastActive ?? record.modified;
     root.append(h("div", { class: "job agent-row", dataset: { session: record.sessionID } }, h("div", { class: "job-head" },
@@ -125,6 +129,8 @@ function render() {
       { label: t("复制工作目录"), action: () => void navigator.clipboard.writeText(record.directory).then(() => toast(t("已复制。"))) },
     ]));
   }
+  // 默认只显示前 20 条，可展开；搜索时不受此限制。
+  if (!needle && rows.length > shownRows) root.append(h("p", { class: "muted" }, h("button", { id: "agents-more", class: "link", onclick: () => { shownRows = 500; render(); } }, t("显示其余 {0} 条", Math.min(rows.length, 500) - shownRows))));
   if (rows.length > 500) root.append(h("p", { class: "muted" }, t("仅显示前 {0} 行，可用搜索缩小范围。", 500)));
   if (rows.length === 0) root.append(h("div", { class: "empty" }, h("p", null, needle ? t("没有匹配的会话。") : all ? t("没有找到会话记录。") : t("没有找到 {0} 的会话记录。", titles[tool]))));
 }

@@ -11,7 +11,7 @@ import { mountSessions, showSessions } from "./sessions";
 import { applyAppearance, onSettings, saveSettings, settings } from "./settings";
 import { hooks, loadHosts, state, type LocalShell, type View } from "./state";
 import "./style.css";
-import { dropFiles, mountTerminal, onTerminalStatus, openTerminal, refreshTerminalTexts, showTerminal, terminalStatus } from "./terminal";
+import { dropFiles, mountTerminal, onTerminalStatus, openTerminal, refreshTerminalTexts, resolveReconnects, showTerminal, terminalStatus } from "./terminal";
 import { conflictBanner, mountTransfers, pending, showTransfers } from "./transfers";
 import { mountTunnels, showTunnels } from "./tunnels";
 import { ask, h, toast } from "./ui";
@@ -29,7 +29,9 @@ function renderStatus() {
   const status = terminalStatus(), now = new Date(), pad = (value: number) => String(value).padStart(2, "0");
   statusBar.replaceChildren(...([
     h("span", null, status.kind === "SSH" ? "OpenSSH" : status.kind === "LOCAL" ? t("本机终端") : "OpenSSH"), h("span", { class: "muted" }, "UTF-8"),
-    status.reconnecting > 0 && h("span", { class: "status awaitingConfirmation", id: "status-reconnect" }, t("{0} 个终端等待自动重连（在终端里按 Enter 立即重连，Esc 暂停）", status.reconnecting)),
+    status.reconnecting > 0 && h("span", { class: "status awaitingConfirmation", id: "status-reconnect" }, t("{0} 个终端等待自动重连 · {1} 秒后重试", status.reconnecting, status.seconds)),
+    status.reconnecting > 0 && h("button", { class: "link", id: "status-reconnect-now", onclick: () => resolveReconnects(true) }, t("立即重连")),
+    status.reconnecting > 0 && h("button", { class: "link", id: "status-reconnect-pause", onclick: () => resolveReconnects(false) }, t("暂停")),
     status.ended > 0 && h("span", { class: "muted" }, t("{0} 个终端已结束", status.ended)),
     h("div", { class: "spacer" }),
     h("span", { class: "muted", id: "status-clock" }, `${pad(now.getHours())}:${pad(now.getMinutes())}`),
@@ -86,6 +88,8 @@ async function start() {
   hooks.render = render; hooks.show = show; hooks.openTerminal = openTerminal; hooks.rerender = rerender; hooks.presetAgentDirectory = presetAgentDirectory;
   onTerminalStatus(renderStatus);
   setInterval(renderStatus, 20000);
+  // 有终端等待自动重连时，每秒刷新倒计时。
+  setInterval(() => { if (terminalStatus().reconnecting > 0) renderStatus(); }, 1000);
   mountSidebar(sidebar); mountTerminal(containers.terminal); mountSessions(containers.sessions); mountFiles(containers.files);
   await mountTransfers(containers.transfers, () => { renderNav(); conflictBanner(banner); });
   await mountAskpass();

@@ -67,15 +67,27 @@ function attachTarget(hostId: string | null, attach: Attachment): Target {
 
 const orderKey = (kind: string) => `${state.selected ?? "local"}:${kind}`;
 function sessionOrder(kind: string): string[] { try { return (JSON.parse(localStorage.getItem("farport.sessionOrder") ?? "{}") as Record<string, string[]>)[orderKey(kind)] ?? []; } catch { return []; } }
-function moveSession(tool: Tool, session: Session, where: "up" | "down" | "top") {
-  const names = tool.sessions.map((item) => item.name), index = names.indexOf(session.name);
-  names.splice(index, 1);
-  names.splice(where === "top" ? 0 : where === "up" ? Math.max(0, index - 1) : index + 1, 0, session.name);
+function saveOrder(tool: Tool, names: string[]) {
   let all: Record<string, string[]> = {};
   try { all = JSON.parse(localStorage.getItem("farport.sessionOrder") ?? "{}"); } catch { /* 重新开始 */ }
   all[orderKey(tool.kind)] = names;
   localStorage.setItem("farport.sessionOrder", JSON.stringify(all));
   void showSessions();
+}
+function moveSession(tool: Tool, session: Session, where: "up" | "down" | "top") {
+  const names = tool.sessions.map((item) => item.name), index = names.indexOf(session.name);
+  names.splice(index, 1);
+  names.splice(where === "top" ? 0 : where === "up" ? Math.max(0, index - 1) : index + 1, 0, session.name);
+  saveOrder(tool, names);
+}
+/** 拖动中的卡片：只能在同一工具内调整顺序。 */
+let dragged: { kind: string; name: string } | null = null;
+function dropSession(tool: Tool, target: Session, after: boolean) {
+  if (!dragged || dragged.kind !== tool.kind || dragged.name === target.name) return;
+  const names = tool.sessions.map((item) => item.name).filter((name) => name !== dragged!.name);
+  names.splice(names.indexOf(target.name) + (after ? 1 : 0), 0, dragged.name);
+  dragged = null;
+  saveOrder(tool, names);
 }
 
 function card(tool: Tool, session: Session): HTMLElement {
@@ -93,9 +105,16 @@ function card(tool: Tool, session: Session): HTMLElement {
     { label: t("下移"), disabled: position >= tool.sessions.length - 1, action: () => moveSession(tool, session, "down") },
     { label: t("移到最前"), disabled: position <= 0, action: () => moveSession(tool, session, "top") },
   ]);
-  return h("div", { class: "card", dataset: { session: session.name, kind: tool.kind }, oncontextmenu: orderMenu },
+  // 运行中的会话可拖动排序：拖到另一张卡片的左半边放在它前面，右半边放在它后面。
+  const sortable = session.running && tool.sessions.filter((item) => item.running).length > 1;
+  return h("div", { class: "card", dataset: { session: session.name, kind: tool.kind }, oncontextmenu: orderMenu, draggable: sortable ? "true" : "false",
+      ondragstart: (event: DragEvent) => { dragged = { kind: tool.kind, name: session.name }; event.dataTransfer?.setData("text/plain", session.name); if (event.dataTransfer) event.dataTransfer.effectAllowed = "move"; },
+      ondragend: () => { dragged = null; },
+      ondragover: (event: DragEvent) => { if (dragged && dragged.kind === tool.kind && dragged.name !== session.name && session.running) event.preventDefault(); },
+      ondrop: (event: DragEvent) => { event.preventDefault(); const box = (event.currentTarget as HTMLElement).getBoundingClientRect(); dropSession(tool, session, event.clientX > box.left + box.width / 2); } },
     h("div", { class: "card-head" }, h("div", null, h("strong", null, session.name), h("div", { class: "muted" }, summary)),
       h("div", { class: "actions" },
+        session.running && h("button", { class: "icon", title: t("排序"), dataset: { action: "more" }, onclick: (event: MouseEvent) => { event.stopPropagation(); orderMenu(event); } }, "…"),
         tool.kind === "tmux" && h("button", { title: t("新建窗口"), onclick: () => void run("window") }, "+"),
         session.renamable && h("button", { onclick: async () => { const name = await promptText(t("重命名"), t("名称"), session.name); if (name && name !== session.name) await run("rename", "", name); } }, t("重命名")),
         tool.kind === "herdr" && session.running && h("button", { dataset: { action: "stop" }, onclick: async () => { if (await ask(t("停止会话"), t("停止 herdr 会话“{0}”会结束其中全部进程，布局记录保留，之后可恢复为新的 Shell。", session.name), t("停止会话…").replace("…", ""), true)) await run("stop"); } }, t("停止会话…")),

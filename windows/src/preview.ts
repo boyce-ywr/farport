@@ -2,7 +2,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { failure, t } from "./i18n";
 import { highlight } from "./highlight";
 import { settings } from "./settings";
-import { ask, clear, formatSize, formatTime, h, toast } from "./ui";
+import { ask, clear, dialog, formatSize, formatTime, h, toast } from "./ui";
 
 export interface PreviewTarget { hostId: string | null; path: string; name: string; size: number; modified: number; isLink: boolean; label: string }
 
@@ -66,6 +66,44 @@ let closeCurrent: (() => Promise<boolean>) | null = null;
 export function previewOpen(): boolean { return closeCurrent !== null; }
 
 /** 在 `container` 上方打开预览面板。`changed` 在保存成功后调用。 */
+/** 行级差异：去掉相同的开头和结尾后，对中间部分做最长公共子序列；中间过大时只按整段替换显示。 */
+function lineDiff(before: string, after: string): { kind: " " | "-" | "+"; text: string }[] {
+  const a = before.split("\n"), b = after.split("\n");
+  let head = 0; while (head < a.length && head < b.length && a[head] === b[head]) head += 1;
+  let tail = 0; while (tail < a.length - head && tail < b.length - head && a[a.length - 1 - tail] === b[b.length - 1 - tail]) tail += 1;
+  const x = a.slice(head, a.length - tail), y = b.slice(head, b.length - tail);
+  const result: { kind: " " | "-" | "+"; text: string }[] = a.slice(Math.max(0, head - 3), head).map((text) => ({ kind: " " as const, text }));
+  if (x.length * y.length > 4_000_000) { for (const text of x) result.push({ kind: "-", text }); for (const text of y) result.push({ kind: "+", text }); }
+  else {
+    const width = y.length + 1, table = new Uint32Array((x.length + 1) * width);
+    for (let i = x.length - 1; i >= 0; i -= 1) for (let j = y.length - 1; j >= 0; j -= 1) table[i * width + j] = x[i] === y[j] ? table[(i + 1) * width + j + 1] + 1 : Math.max(table[(i + 1) * width + j], table[i * width + j + 1]);
+    let i = 0, j = 0;
+    while (i < x.length && j < y.length) {
+      if (x[i] === y[j]) { result.push({ kind: " ", text: x[i] }); i += 1; j += 1; }
+      else if (table[(i + 1) * width + j] >= table[i * width + j + 1]) { result.push({ kind: "-", text: x[i] }); i += 1; }
+      else { result.push({ kind: "+", text: y[j] }); j += 1; }
+    }
+    for (; i < x.length; i += 1) result.push({ kind: "-", text: x[i] });
+    for (; j < y.length; j += 1) result.push({ kind: "+", text: y[j] });
+  }
+  for (const text of a.slice(a.length - tail, a.length - tail + 3)) result.push({ kind: " ", text });
+  return result;
+}
+
+async function confirmDiff(name: string, before: string, after: string): Promise<boolean> {
+  const lines = lineDiff(before, after), added = lines.filter((line) => line.kind === "+").length, removed = lines.filter((line) => line.kind === "-").length;
+  // 只保留改动行及其前后 3 行。
+  const keep = lines.map((_, index) => lines.slice(Math.max(0, index - 3), index + 4).some((line) => line.kind !== " "));
+  const rows: HTMLElement[] = [];
+  lines.forEach((line, index) => {
+    if (!keep[index]) { if (index > 0 && keep[index - 1]) rows.push(h("div", { class: "diff-gap" }, "⋯")); return; }
+    if (rows.length < 2000) rows.push(h("div", { class: line.kind === "+" ? "diff-add" : line.kind === "-" ? "diff-del" : "" }, `${line.kind} ${line.text}`));
+  });
+  const choice = await dialog(t("保存前确认改动"), [h("p", { class: "muted", id: "diff-summary" }, t("{0}：新增 {1} 行，删除 {2} 行。", name, added, removed)), h("div", { class: "diff mono" }, ...rows)],
+    [{ label: t("继续编辑"), value: "cancel" }, { label: t("保存"), value: "save", kind: "primary" }], (panel) => panel.classList.add("wide"));
+  return choice === "save";
+}
+
 export async function openPreview(container: HTMLElement, target: PreviewTarget, changed: () => void, startEditing = false, siblings: PreviewTarget[] = []) {
   if (closeCurrent && !await closeCurrent()) return;
   const extension = target.name.includes(".") ? target.name.split(".").pop()!.toLowerCase() : "";
@@ -161,6 +199,8 @@ export async function openPreview(container: HTMLElement, target: PreviewTarget,
     };
     save = async () => {
       if (mode !== "edit" || !editor || saving || !dirty) return;
+      // 保存前显示差异，确认后才写入。
+      if (!await confirmDiff(target.name, content, editor.value)) { editor.focus(); return; }
       saving = true; editor.disabled = true; note.textContent = t("正在保存…");
       try {
         const saved = await invoke<{ size: number; modified: number; hash: string }>("files_save", { hostId: target.hostId, path: target.path, text: editor.value, baseSize: base.size, baseModified: base.modified, baseHash: base.hash });

@@ -80,10 +80,10 @@ async function load(side: Side, path = side.path, back = false) {
   render(side);
 }
 
-async function transfer(from: Side, to: Side, paths = chosen(from).map((entry) => entry.path), sourceHost = from.hostId, directory = to.path, operation: "copy" | "move" = "copy") {
+async function transfer(from: Side, to: Side, paths = chosen(from).map((entry) => entry.path), sourceHost = from.hostId, directory = to.path, operation: "copy" | "move" = "copy", rename?: string) {
   if (paths.length === 0) { toast(t("请先选择要传输的文件或文件夹。"), "error"); return; }
   try {
-    await invoke("transfer_enqueue", { sources: paths.map((path) => ({ hostId: sourceHost, path })), destination: { hostId: to.hostId, path: directory }, operation });
+    await invoke("transfer_enqueue", { sources: paths.map((path) => ({ hostId: sourceHost, path })), destination: { hostId: to.hostId, path: directory }, operation, rename });
     toast(operation === "move" ? t("已加入移动队列：{0} 项 → {1}", paths.length, label(to.hostId)) : t("已加入传输队列：{0} 项 → {1}", paths.length, label(to.hostId)));
   } catch (error) { toast(failure(error), "error"); }
 }
@@ -112,7 +112,13 @@ async function act(side: Side, action: "mkdir" | "touch" | "rename" | "delete" |
       // 确认框写明主机、目录和文件名，避免删错地方。
       const names = items.slice(0, 12).map((item) => item.name).join("\n") + (items.length > 12 ? `\n… ${t("另有 {0} 项", items.length - 12)}` : "");
       if (!await ask(t("删除"), t("将从 {0} 永久删除 {1}（文件夹会连同内容一起删除），无法恢复。", label(side.hostId), what) + `\n\n${side.path}\n${names}`, t("删除"), true)) return;
-      await invoke("files_delete", { hostId: side.hostId, paths: items.map((entry) => entry.path) });
+      // 逐项删除：一项失败不影响其余，结束后汇总报告失败项。
+      const failed: string[] = [];
+      for (const entry of items) {
+        try { await invoke("files_delete", { hostId: side.hostId, paths: [entry.path] }); }
+        catch (error) { failed.push(`${entry.name}：${failure(error)}`); }
+      }
+      if (failed.length > 0) void dialog(t("{0} 项未能删除", failed.length), [h("p", null, t("已删除 {0} 项。以下项目删除失败：", items.length - failed.length)), h("div", { class: "conflicts mono" }, ...failed.map((line) => h("div", null, line)))], [{ label: t("关闭"), value: "close" }]);
     }
   } catch (error) { toast(failure(error), "error"); }
   await load(side);
@@ -319,6 +325,9 @@ function render(side: Side) {
 }
 
 function preview(side: Side, entry: Entry, edit = false) {
+  // 设备、管道、套接字等特殊文件不读取：读它们可能一直阻塞或产生副作用。
+  const kind = entry.mode & 0o170000;
+  if (kind !== 0 && kind !== 0o100000 && kind !== 0o120000 && !entry.isDir) { toast(t("设备、管道和套接字等特殊文件不能预览或编辑。"), "error"); return; }
   const describe = (item: Entry) => ({ hostId: side.hostId, path: item.path, name: item.name, size: item.size, modified: item.modified, isLink: item.isLink, label: label(side.hostId) });
   void openPreview(root, describe(entry), () => void load(side), edit, visible(side).filter((item) => !item.isDir).map(describe));
 }
@@ -346,19 +355,25 @@ async function transferTo(side: Side) {
   // 换目标主机后，默认目录改为该主机的主目录。
   target.addEventListener("change", () => { const hostId = target.value === "" ? null : target.value; path.value = ""; void invoke<Listing>("files_list", { hostId, path: "" }).then((listing) => { if (path.value === "") path.value = listing.path; }, () => {}); });
   const move = h("input", { type: "checkbox", id: "transfer-move" });
+  // 只传一项时可以改保存名称。
+  const rename = items.length === 1 ? h("input", { type: "text", id: "transfer-name", spellcheck: "false", value: items[0].name }) : null;
   const choice = await dialog(t("传输文件"), [
     h("p", { class: "muted" }, items.slice(0, 5).map((item) => item.name).join("、") + (items.length > 5 ? ` ${t("另有 {0} 项", items.length - 5)}` : "")),
-    h("label", null, t("目标"), target), h("label", null, t("目标文件夹"), path), h("label", { class: "check" }, move, t("移动（完成后删除源）"))],
+    h("label", null, t("目标"), target), h("label", null, t("目标文件夹"), path), rename ? h("label", null, t("保存名称"), rename) : "", h("label", { class: "check" }, move, t("移动（完成后删除源）")),
+    h("p", { class: "muted" }, t("目标已有同名项目时不会直接覆盖，会在传输页等待你确认。"))],
     [{ label: t("取消"), value: "cancel" }, { label: t("加入传输队列"), value: "ok", kind: "primary" }]);
   if (choice !== "ok" || path.value.trim() === "") return;
+  const saveAs = rename ? rename.value.trim() : "";
+  if (rename && (saveAs === "" || /[\\/]/.test(saveAs))) { toast(t("保存名称不能为空，也不能包含 / 或 \\。"), "error"); return; }
   const destination = { hostId: target.value === "" ? null : target.value, path: path.value.trim() } as unknown as Side;
-  void transfer(side, destination, items.map((item) => item.path), side.hostId, destination.path, move.checked ? "move" : "copy");
+  void transfer(side, destination, items.map((item) => item.path), side.hostId, destination.path, move.checked ? "move" : "copy", rename && saveAs !== items[0].name ? saveAs : undefined);
 }
 
 const layout = { vertical: localStorage.getItem("farport.fileLayout") === "vertical", maximized: -1 };
 function applyLayout() {
   const panes = root.querySelector(".file-panes") as HTMLElement;
   panes.classList.toggle("vertical", layout.vertical);
+  panes.classList.toggle("single", layout.maximized >= 0);
   sides.forEach((side, index) => { side.element.style.display = layout.maximized >= 0 && layout.maximized !== index ? "none" : ""; });
   localStorage.setItem("farport.fileLayout", layout.vertical ? "vertical" : "horizontal");
 }
@@ -398,6 +413,23 @@ export function mountFiles(container: HTMLElement) {
     const element = h("div", { class: "file-pane", dataset: { side: index === 0 ? "left" : "right" }, onmousedown: () => { if (focused !== index) { focused = index; sides.forEach((side, position) => side.element.classList.toggle("focused", position === focused)); } } });
     sides.push({ hostId: null, path: "", parent: null, entries: [], selected: new Set(), anchor: null, element, error: "", loading: false, token: 0, filter: "", sort: null, history: [], skipped: 0 });
     panes.append(element);
+    // 两个分栏之间的分隔线：拖动调整比例，双击恢复均分。
+    if (index === 0) {
+      const divider = h("div", { class: "file-divider", title: t("拖动调整分栏比例，双击恢复均分") });
+      const apply = (ratio: number) => { sides[0].element.style.flex = `${ratio} 1 0`; sides[1].element.style.flex = `${1 - ratio} 1 0`; };
+      divider.addEventListener("mousedown", (down) => {
+        down.preventDefault();
+        const move = (event: MouseEvent) => {
+          const box = panes.getBoundingClientRect();
+          const ratio = layout.vertical ? (event.clientY - box.top) / box.height : (event.clientX - box.left) / box.width;
+          apply(Math.min(0.8, Math.max(0.2, ratio)));
+        };
+        const up = () => { window.removeEventListener("mousemove", move); window.removeEventListener("mouseup", up); document.body.classList.remove("resizing"); };
+        window.addEventListener("mousemove", move); window.addEventListener("mouseup", up); document.body.classList.add("resizing");
+      });
+      divider.addEventListener("dblclick", () => apply(0.5));
+      panes.append(divider);
+    }
   }
   root.append(panes);
   applyLayout();
