@@ -733,7 +733,55 @@ async function snippetsDialog() {
   pane.terminal.focus();
 }
 
-interface Snapshot { title: string; updated: number; tabs: Target[][] }
+/** 分栏布局：叶子是该标签分栏列表里的下标；分支记录方向、第一栏占比（未调整过为 null）和两个子节点。 */
+type LayoutNode = number | { direction: "row" | "column"; ratio: number | null; children: [LayoutNode, LayoutNode] };
+interface Snapshot { title: string; updated: number; tabs: Target[][]; layouts?: (LayoutNode | null)[] }
+
+/** 读出一个标签当前的分栏布局。 */
+function tabLayout(tab: Tab): LayoutNode | null {
+  const walk = (element: Element | null): LayoutNode | null => {
+    if (!element) return null;
+    if (element.classList.contains("pane")) { const index = tab.panes.findIndex((pane) => pane.element === element); return index < 0 ? null : index; }
+    if (!element.classList.contains("split")) return null;
+    const [first, , second] = [...element.children] as HTMLElement[];
+    const a = walk(first), b = walk(second);
+    if (a === null || b === null) return null;
+    const match = /^0 0 ([\d.]+)%/.exec(first.style.flex);
+    return { direction: element.classList.contains("column") ? "column" : "row", ratio: match ? Number(match[1]) / 100 : null, children: [a, b] };
+  };
+  return walk(tab.root.firstElementChild);
+}
+const leftmost = (node: LayoutNode): number => (typeof node === "number" ? node : leftmost(node.children[0]));
+const leaves = (node: LayoutNode): number[] => (typeof node === "number" ? [node] : node.children.flatMap(leaves));
+
+/** 按保存的布局恢复一个标签：方向、比例与原来一致。布局缺失或与目标数量对不上时，退回依次左右分屏。 */
+async function restoreTab(targets: Target[], layout: LayoutNode | null | undefined) {
+  const valid = targets.filter((target) => target.kind === "local" || host(target.hostId));
+  if (valid.length === 0) return;
+  const pause = () => new Promise((resolve) => setTimeout(resolve, 150));
+  const usable = layout !== null && layout !== undefined && valid.length === targets.length && [...leaves(layout)].sort((a, b) => a - b).join() === targets.map((_, index) => index).join();
+  if (!usable) {
+    openTerminal(valid[0]);
+    for (const target of valid.slice(1)) { await pause(); await split("row", target); }
+    return;
+  }
+  openTerminal(targets[leftmost(layout)]);
+  const tab = active!;
+  const build = async (node: LayoutNode, pane: Pane) => {
+    if (typeof node === "number") return;
+    await pause();
+    if (!tab.panes.includes(pane)) return;
+    select(tab); focus(tab, pane);
+    const added = await split(node.direction, targets[leftmost(node.children[1])]);
+    if (!added) return;
+    const container = pane.element.parentElement as HTMLElement, [first, , second] = [...container.children] as HTMLElement[];
+    if (node.ratio !== null && first && second) { first.style.flex = `0 0 ${(node.ratio * 100).toFixed(2)}%`; second.style.flex = "1 1 0"; }
+    await build(node.children[0], pane);
+    await build(node.children[1], added);
+  };
+  await build(layout, tab.focused);
+  requestAnimationFrame(() => tab.panes.forEach(fitPane));
+}
 const loadSnapshots = (): Snapshot[] => { try { return JSON.parse(localStorage.getItem("farport.workspaces") ?? "[]"); } catch { return []; } };
 
 /** 工作区：保存当前标签与分栏的连接目标，之后在空窗口恢复。只恢复连接，不重放命令；Agent 启动项恢复为普通终端。 */
@@ -747,18 +795,13 @@ function workspaceMenu(event: MouseEvent) {
     { label: t("保存当前工作区…"), disabled: tabs.length === 0, action: async () => {
       const name = await promptText(t("保存当前工作区…"), t("名称"), new Date().toLocaleString());
       if (!name) return;
-      store([{ title: name, updated: Date.now(), tabs: tabs.map((tab) => tab.panes.map((pane) => strip(pane.target))) }, ...loadSnapshots().filter((item) => item.title !== name)].slice(0, 20));
+      store([{ title: name, updated: Date.now(), tabs: tabs.map((tab) => tab.panes.map((pane) => strip(pane.target))), layouts: tabs.map(tabLayout) }, ...loadSnapshots().filter((item) => item.title !== name)].slice(0, 20));
       toast(t("已保存工作区“{0}”。", name));
     } },
     null,
     ...(snapshots.length === 0 ? [{ label: t("还没有保存的工作区") }] : snapshots.map((snapshot) => ({ label: `${snapshot.title} · ${snapshot.tabs.reduce((count, panes) => count + panes.length, 0)}`, action: async () => {
       if (tabs.length > 0) { toast(t("请先关闭现有终端，再在空窗口恢复布局。"), "error"); return; }
-      for (const panes of snapshot.tabs) {
-        const valid = panes.filter((target) => target.kind === "local" || host(target.hostId));
-        if (valid.length === 0) continue;
-        openTerminal(valid[0]);
-        for (const target of valid.slice(1)) { await new Promise((resolve) => setTimeout(resolve, 150)); await split("row", target); }
-      }
+      for (const [index, panes] of snapshot.tabs.entries()) await restoreTab(panes, snapshot.layouts?.[index]);
     } }))),
     snapshots.length > 0 && null,
     snapshots.length > 0 && { label: t("清除保存的工作区"), danger: true, action: () => { store([]); localStorage.removeItem("farport.lastWorkspace"); } },
@@ -821,7 +864,7 @@ function splitMenu(event: MouseEvent, direction: "row" | "column") {
   ]);
 }
 
-async function split(direction: "row" | "column", override?: Target) {
+async function split(direction: "row" | "column", override?: Target): Promise<Pane | undefined> {
   if (!active) return;
   const tab = active, current = tab.focused;
   // 新分栏与当前窗格连接同一目标；附着会话的窗格分出普通终端，避免两个窗格镜像同一会话。
@@ -844,6 +887,7 @@ async function split(direction: "row" | "column", override?: Target) {
   container.append(current.element, divider(tab, container, direction), pane.element);
   renderBar();
   requestAnimationFrame(() => { tab.panes.forEach(fitPane); void spawn(pane); focus(tab, pane); statusChanged(); });
+  return pane;
 }
 
 function disposePane(pane: Pane) {
@@ -1027,7 +1071,7 @@ function statusChanged() { statusListener(); saveLast(); }
 function saveLast() {
   if (tabs.length === 0) return;
   const strip = (target: Target): Target => (target.kind === "ssh" ? { kind: "ssh", hostId: target.hostId, attach: target.attach ? { ...target.attach, create: false } : undefined } : { kind: "local", shell: target.shell, attach: target.attach ? { ...target.attach, create: false } : undefined });
-  localStorage.setItem("farport.lastWorkspace", JSON.stringify({ title: "", updated: Date.now(), tabs: tabs.map((tab) => tab.panes.map((pane) => strip(pane.target))) }));
+  localStorage.setItem("farport.lastWorkspace", JSON.stringify({ title: "", updated: Date.now(), tabs: tabs.map((tab) => tab.panes.map((pane) => strip(pane.target))), layouts: tabs.map(tabLayout) }));
 }
 /** 状态栏入口：立即重连全部等待中的终端，或暂停它们的自动重连。 */
 export function resolveReconnects(now: boolean) {
