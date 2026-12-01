@@ -60,6 +60,7 @@ enum ComposerChecks {
             workspace.toggleComposer()
             try await wait("\(place) 输入框未展开") { composer.expanded && composer.editor.textView?.window != nil }
             guard workspace.composer(for: session) === composer else { throw WorkbenchError.message("\(place) 输入框不唯一") }
+            if index == 0 { try await checkClickAndScreenshotPaste(session: session, composer: composer, workspace: workspace) }
             composer.editor.textView?.insertText("第一行：看", replacementRange: NSRange(location: NSNotFound, length: 0))
             composer.add(files: [image])
             composer.editor.textView?.insertText("和", replacementRange: NSRange(location: NSNotFound, length: 0))
@@ -139,6 +140,75 @@ enum ComposerChecks {
         print("PASS · 断线时拒绝发送且保留草稿；草稿与最近发送写入 composer.json")
     }
 
+    /// 用真实鼠标事件点击空输入框下方的空白处，焦点应进入编辑器；再经菜单动作 ⌘V 粘贴系统截图格式（PNG + TIFF）的剪贴板，
+    /// 应成为图片附件而不是进入终端。测试前保存剪贴板，结束后原样恢复。
+    private static func checkClickAndScreenshotPaste(session: TerminalSession, composer: TerminalComposer, workspace: Workspace) async throws {
+        guard let view = composer.editor.textView, let scroll = view.enclosingScrollView, let window = view.window else { throw WorkbenchError.message("找不到输入框编辑器") }
+        window.makeFirstResponder(session.terminal)
+        try await Task.sleep(for: .milliseconds(200))
+        let target = scroll.convert(NSPoint(x: scroll.bounds.midX, y: scroll.isFlipped ? scroll.bounds.maxY - 12 : scroll.bounds.minY + 12), to: nil)
+        for type in [NSEvent.EventType.leftMouseDown, .leftMouseUp] {
+            if let event = NSEvent.mouseEvent(with: type, location: target, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: type == .leftMouseDown ? 1 : 0) {
+                window.sendEvent(event)
+            }
+        }
+        try await Task.sleep(for: .milliseconds(200))
+        guard window.firstResponder === view else {
+            throw WorkbenchError.message("点击输入框空白处后焦点没有进入编辑器（当前：\(String(describing: window.firstResponder.map { type(of: $0) }))，编辑器高度 \(Int(view.frame.height))/\(Int(scroll.contentSize.height))）")
+        }
+        let clipboard = NSPasteboard.general
+        let previous = clipboard.pasteboardItems?.map { item in item.types.compactMap { type in item.data(forType: type).map { (type, $0) } } }
+        defer {
+            clipboard.clearContents()
+            if let previous { clipboard.writeObjects(previous.map { values in let item = NSPasteboardItem(); for (type, data) in values { item.setData(data, forType: type) }; return item }) }
+        }
+        guard let bitmap = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: 40, pixelsHigh: 24, bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true, isPlanar: false, colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0),
+              let png = bitmap.representation(using: .png, properties: [:]), let tiff = bitmap.tiffRepresentation,
+              let jpeg = bitmap.representation(using: .jpeg, properties: [:]) else { throw WorkbenchError.message("无法创建截图夹具") }
+        // 各类截图工具常见的剪贴板格式；JPEG-only 与只带 TIFF 的情况曾被当成纯文本粘贴。
+        let variants: [(String, [(NSPasteboard.PasteboardType, Data)])] = [
+            ("系统截图 PNG+TIFF", [(.png, png), (.tiff, tiff)]),
+            ("仅 TIFF", [(.tiff, tiff)]),
+            ("仅 JPEG", [(NSPasteboard.PasteboardType("public.jpeg"), jpeg)]),
+            ("图片 + 占位文本", [(.tiff, tiff), (.string, Data("\u{FFFC}".utf8))]),
+        ]
+        for (name, values) in variants {
+            clipboard.clearContents()
+            let item = NSPasteboardItem(); for (type, data) in values { item.setData(data, forType: type) }
+            clipboard.writeObjects([item])
+            let draftBefore = workspace.attachmentDraft, countBefore = composer.draft.attachments.count
+            // 真实 ⌘V 按键：经主菜单分派到第一响应者。
+            guard let key = NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: .command, timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber, context: nil, characters: "v", charactersIgnoringModifiers: "v", isARepeat: false, keyCode: 9) else { throw WorkbenchError.message("无法构造按键") }
+            NSApp.sendEvent(key)
+            try await Task.sleep(for: .milliseconds(500))
+            guard workspace.attachmentDraft === draftBefore else { throw WorkbenchError.message("\(name)：截图被粘贴到了终端，而不是输入框") }
+            guard composer.draft.attachments.count == countBefore + 1, let pasted = composer.draft.attachments.last, pasted.isImage,
+                  ComposerDraft.referencedIDs(in: composer.draft.text).last == pasted.id else {
+                throw WorkbenchError.message("\(name)：没有成为输入框图片附件：\(composer.draft.text.debugDescription) \(composer.failure ?? "")")
+            }
+            guard ComposerDraft.previewText(composer.draft.text, { _ in "" }).trimmingCharacters(in: .whitespaces).isEmpty else {
+                throw WorkbenchError.message("\(name)：除图片标签外还插入了文本：\(composer.draft.text.debugDescription)")
+            }
+        }
+        // Finder 复制的图片文件：成为图片附件，引用原文件。
+        let finderFile = workspace.store.paths.root.appendingPathComponent("finder 截图.png")
+        try png.write(to: finderFile)
+        clipboard.clearContents(); clipboard.writeObjects([finderFile as NSURL])
+        let beforeFinder = composer.draft.attachments.count
+        if let key = NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: .command, timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber, context: nil, characters: "v", charactersIgnoringModifiers: "v", isARepeat: false, keyCode: 9) { NSApp.sendEvent(key) }
+        try await Task.sleep(for: .milliseconds(400))
+        guard composer.draft.attachments.count == beforeFinder + 1, composer.draft.attachments.last?.path == finderFile.standardizedFileURL.path else {
+            throw WorkbenchError.message("Finder 复制的文件没有成为附件")
+        }
+        composer.discard()
+        // 普通文字仍按纯文本粘贴。
+        clipboard.clearContents(); clipboard.setString("普通文字 abc", forType: .string)
+        if let key = NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: .command, timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber, context: nil, characters: "v", charactersIgnoringModifiers: "v", isARepeat: false, keyCode: 9) { NSApp.sendEvent(key) }
+        try await Task.sleep(for: .milliseconds(400))
+        guard composer.draft.text == "普通文字 abc", composer.draft.attachments.isEmpty else { throw WorkbenchError.message("普通文字粘贴异常：\(composer.draft.text.debugDescription)") }
+        composer.discard()
+        print("PASS · 点击输入框空白处获得焦点；真实 ⌘V 粘贴 PNG+TIFF、仅 TIFF、仅 JPEG、图片加占位文本与 Finder 文件都成为附件，普通文字仍按文本粘贴")
+    }
     private static func screenText(_ session: TerminalSession) -> String {
         String(decoding: session.terminal.getTerminal().getBufferAsData(), as: UTF8.self)
     }

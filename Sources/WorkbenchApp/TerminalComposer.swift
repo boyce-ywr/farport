@@ -104,7 +104,7 @@ final class TerminalComposer: ObservableObject {
     /// 从剪贴板读取图片或 Finder 文件；没有时返回 false，交给文本粘贴。
     func paste(from pasteboard: NSPasteboard) -> Bool {
         do {
-            guard let source = try TerminalAttachmentIntake.capture(pasteboard) else { return false }
+            guard let source = try TerminalAttachmentIntake.capture(pasteboard) ?? Self.otherImage(pasteboard) else { return false }
             switch source {
             case .files(let files): add(files: files)
             case .png(let data), .raster(let data):
@@ -114,6 +114,12 @@ final class TerminalComposer: ObservableObject {
             }
         } catch { failure = error.localizedDescription }
         return true
+    }
+    /// 其他图片格式（如部分截图工具只放 JPEG）：用系统解码后按 TIFF 交给附件流程转成 PNG。
+    private static func otherImage(_ pasteboard: NSPasteboard) -> TerminalAttachmentIntake.Source? {
+        guard pasteboard.availableType(from: NSImage.imageTypes.map { NSPasteboard.PasteboardType($0) }) != nil,
+              let image = NSImage(pasteboard: pasteboard), let tiff = image.tiffRepresentation else { return nil }
+        return .raster(tiff)
     }
     func chooseFiles() {
         let panel = NSOpenPanel(); panel.allowsMultipleSelection = true; panel.canChooseDirectories = true; panel.prompt = L10n.text("添加到输入框")

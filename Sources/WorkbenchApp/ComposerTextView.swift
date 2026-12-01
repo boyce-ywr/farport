@@ -58,7 +58,7 @@ final class ComposerTextView: NSTextView {
         font = editorFont; textColor = .labelColor; drawsBackground = false
         textContainerInset = NSSize(width: 10, height: 8)
         typingAttributes = [.font: editorFont, .foregroundColor: NSColor.labelColor]
-        registerForDraggedTypes([.fileURL, .png, .tiff])
+        registerForDraggedTypes(Self.attachmentTypes)
     }
     /// 草稿文本 → 显示：标签替换为胶囊附件字符。
     func reload(_ text: String) {
@@ -135,6 +135,16 @@ final class ComposerTextView: NSTextView {
         if event.keyCode == 53, !hasMarkedText() { onEscape?(); return }
         super.keyDown(with: event)
     }
+    /// 纯文本 NSTextView 默认只声明文本类型；剪贴板只有截图或文件时，“粘贴”菜单会被判为不可用，⌘V 直接被忽略。
+    /// 这里补上文件与图片类型，让粘贴能到达下面的附件处理。
+    static let attachmentTypes: [NSPasteboard.PasteboardType] = [.fileURL, .png, .tiff] + NSImage.imageTypes.map { NSPasteboard.PasteboardType($0) }
+    override var readablePasteboardTypes: [NSPasteboard.PasteboardType] {
+        super.readablePasteboardTypes + Self.attachmentTypes.filter { !super.readablePasteboardTypes.contains($0) }
+    }
+    override func validateUserInterfaceItem(_ item: any NSValidatedUserInterfaceItem) -> Bool {
+        if item.action == #selector(paste(_:)), isEditable, NSPasteboard.general.availableType(from: Self.attachmentTypes) != nil { return true }
+        return super.validateUserInterfaceItem(item)
+    }
     override func paste(_ sender: Any?) {
         if onPasteAttachments?(NSPasteboard.general) == true { return }
         pasteAsPlainText(sender)
@@ -144,12 +154,12 @@ final class ComposerTextView: NSTextView {
         return super.readSelection(from: pboard, type: type)
     }
     override func draggingEntered(_ sender: NSDraggingInfo) -> NSDragOperation {
-        if sender.draggingPasteboard.availableType(from: [.fileURL, .png, .tiff]) != nil { return .copy }
+        if sender.draggingPasteboard.availableType(from: Self.attachmentTypes) != nil { return .copy }
         return super.draggingEntered(sender)
     }
     override func performDragOperation(_ sender: NSDraggingInfo) -> Bool {
         let pasteboard = sender.draggingPasteboard
-        if pasteboard.availableType(from: [.fileURL, .png, .tiff]) != nil {
+        if pasteboard.availableType(from: Self.attachmentTypes) != nil {
             let point = convert(sender.draggingLocation, from: nil)
             setSelectedRange(NSRange(location: characterIndexForInsertion(at: point), length: 0))
             return onPasteAttachments?(pasteboard) ?? false
