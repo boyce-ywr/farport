@@ -97,8 +97,9 @@ impl Files for Local {
     fn stat(&mut self, path: &str) -> Result<Option<Entry>, Failure> { Ok(local_entry(std::path::Path::new(path))) }
     fn mkdir(&mut self, path: &str) -> Result<(), Failure> { std::fs::create_dir(path).map_err(|e| format!("无法创建目录：{e}")) }
     fn set_modified(&mut self, path: &str, seconds: u64) -> Result<(), Failure> {
-        // 目录在 Windows 上需要特殊打开方式，这里只处理文件。
-        if let Ok(file) = std::fs::OpenOptions::new().write(true).open(path) { let _ = file.set_modified(std::time::UNIX_EPOCH + std::time::Duration::from_secs(seconds)); }
+        // 目录要用 FILE_FLAG_BACKUP_SEMANTICS 才能打开；对文件加这个标志没有影响。
+        use std::os::windows::fs::OpenOptionsExt;
+        if let Ok(file) = std::fs::OpenOptions::new().write(true).custom_flags(0x0200_0000).open(path) { let _ = file.set_modified(std::time::UNIX_EPOCH + std::time::Duration::from_secs(seconds)); }
         Ok(())
     }
     fn remove_file(&mut self, path: &str) -> Result<(), Failure> { std::fs::remove_file(path).map_err(|e| format!("无法删除文件：{e}")) }

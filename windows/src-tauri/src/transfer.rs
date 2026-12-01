@@ -329,12 +329,14 @@ impl Transfers {
             return Ok(None);
         }
 
-        if root.is_dir && existing.is_none() { target.mkdir(&destination)?; }
+        // 本次新建的目录（路径、源权限、源修改时间）：内容写完后再恢复属性；已有的目录不改。
+        let mut created: Vec<(String, u32, u64)> = Vec::new();
+        if root.is_dir && existing.is_none() { target.mkdir(&destination)?; created.push((destination.clone(), root.mode, root.modified)); }
         for item in &items {
             if cancel.load(Ordering::Relaxed) { return Err(CANCELLED.into()); }
             let to = nested(target.as_ref(), &destination, &item.relative);
             if item.is_dir {
-                if target.stat(&to)?.is_none() { target.mkdir(&to)?; }
+                if target.stat(&to)?.is_none() { target.mkdir(&to)?; created.push((to, item.mode, item.modified)); }
                 continue;
             }
             if finished.contains(&item.relative) { continue; }
@@ -393,6 +395,12 @@ impl Transfers {
             let to = nested(target.as_ref(), &destination, &item.relative);
             if item.mode & 0o777 != 0 { let _ = target.chmod(&to, item.mode & 0o777); }
             if item.modified > 0 { let _ = target.set_modified(&to, item.modified); }
+        }
+        // 由深到浅恢复新建目录的权限与修改时间：先改子目录，父目录的修改时间才不会被再次刷新。尽力而为，失败不影响结果。
+        created.sort_by(|a, b| b.0.len().cmp(&a.0.len()));
+        for (path, mode, modified) in &created {
+            if mode & 0o777 != 0 { let _ = target.chmod(path, mode & 0o777); }
+            if *modified > 0 { let _ = target.set_modified(path, *modified); }
         }
         if job.operation == "move" {
             if skipped > 0 { return Ok(Some(format!("已复制；因跳过 {skipped} 个符号链接或特殊文件，未删除源。"))); }
