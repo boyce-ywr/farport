@@ -22,7 +22,7 @@ public struct HostProfile: Identifiable, Codable, Hashable, Sendable {
     }
 
     public init(id: UUID = UUID(), name: String = "", address: String = "", port: Int = 22,
-                username: String = "", group: String = "我的主机", identityFile: String = "",
+                username: String = "", group: String = "", identityFile: String = "",
                 jumpHost: String = "", prefersTmux: Bool = false, lastSession: String = "", color: String = "mint") {
         self.id = id; self.name = name; self.address = address; self.port = port
         self.username = username; self.group = group; self.identityFile = identityFile

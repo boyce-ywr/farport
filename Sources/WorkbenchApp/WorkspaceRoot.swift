@@ -7,6 +7,7 @@ struct WorkspaceRoot: View {
     @ObservedObject var store: AppStore
     @StateObject private var workspace: Workspace
     @ViewState private var editingHost: HostProfile?
+    @ViewState private var renamingGroup: UUID?
     @ViewState private var didPrepareQA = false
     @ViewState private var interactionFrames: [String: CGRect] = [:]
     @Environment(\.colorScheme) private var scheme
@@ -94,13 +95,27 @@ struct WorkspaceRoot: View {
             HStack {
                 Text(L10n.text("我的主机")).font(.system(size: 11, weight: .semibold)).foregroundStyle(.secondary)
                 Spacer()
-                Button { editingHost = HostProfile() } label: { Image(systemName: "plus") }.buttonStyle(.plain).help(L10n.text("添加主机"))
+                Menu {
+                    Button(L10n.text("添加主机")) { editingHost = HostProfile() }
+                    Button(L10n.text("新建分组")) { newHostGroup() }
+                } label: { Image(systemName: "plus") }.menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize().help(L10n.text("添加主机或新建分组"))
+                    .interactionFrame("host.add")
             }.padding(.horizontal, 20).padding(.top, 24).padding(.bottom, 10)
             ScrollView {
                 VStack(alignment: .leading, spacing: 5) {
-                    ForEach(groups, id: \.self) { group in
-                        Text(group.uppercased()).font(.system(size: 9, weight: .semibold)).tracking(1).foregroundStyle(.tertiary).padding(.horizontal, 10).padding(.top, 10).padding(.bottom, 3)
-                        ForEach(filteredHosts.filter { $0.group == group }) { host in hostRow(host) }
+                    ForEach(hostSections, id: \.key) { section in
+                        let collapsed = section.group?.collapsed ?? store.hostGroups.ungroupedCollapsed
+                        let searching = !workspace.hostSearch.isEmpty
+                        HostGroupHeader(store: store, group: section.group, count: section.hosts.count, collapsed: collapsed,
+                                        hasConnection: section.hosts.contains { host in workspace.sessions.contains { $0.host?.id == host.id && $0.connected } },
+                                        containsSelection: section.hosts.contains { $0.id == workspace.selectedHostID }, searching: searching,
+                                        renaming: $renamingGroup, addHost: { editingHost = HostProfile(group: section.group?.name ?? "") })
+                        if !collapsed || searching {
+                            ForEach(section.hosts) { host in hostRow(host) }
+                            if section.hosts.isEmpty && !searching {
+                                Text(L10n.text("拖入主机，或点 + 添加")).font(.system(size: 10)).foregroundStyle(.tertiary).padding(.leading, 23).padding(.vertical, 4)
+                            }
+                        }
                     }
                     if filteredHosts.isEmpty {
                         Text(store.hosts.isEmpty ? L10n.text("还没有主机\n添加一个连接，开始工作。") : L10n.text("没有匹配的主机")).font(.system(size: 12)).foregroundStyle(.secondary).lineSpacing(5).padding(12)
@@ -128,7 +143,23 @@ struct WorkspaceRoot: View {
         }.background(.ultraThinMaterial)
     }
     private var filteredHosts: [HostProfile] { store.hosts.filter { workspace.hostSearch.isEmpty || ($0.name + $0.address + $0.group).localizedCaseInsensitiveContains(workspace.hostSearch) } }
-    private var groups: [String] { Array(Set(filteredHosts.map(\.group))).sorted() }
+    /// 侧栏分段：搜索时只显示有匹配主机的组；不搜索时显示全部组（含空组），未分组仅在有主机时显示。
+    private var hostSections: [(key: String, group: HostGroup?, hosts: [HostProfile])] {
+        let searching = !workspace.hostSearch.isEmpty
+        return HostGrouping.sections(store.hostGroups, hosts: filteredHosts).compactMap { section in
+            guard searching ? !section.hosts.isEmpty : (section.group != nil || !section.hosts.isEmpty) else { return nil }
+            return (section.group?.id.uuidString ?? "ungrouped", section.group, section.hosts)
+        }
+    }
+    private func newHostGroup() {
+        var index = 1
+        let base = L10n.text("新分组")
+        while store.hostGroups.groups.contains(where: { $0.name.lowercased() == (index == 1 ? base : "\(base) \(index)").lowercased() }) { index += 1 }
+        if let group = store.createHostGroup(index == 1 ? base : "\(base) \(index)") {
+            store.setHostGroupCollapsed(group.id, false)
+            renamingGroup = group.id
+        }
+    }
     private var showingLocalTerminal: Bool { workspace.page == .terminal && (workspace.selectedTerminal?.isLocal ?? (workspace.host == nil)) }
     private var displayHost: HostProfile? { workspace.page == .files ? workspace.fileHost : (workspace.page == .terminal ? (workspace.selectedTerminal?.host ?? workspace.host) : workspace.host) }
     private func hostRow(_ host: HostProfile) -> some View {
@@ -156,6 +187,18 @@ struct WorkspaceRoot: View {
                 Button(L10n.text("上移")) { store.moveHost(host.id, .up) }.disabled(position == 0)
                 Button(L10n.text("下移")) { store.moveHost(host.id, .down) }.disabled(position + 1 >= peers.count)
                 Button(L10n.text("移到最前")) { store.moveHost(host.id, .top) }.disabled(position == 0)
+                Menu(L10n.text("移动到分组")) {
+                    ForEach(store.hostGroups.groups) { group in
+                        Button(group.name) { store.moveHost(host.id, toGroup: group.name) }.disabled(group.name == host.group)
+                    }
+                    Divider()
+                    Button(L10n.text("未分组")) { store.moveHost(host.id, toGroup: "") }.disabled(host.group.isEmpty)
+                    Button(L10n.text("新建分组…")) {
+                        if let name = promptText(L10n.text("新建分组"), detail: L10n.text("“\(host.name)”会移到新分组。"), initial: ""), let group = store.createHostGroup(name) {
+                            store.moveHost(host.id, toGroup: group.name)
+                        }
+                    }
+                }
                 Divider()
                 Button(L10n.text("编辑主机")) { editingHost = host }
                 Button(L10n.text("清除此主机保存的凭据")) { store.forgetCredentials(host) }
@@ -229,6 +272,14 @@ struct WorkspaceRoot: View {
         if screen == "desktop-ssh-clipboard" {
             do { try await RemoteDesktopClipboardChecks.run(workspace: workspace); NSApp.terminate(nil) }
             catch { fputs("FAIL · \(error.localizedDescription)\n", stderr); exit(1) }
+            return
+        }
+        if screen == "host-groups" || screen == "host-groups-reload" {
+            do {
+                if screen == "host-groups" { try await HostGroupUIChecks.run(workspace: workspace, output: URL(fileURLWithPath: output)) { interactionFrames[$0] } }
+                else { try HostGroupUIChecks.runReload(workspace: workspace) }
+                NSApp.terminate(nil)
+            } catch { fputs("FAIL · \(error.localizedDescription)\n", stderr); exit(1) }
             return
         }
         if screen == "host-order" {
@@ -723,8 +774,9 @@ private struct HostReordering: ViewModifier {
             .draggable("farport-host|" + host.id.uuidString)
             .dropDestination(for: String.self) { items, _ in
                 guard let payload = items.first, payload.hasPrefix("farport-host|"), let id = UUID(uuidString: String(payload.dropFirst("farport-host|".count))),
-                      id != host.id, store.hosts.first(where: { $0.id == id })?.group == host.group else { return false }
-                store.moveHost(id, to: host.id)
+                      id != host.id, let moving = store.hosts.first(where: { $0.id == id }) else { return false }
+                // 同组：占用目标位置；跨组：移入目标所在组并插在目标之前。
+                if moving.group == host.group { store.moveHost(id, to: host.id) } else { store.moveHost(id, toGroup: host.group, before: host.id) }
                 return true
             } isTargeted: { targeted = $0 }
     }

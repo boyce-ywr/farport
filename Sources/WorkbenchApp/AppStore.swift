@@ -29,6 +29,8 @@ final class AppStore: ObservableObject {
     var copiedFilesChangeCount = -1
     var draggedFiles: FileEndpointSnapshot?
     @Published var workspaceTools = WorkspaceToolsState()
+    /// 侧栏主机分组（顺序、折叠、空组），保存在数据目录 host-groups.json。
+    @Published private(set) var hostGroups = HostGroupState()
     /// 可视化输入框：各终端草稿与最近发送记录，保存在数据目录 composer.json。
     @Published private(set) var composer = ComposerState()
     private var composerSave: Task<Void, Never>?
@@ -109,6 +111,7 @@ final class AppStore: ObservableObject {
         }
         loadComposer()
         if FileManager.default.fileExists(atPath: paths.hosts.path) { hosts = try paths.load([HostProfile].self, from: paths.hosts) }
+        loadHostGroups()
         if FileManager.default.fileExists(atPath: paths.transfers.path) {
             transfers = try paths.load([TransferJob].self, from: paths.transfers).map { original in
                 var job = original
@@ -125,8 +128,14 @@ final class AppStore: ObservableObject {
            transfers.contains(where: { ($0.source.hostID == profile.id || $0.destination.hostID == profile.id) && ![.completed, .cancelled].contains($0.status) }) {
             throw WorkbenchError.message(L10n.text("该主机关联未完成的传输任务。请先完成或取消任务，再修改连接地址、端口、用户、密钥或跳板机。"))
         }
-        if let index = hosts.firstIndex(where: { $0.id == profile.id }) { hosts[index] = profile } else { hosts.append(profile) }
+        var profile = profile
+        profile.group = profile.group.trimmingCharacters(in: .whitespacesAndNewlines)
+        if let index = hosts.firstIndex(where: { $0.id == profile.id }) {
+            if hosts[index].group == profile.group { hosts[index] = profile }
+            else { hosts = HostGrouping.moveHost(profile.id, toGroup: profile.group, in: hosts); if let moved = hosts.firstIndex(where: { $0.id == profile.id }) { hosts[moved] = profile } }
+        } else { hosts.append(profile) }
         try paths.save(hosts, to: paths.hosts)
+        updateHostGroups(HostGrouping.reconcile(hostGroups, hosts: hosts))
     }
     func removeHost(_ profile: HostProfile) {
         guard !transfers.contains(where: { ($0.source.hostID == profile.id || $0.destination.hostID == profile.id) && [.running, .queued, .paused, .awaitingConfirmation, .failed].contains($0.status) }) else {
@@ -141,6 +150,57 @@ final class AppStore: ObservableObject {
         guard let index = hosts.firstIndex(where: { $0.id == host.id }) else { return }
         hosts[index].lastSession = session
         do { try paths.save(hosts, to: paths.hosts) } catch { errorMessage = error.localizedDescription }
+    }
+    // MARK: 主机分组
+    var hostGroupsURL: URL { paths.root.appendingPathComponent("host-groups.json") }
+    private func loadHostGroups() {
+        let saved = (try? Data(contentsOf: hostGroupsURL)).flatMap { try? JSONDecoder().decode(HostGroupState.self, from: $0) }
+        let reconciled = HostGrouping.reconcile(saved, hosts: hosts)
+        hostGroups = reconciled
+        if saved != reconciled { try? paths.save(reconciled, to: hostGroupsURL) }
+    }
+    private func updateHostGroups(_ state: HostGroupState) {
+        guard state != hostGroups else { return }
+        do { try paths.save(state, to: hostGroupsURL); hostGroups = state } catch { errorMessage = error.localizedDescription }
+    }
+    private func saveHostsAndGroups(_ newHosts: [HostProfile], _ state: HostGroupState) {
+        do {
+            if newHosts != hosts { try paths.save(newHosts, to: paths.hosts) }
+            if state != hostGroups { try paths.save(state, to: hostGroupsURL) }
+            hosts = newHosts; hostGroups = state
+        } catch { errorMessage = error.localizedDescription }
+    }
+    @discardableResult func createHostGroup(_ name: String) -> HostGroup? {
+        do { let (state, group) = try HostGrouping.create(name, in: hostGroups); updateHostGroups(state); return group }
+        catch { errorMessage = error.localizedDescription; return nil }
+    }
+    @discardableResult func renameHostGroup(_ id: UUID, to name: String) -> Bool {
+        do { let (state, renamed) = try HostGrouping.rename(id, to: name, state: hostGroups, hosts: hosts); saveHostsAndGroups(renamed, state); return true }
+        catch { errorMessage = error.localizedDescription; return false }
+    }
+    func deleteHostGroup(_ id: UUID) {
+        let (state, moved) = HostGrouping.delete(id, state: hostGroups, hosts: hosts)
+        saveHostsAndGroups(moved, state)
+    }
+    func moveHostGroup(_ id: UUID, to target: UUID) { updateHostGroups(HostGrouping.moveGroup(id, to: target, in: hostGroups)) }
+    func moveHostGroup(_ id: UUID, _ step: SessionOrder.Step) { updateHostGroups(HostGrouping.moveGroup(id, step, in: hostGroups)) }
+    /// 折叠或展开一个组；`nil` 表示未分组。
+    func setHostGroupCollapsed(_ id: UUID?, _ collapsed: Bool) {
+        var state = hostGroups
+        if let id, let index = state.groups.firstIndex(where: { $0.id == id }) { state.groups[index].collapsed = collapsed }
+        else if id == nil { state.ungroupedCollapsed = collapsed }
+        updateHostGroups(state)
+    }
+    func setAllHostGroupsCollapsed(_ collapsed: Bool) {
+        var state = hostGroups
+        for index in state.groups.indices { state.groups[index].collapsed = collapsed }
+        state.ungroupedCollapsed = collapsed
+        updateHostGroups(state)
+    }
+    /// 把主机移到另一组（空字符串为未分组），可插在某台主机之前。
+    func moveHost(_ id: UUID, toGroup group: String, before target: UUID? = nil) {
+        let moved = HostGrouping.moveHost(id, toGroup: group, before: target, in: hosts)
+        saveHostsAndGroups(moved, HostGrouping.reconcile(hostGroups, hosts: moved))
     }
     /// 侧栏主机手动排序：只在同一分组内调整，顺序即 hosts.json 中的数组顺序。
     func moveHost(_ id: UUID, to target: UUID) { reorderHosts { HostOrder.move(id, to: target, in: $0) } }

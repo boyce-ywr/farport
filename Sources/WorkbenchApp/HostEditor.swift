@@ -30,6 +30,7 @@ final class HostConnectionTest: ObservableObject {
 }
 
 struct HostEditor: View {
+    static let newGroupTag = "\u{0}farport-new-group"
     @ViewState var profile: HostProfile
     @ObservedObject var store: AppStore
     let saved: (HostProfile) -> Void
@@ -54,7 +55,19 @@ struct HostEditor: View {
                     section(L10n.text("连接信息"), symbol: "network") {
                         HStack(alignment: .top, spacing: 16) {
                             field(L10n.text("显示名称")) { TextField(L10n.text("例如：开发服务器"), text: $profile.name).accessibilityIdentifier("host.name") }
-                            field(L10n.text("分组")) { TextField(L10n.text("我的主机"), text: $profile.group) }
+                            field(L10n.text("分组")) {
+                                Picker("", selection: Binding(get: { profile.group }, set: { value in
+                                    if value == HostEditor.newGroupTag {
+                                        if let name = promptText(L10n.text("新建分组"), initial: ""), let group = store.createHostGroup(name) { profile.group = group.name }
+                                    } else { profile.group = value }
+                                })) {
+                                    Text(L10n.text("未分组")).tag("")
+                                    ForEach(store.hostGroups.groups) { Text($0.name).tag($0.name) }
+                                    if !profile.group.isEmpty && !store.hostGroups.groups.contains(where: { $0.name == profile.group }) { Text(profile.group).tag(profile.group) }
+                                    Divider()
+                                    Text(L10n.text("新建分组…")).tag(HostEditor.newGroupTag)
+                                }.labelsHidden().accessibilityIdentifier("host.group")
+                            }
                         }
                         field(L10n.text("地址 / SSH 别名")) { TextField(L10n.text("hostname 或 192.168.1.10"), text: $profile.address).accessibilityIdentifier("host.address") }
                         HStack(alignment: .top, spacing: 16) {
