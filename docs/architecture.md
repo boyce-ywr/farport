@@ -61,7 +61,7 @@ Agent 会话入口复用现有 `Workspace` / `TerminalLayout` / `TerminalSession
 
 `WorkbenchCore` 没有 AppKit、SwiftUI、Keychain 或 Darwin 依赖，领域模型、清单格式、SFTP 编解码可复用。macOS UI、PTY、进程/管道处理、Keychain、本地原子重命名目前明确留在平台模块。
 
-后续 Windows 客户端需要实现 Windows 原生界面、ConPTY、凭据存储、进程与本地文件适配；可以延续 OpenSSH/SFTP 协议边界。当前没有 Windows 构建，也不承诺现有 AppKit 界面直接跨平台。这样不会为尚未开发的平台牺牲本次 Mac 体验。
+Windows 客户端位于 `windows/`，是独立实现（Tauri 2、Rust 后端、xterm.js），不复用上述 Swift 模块：界面、ConPTY、凭据存储、进程与本地文件访问都按 Windows 重写，延续的是“调用系统 OpenSSH、自行实现 SFTP v3 客户端”的协议边界，以及 `hosts.json` 格式和 `WorkbenchCore` 的英文词条。两端功能需要分别实现，Windows 版目前是 Mac 版的子集，范围与构建方式见 `windows/README.md`。现有 AppKit 界面不跨平台，Mac 体验不为 Windows 让步。
 
 ## 发行
 
