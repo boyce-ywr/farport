@@ -382,5 +382,7 @@
   "已清理本批附件。": "The batch was cleaned up.",
   "清理本批附件": "Clean Up This Batch",
   "不是附件专用目录，未清理。": "Not an attachment directory; nothing was cleaned up.",
-  "终端的附件去向已变化，未清理。可在容器里手动删除该目录。": "The terminal’s attachment destination changed; nothing was cleaned up. You can delete the directory manually inside the container."
+  "终端的附件去向已变化，未清理。可在容器里手动删除该目录。": "The terminal’s attachment destination changed; nothing was cleaned up. You can delete the directory manually inside the container.",
+  "窗格程序运行在容器或嵌套会话中，它发出的复制请求（OSC 52）被 tmux 的 set-clipboard 设置拦截了。开启后只对当前运行的 tmux 服务生效，不修改配置文件；写入 Windows 剪贴板仍按“终端程序写剪贴板”的设置处理。": "The pane’s program runs in a container or nested session, and its copy requests (OSC 52) are blocked by tmux’s set-clipboard setting. Turning it on affects only the running tmux server and does not modify any config file; writing to the Windows clipboard still follows the “terminal programs writing the clipboard” setting.",
+  "开启": "Turn On"
 }

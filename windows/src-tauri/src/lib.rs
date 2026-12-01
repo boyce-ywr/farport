@@ -157,6 +157,8 @@ fn mux_action(host_id: Option<String>, kind: String, action: String, session: St
 #[tauri::command(async)]
 fn tmux_selection(host_id: String, session: String) -> Result<Option<String>, Failure> { mux::tmux_selection(&store::host(&host_id)?, &session) }
 #[tauri::command(async)]
+fn tmux_clipboard_relay(host_id: String, session: String) -> Result<(bool, bool), Failure> { mux::tmux_clipboard_relay(&store::host(&host_id)?, &session) }
+#[tauri::command(async)]
 fn tmux_directory(host_id: String, session: String) -> Result<String, Failure> { mux::tmux_directory(&store::host(&host_id)?, &session) }
 
 /// 连接诊断：版本与连接参数，不含密码、口令和密钥内容。
@@ -619,7 +621,7 @@ pub fn run() {
         })
         .invoke_handler(tauri::generate_handler![
             hosts_load, hosts_save, hosts_export, hosts_import, host_forget, host_test, local_shells,
-            term_spawn, term_write, term_write_bytes, term_resize, term_kill, mux_overview, mux_action, tmux_directory, tmux_selection, diagnostics,
+            term_spawn, term_write, term_write_bytes, term_resize, term_kill, mux_overview, mux_action, tmux_directory, tmux_selection, tmux_clipboard_relay, diagnostics,
             files_list, files_mkdir, files_rename, files_delete, files_stat, files_read, files_save, files_chmod, files_touch, hosts_import_ssh_config, default_ssh_config, open_data_dir, attach_insert, media_open, media_close, open_url, reveal_local, site_open, site_close, site_browse, clipboard_text, transfers_list, transfer_enqueue, transfer_action,
             attach_destination, attach_send, attach_cancel, attach_cleanup, clipboard_files, tunnels_list, tunnel_start, tunnel_action, services_load, services_save, service_open, agent_listing, agent_live, monitor_start, monitor_stop, askpass_answer, update_proxy, app_version
         ])

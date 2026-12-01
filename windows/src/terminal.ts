@@ -410,7 +410,18 @@ function copySelection(pane: Pane) {
     const target = pane.target;
     if (target.kind === "ssh" && target.attach?.kind === "tmux") {
       void invoke<string | null>("tmux_selection", { hostId: target.hostId, session: target.attach.session }).then(async (selection) => {
-        if (!selection) { toast(t("tmux 里没有选区。在 tmux 复制模式中选好内容后再复制，或按住 Shift 拖选使用本地选区。")); return; }
+        if (!selection) {
+          // 窗格里是容器或嵌套会话、而 tmux 没有开启 set-clipboard：程序发出的复制请求被 tmux 拦下了。经确认后为当前 tmux 服务开启。
+          const [nested, accepted] = await invoke<[boolean, boolean]>("tmux_clipboard_relay", { hostId: target.hostId, session: target.attach!.session }).catch(() => [false, true] as [boolean, boolean]);
+          if (nested && !accepted) {
+            if (!await ask(t("允许 tmux 接收容器或嵌套会话中的复制？"), t("窗格程序运行在容器或嵌套会话中，它发出的复制请求（OSC 52）被 tmux 的 set-clipboard 设置拦截了。开启后只对当前运行的 tmux 服务生效，不修改配置文件；写入 Windows 剪贴板仍按“终端程序写剪贴板”的设置处理。"), t("开启"))) { pane.terminal.focus(); return; }
+            try { await invoke("mux_action", { hostId: target.hostId, kind: "tmux", action: "clipboard", session: target.attach!.session, pane: "", name: "" }); toast(t("已开启；请在程序中重新选择文本后复制。")); }
+            catch (error) { toast(`${t("无法修改 tmux 的 set-clipboard 设置：")}${failure(error)}`, "error"); }
+            pane.terminal.focus();
+            return;
+          }
+          toast(t("tmux 里没有选区。在 tmux 复制模式中选好内容后再复制，或按住 Shift 拖选使用本地选区。")); return;
+        }
         await navigator.clipboard.writeText(selection);
         toast(t("已复制 tmux 选区（{0} 个字符）。", selection.length));
       }, (error) => toast(failure(error), "error"));

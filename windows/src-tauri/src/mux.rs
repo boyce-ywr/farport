@@ -327,6 +327,8 @@ pub fn action(host: &Host, kind: &str, action: &str, session: &str, pane: &str, 
             format!("[ -d {from} ] && [ -f {from}/session.json ] && [ ! -e {to} ] && [ ! -L {to} ] || exit 3; mv {from} {to}")
         }
         ("tmux", "mouse") => format!("\"$exe\" -u set-option -t {s} mouse on"),
+        // 让 tmux 接收窗格程序发出的 OSC 52：只对当前运行的 tmux 服务生效，不改配置文件。
+        ("tmux", "clipboard") => "\"$exe\" -u set-option -s set-clipboard on".to_string(),
         ("herdr", "kill") => format!("\"$exe\" session stop {s} --json >/dev/null 2>&1; \"$exe\" session delete {s} --json"),
         _ => return Err(format!("{} 不支持这个操作。", title(kind))),
     };
@@ -338,6 +340,16 @@ pub fn tmux_directory(host: &Host, session: &str) -> Result<String, Failure> {
     let script = discover("tmux") + &format!("\"$exe\" -u display-message -p -t {} '#{{pane_current_path}}'", quote(session));
     let path = ssh::sh(host, &script, None, Duration::from_secs(15), None)?.checked()?.text().trim().to_string();
     if path.starts_with('/') { Ok(path) } else { Err("无法读取 tmux 窗格的当前目录。".into()) }
+}
+
+/// 窗格前台程序是否处于容器、嵌套 SSH 等环境，以及 tmux 是否接收窗格程序发出的 OSC 52（set-clipboard 为 on）。
+/// 嵌套环境里程序的复制请求在 set-clipboard 不是 on 时会被 tmux 拦下。
+pub fn tmux_clipboard_relay(host: &Host, session: &str) -> Result<(bool, bool), Failure> {
+    let script = discover("tmux") + &format!("\"$exe\" -u display-message -p -t {} '#{{pane_current_command}}' && \"$exe\" -u show-options -s -v set-clipboard", quote(session));
+    let text = ssh::sh(host, &script, None, Duration::from_secs(15), None)?.checked()?.text();
+    let lines: Vec<&str> = text.lines().map(str::trim).filter(|line| !line.is_empty()).collect();
+    if lines.len() != 2 { return Ok((false, true)); }
+    Ok((["ssh", "mosh", "docker", "podman", "su", "sudo"].contains(&lines[0]), lines[1] == "on"))
 }
 
 /// 读取 tmux 会话当前窗格在复制模式下的选区（不改动选区，不写 tmux 的剪贴板）。没有选区时返回 None。
