@@ -707,6 +707,19 @@ final class Workspace: ObservableObject {
         }
     }
     @Published var attachmentDraft: TerminalAttachmentDraft?
+    /// 每个终端窗格的可视化输入框（按终端 ID）。
+    private var composers: [UUID: TerminalComposer] = [:]
+    func composer(for session: TerminalSession) -> TerminalComposer {
+        if let existing = composers[session.id] { return existing }
+        let created = TerminalComposer(session: session, store: store, workspace: self)
+        composers[session.id] = created
+        return created
+    }
+    /// ⌘⇧E：展开或收起当前终端的输入框。
+    func toggleComposer() {
+        guard page == .terminal, let session = selectedTerminal else { return }
+        composer(for: session).toggle()
+    }
     @Published var sidebarCollapsed = false
     @Published var showTerminalSearch = false
     @Published var showCommandSnippets = false
@@ -1095,7 +1108,14 @@ final class Workspace: ObservableObject {
         if let session = selectedTerminal { selectTerminal(session) }
     }
     func togglePaneZoom() { if page == .files { fileLayout.toggleZoom() } else { layout.toggleZoom() } }
+    /// 关闭时有输入框草稿：确认是否丢弃。返回 false 表示取消关闭。
+    private func confirmDiscardDrafts(_ closing: [TerminalSession]) -> Bool {
+        let drafts = closing.filter { !store.composerDraft($0.id).isEmpty }
+        guard !drafts.isEmpty else { return true }
+        return confirm(L10n.text("丢弃输入框草稿？"), L10n.text("\(drafts.count) 个终端的可视化输入框中有未发送的内容，关闭后会被丢弃。"))
+    }
     func confirmClosePane(_ session: TerminalSession) {
+        guard confirmDiscardDrafts([session]) else { return }
         let detail = session.tmuxID != nil ? L10n.text("只分离此终端，tmux 会话继续运行。") : session.multiplexer.map { L10n.text("只分离此终端，\($0.kind.title) 会话继续运行。") } ?? L10n.text("当前 Shell 和前台任务可能随连接关闭。")
         if session.connected && !confirm(L10n.text("关闭此分栏？"), detail) { return }
         close(session)
@@ -1103,6 +1123,7 @@ final class Workspace: ObservableObject {
     func closeTab(_ identifier: UUID) {
         guard let tab = layout.tabs.first(where: { $0.id == identifier }) else { return }
         let closing = sessions.filter { tab.terminals.contains($0.id) }
+        guard confirmDiscardDrafts(closing) else { return }
         if closing.contains(where: \.connected) && !confirm(L10n.text("关闭此标签的 \(closing.count) 个终端？"), L10n.text("普通 Shell 和前台任务可能结束；tmux、Zellij、herdr 只分离，不结束会话。其他标签不受影响。")) { return }
         closing.forEach { close($0) }
     }
@@ -1163,6 +1184,8 @@ final class Workspace: ObservableObject {
     }
     func close(_ session: TerminalSession) {
         if attachmentDraft?.session.id == session.id { attachmentDraft?.dispose(); attachmentDraft = nil }
+        if let composer = composers.removeValue(forKey: session.id) { composer.cancelSend(); composer.discard() }
+        store.updateComposerDraft(session.id, nil); store.pruneComposerStaging()
         let source = FileBrowserSource.terminal(session.id)
         if fileSource == source {
             let next = sessions.last(where: { $0.id != session.id })

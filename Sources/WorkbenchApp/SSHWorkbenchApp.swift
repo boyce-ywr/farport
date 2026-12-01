@@ -67,6 +67,7 @@ struct WorkbenchCommands: Commands {
         CommandMenu(L10n.text("终端")) {
             Button(L10n.text("重新连接当前终端")) { workspace?.selectedTerminal?.requestManualReconnect() }.keyboardShortcut("r", modifiers: [.command, .shift]).disabled(workspace?.selectedTerminal == nil)
             Button(L10n.text("复制连接诊断")) { workspace?.selectedTerminal?.copyConnectionDiagnostics() }.disabled(workspace?.selectedTerminal == nil)
+            Button(L10n.text("可视化输入框")) { workspace?.toggleComposer() }.keyboardShortcut("e", modifiers: [.command, .shift]).disabled(workspace?.selectedTerminal == nil || workspace?.page != .terminal)
             Divider()
             Button(L10n.text("上一个分栏")) { workspace?.focusNextPane(backward: true) }.keyboardShortcut("[").disabled(workspace?.page != .terminal && workspace?.page != .files)
             Button(L10n.text("下一个分栏")) { workspace?.focusNextPane() }.keyboardShortcut("]").disabled(workspace?.page != .terminal && workspace?.page != .files)

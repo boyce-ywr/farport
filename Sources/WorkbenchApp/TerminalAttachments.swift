@@ -112,10 +112,13 @@ final class TerminalAttachmentDraft: ObservableObject, Identifiable {
     private var localShellPID: Int32? { session.host == nil && !session.inMultiplexer ? session.terminal.process.shellPid : nil }
     /// 附着的 herdr 会话名；附件按其聚焦窗格识别容器。
     private var herdrSession: String? { session.multiplexer?.kind == .herdr ? session.multiplexer?.session : nil }
-    init(session: TerminalSession, payload: TerminalAttachmentPayload, workspace: Workspace) {
+    /// 可视化输入框使用：上传并回读校验后交给回调（路径按上传顺序与 payload.files 对应），不插入终端、不删除源文件。
+    private let onUploaded: ((UploadedAttachments, TerminalAttachmentDraft) -> Void)?
+    init(session: TerminalSession, payload: TerminalAttachmentPayload, workspace: Workspace, onUploaded: ((UploadedAttachments, TerminalAttachmentDraft) -> Void)? = nil) {
         self.session = session; self.payload = payload; self.workspace = workspace; transport = workspace.store.transport
+        self.onUploaded = onUploaded
         identity = workspace.attachmentIdentity(session)
-        automaticallyInsert = workspace.store.automaticallyInsertAttachments(for: session.host)
+        automaticallyInsert = onUploaded == nil && workspace.store.automaticallyInsertAttachments(for: session.host)
         prepare()
     }
     private func prepare() {
@@ -216,6 +219,7 @@ final class TerminalAttachmentDraft: ObservableObject, Identifiable {
                 let uploaded = outcome.0; dockerResult = outcome.1
                 directory = uploaded.directory
                 finishStage(); running = false; result = uploaded; status = L10n.text("目标机器的 \(uploaded.fileCount) 个文件回读校验通过")
+                if let onUploaded { onUploaded(uploaded, self); return }
                 if !automaticallyInsert { status += L10n.text("；已按设置等待手动插入。") }
                 else if await waitForAutomaticTarget() { await insert(requireOriginalFocus: true) }
             } catch { guard !disposed else { return }; running = false; finishStage(); failure = error.localizedDescription }
@@ -289,6 +293,28 @@ final class TerminalAttachmentDraft: ObservableObject, Identifiable {
             }
             finishStage(); inserted = true; status = L10n.text("已插入目标机器路径引用，未自动回车。Agent 读取/图片识别状态以 Agent 提示为准。"); failure = nil
         } catch { finishStage(); failure = error.localizedDescription }
+    }
+    /// 可视化输入框：复核文件与目标后，把整段文本写入终端（容器、tmux 窗格按上传时确认的目标核对），不回车。
+    func deliver(_ text: String, expectedConnection: UUID) async throws {
+        guard let result, !disposed else { throw WorkbenchError.message(L10n.text("附件尚未上传完成。")) }
+        guard session.connected, session.connectionID == expectedConnection else { throw WorkbenchError.message(L10n.text("插入前目标发生变化，附件未发送。")) }
+        inserting = true; defer { inserting = false }
+        begin(L10n.text("插入前复核"))
+        defer { finishStage() }
+        let transport = transport; let host = session.host
+        let binding = dockerBinding; let dockerResult = dockerResult; let flag = cancellation
+        try await Task.detached {
+            if let binding, let dockerResult { try DockerAttachmentUploader(binding: binding).verify(dockerResult, cancellation: flag); return }
+            let client = try transport.files(host); defer { client.close() }
+            for path in result.paths {
+                let attributes = try client.stat(path)
+                if attributes.isDirectory { _ = try client.list(path) } else { _ = try client.preview(path, offset: 0, limit: 1) }
+            }
+        }.value
+        guard !disposed, session.connected, session.connectionID == expectedConnection else { throw WorkbenchError.message(L10n.text("插入前目标发生变化，附件未发送。")) }
+        begin(L10n.text("粘贴到终端"))
+        try await TerminalTextDelivery.write(text, session: session, transport: transport, tmuxTarget: target, docker: binding?.terminal)
+        inserted = true
     }
     func deleteUploaded() async {
         guard let result, !running, !inserting else { return }

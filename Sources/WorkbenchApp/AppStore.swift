@@ -29,6 +29,9 @@ final class AppStore: ObservableObject {
     var copiedFilesChangeCount = -1
     var draggedFiles: FileEndpointSnapshot?
     @Published var workspaceTools = WorkspaceToolsState()
+    /// 可视化输入框：各终端草稿与最近发送记录，保存在数据目录 composer.json。
+    @Published private(set) var composer = ComposerState()
+    private var composerSave: Task<Void, Never>?
     private var toolsSave: Task<Void, Never>?
     private var toolsWritable = true
     @Published var automaticallyInsertAttachments = UserDefaults.standard.object(forKey: "automaticallyInsertAttachments") as? Bool ?? true {
@@ -104,6 +107,7 @@ final class AppStore: ObservableObject {
             do { workspaceTools = try paths.load(WorkspaceToolsState.self, from: toolsURL) }
             catch { toolsWritable = false; errorMessage = L10n.text("无法读取工作工具记录；原文件未修改，请先检查数据目录。") }
         }
+        loadComposer()
         if FileManager.default.fileExists(atPath: paths.hosts.path) { hosts = try paths.load([HostProfile].self, from: paths.hosts) }
         if FileManager.default.fileExists(atPath: paths.transfers.path) {
             transfers = try paths.load([TransferJob].self, from: paths.transfers).map { original in
@@ -242,7 +246,7 @@ final class AppStore: ObservableObject {
         }
     }
     func prepareToQuit() {
-        flushWorkspaceTools()
+        flushWorkspaceTools(); flushComposer()
         previewServers.forEach { $0.stop() }; previewServers.removeAll()
         tunnels.forEach { $0.stop() }
         screenSharingSessions.forEach { $0.stop() }
@@ -263,6 +267,38 @@ final class AppStore: ObservableObject {
         guard toolsWritable else { errorMessage = L10n.text("无法读取工作工具记录；原文件未修改，请先检查数据目录。"); return false }
         do { try paths.save(workspaceTools, to: paths.root.appendingPathComponent("workspace-tools.json")); return true }
         catch { errorMessage = error.localizedDescription; return false }
+    }
+    var composerURL: URL { paths.root.appendingPathComponent("composer.json") }
+    func composerDraft(_ terminal: UUID) -> ComposerDraft { composer.drafts[terminal] ?? ComposerDraft() }
+    func updateComposerDraft(_ terminal: UUID, _ draft: ComposerDraft?) {
+        let value = draft.flatMap { $0.isEmpty ? nil : $0 }
+        guard composer.drafts[terminal] != value else { return }
+        composer.drafts[terminal] = value; saveComposer()
+    }
+    func recordComposerSend(_ draft: ComposerDraft) { composer.record(draft); saveComposer(); pruneComposerStaging() }
+    /// 删除输入框暂存目录中不再被任何草稿或最近发送引用的剪贴板图片；不动用户原文件。
+    func pruneComposerStaging() {
+        let root = paths.root.appendingPathComponent("composer-staging").standardizedFileURL
+        let referenced = Set((composer.drafts.values.flatMap(\.attachments) + composer.history.flatMap(\.draft.attachments)).map { URL(fileURLWithPath: $0.path).deletingLastPathComponent().standardizedFileURL.path })
+        guard let entries = try? FileManager.default.contentsOfDirectory(at: root, includingPropertiesForKeys: nil) else { return }
+        for entry in entries where !referenced.contains(entry.standardizedFileURL.path) { try? FileManager.default.removeItem(at: entry) }
+    }
+    func loadComposer() {
+        guard let data = try? Data(contentsOf: composerURL), let state = try? JSONDecoder().decode(ComposerState.self, from: data) else { return }
+        composer = state
+        pruneComposerStaging()
+    }
+    private func saveComposer() {
+        composerSave?.cancel()
+        composerSave = Task { [weak self] in
+            do { try await Task.sleep(for: .milliseconds(400)) } catch { return }
+            self?.flushComposer()
+        }
+    }
+    func flushComposer() {
+        composerSave?.cancel(); composerSave = nil
+        do { try paths.save(composer, to: composerURL); try? FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: composerURL.path) }
+        catch { errorMessage = L10n.text("保存输入框草稿失败：\(error.localizedDescription)") }
     }
     func savePreferences() {
         UserDefaults.standard.set(fontSize, forKey: "fontSize"); UserDefaults.standard.set(fontName, forKey: "fontName"); UserDefaults.standard.set(appearance, forKey: "appearance")

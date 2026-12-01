@@ -49,6 +49,7 @@ func checkEnglishRuntime() throws {
     try expect(L10n.language == .english, "运行语言为英文")
     try expect(L10n.text("返回上次访问的目录") == "Back to the previous folder", "文件导航英文文案")
     try expect(FileSortColumn.name.title == "Name" && HostMarkColor.blue.title == "Blue", "核心标签英文")
+    try expect(ComposerDraft.Attachment(id: 1, path: "/a", name: "a", isImage: true).label == "Image 1" && ComposerDraft.Attachment(id: 2, path: "/b", name: "b", isImage: false).label == "File 2", "输入框附件标签英文为单数")
     try expect(TransferStatus.awaitingConfirmation.title == "Awaiting confirmation", "传输状态英文")
     try expect(WorkbenchError.message(L10n.text("文件已发生变化，请重新读取。")).localizedDescription.contains("file changed"), "错误消息英文")
     print("PASS · 英文运行时、核心标签和错误提示，资源 \(L10n.translations.count) 条")

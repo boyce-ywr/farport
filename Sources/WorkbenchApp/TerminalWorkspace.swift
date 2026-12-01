@@ -174,6 +174,8 @@ private struct TerminalPane: View {
                     }.frame(maxWidth: .infinity, minHeight: 30).contentShape(Rectangle())
                 }.buttonStyle(.plain).interactionFrame("pane.\(session.id.uuidString)")
                 TerminalClipboardControls(terminal: session.terminal, state: session.terminal.clipboard)
+                Button { workspace.composer(for: session).toggle() } label: { Image(systemName: "square.and.pencil").frame(width: 24, height: 30) }
+                    .help(L10n.text("可视化输入框 · ⌘⇧E"))
                 Button { workspace.browseFiles(.terminal(session.id)) } label: { Image(systemName: "folder").frame(width: 24, height: 30) }.help(L10n.text("查看此分栏的文件"))
                 Menu {
                     Button(session.restartLabel) {
@@ -189,8 +191,13 @@ private struct TerminalPane: View {
                 Button { workspace.confirmClosePane(session) } label: { Image(systemName: "xmark").frame(width: 24, height: 30) }.help(L10n.text("仅关闭此分栏"))
             }.font(.system(size: 10, weight: focused ? .semibold : .regular)).buttonStyle(.borderless).padding(.horizontal, 8)
                 .background(focused ? Color.teal.opacity(0.12) : Color.primary.opacity(0.035))
-            TerminalSurface(session: session, store: store, focused: focused)
-                .overlay(alignment: .topTrailing) { TerminalClipboardFeedback(state: session.terminal.clipboard).padding(8) }
+            GeometryReader { geometry in
+                VStack(spacing: 0) {
+                    TerminalSurface(session: session, store: store, focused: focused)
+                        .overlay(alignment: .topTrailing) { TerminalClipboardFeedback(state: session.terminal.clipboard).padding(8) }
+                    TerminalComposerPanel(composer: workspace.composer(for: session), session: session, store: store, paneHeight: geometry.size.height)
+                }
+            }
         }.overlay { Rectangle().strokeBorder(focused ? Color.teal.opacity(0.6) : Color.primary.opacity(0.1), lineWidth: 1).allowsHitTesting(false) }
     }
 }
