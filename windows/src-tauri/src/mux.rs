@@ -141,8 +141,129 @@ fn sections<'a>(output: &'a str, marker: &str) -> Vec<(&'a str, &'a str)> {
 
 fn marker() -> String { format!("__FARPORT_{}__", uuid::Uuid::new_v4().simple()) }
 
+// ---- Windows 原生 Shell 的 SSH 主机：只有 herdr 支持 Windows，经 PowerShell 调用（与 Mac 版一致） ----
+
+/// PowerShell 前置段：从 PATH、再从官方安装目录找 herdr.exe，找不到时退出码 127；`farport_herdr` 以 UTF-8 输出并把退出码存入 `$farport_code`。
+const WINDOWS_PRELUDE: &str = include_str!("herdr-windows.ps1");
+
+/// 探测过的主机是否为 Windows 原生 Shell（主机 ID → 结果），避免每次操作都多一次往返。
+static WINDOWS_HOSTS: std::sync::Mutex<Option<std::collections::HashMap<String, bool>>> = std::sync::Mutex::new(None);
+
+fn encoded(script: &str) -> String {
+    use base64::Engine;
+    base64::engine::general_purpose::STANDARD.encode(script.encode_utf16().flat_map(u16::to_le_bytes).collect::<Vec<u8>>())
+}
+fn ps_quote(value: &str) -> String { format!("'{}'", value.replace('\'', "''")) }
+fn ps_invoke(arguments: &[&str]) -> String { format!("farport_herdr {}\nexit $global:farport_code", arguments.iter().map(|part| ps_quote(part)).collect::<Vec<_>>().join(" ")) }
+/// 脚本经标准输入交给 PowerShell：会话多时脚本会超过 cmd.exe 的命令行长度上限（8191 字符）。
+fn ps_run(host: &Host, body: &str, seconds: u64) -> Result<ssh::Output, Failure> {
+    const READER: &str = "[Console]::InputEncoding=New-Object System.Text.UTF8Encoding($false); & ([ScriptBlock]::Create([Console]::In.ReadToEnd()))";
+    let script = format!("{WINDOWS_PRELUDE}\n{body}");
+    ssh::run(host, &format!("powershell.exe -NoLogo -NoProfile -NonInteractive -EncodedCommand {}", encoded(READER)), Some(script.into_bytes()), Duration::from_secs(seconds), None)
+}
+
+/// 目标主机的登录 Shell 是否为 Windows 原生（cmd 或 PowerShell）。有 POSIX Shell 的主机（含装了 Git Bash、WSL 作默认 Shell 的）按原方式处理。
+/// 两种探测都失败（例如连接不上）时返回 false 且不缓存。
+pub fn is_windows(host: &Host) -> bool {
+    if let Some(known) = WINDOWS_HOSTS.lock().unwrap().as_ref().and_then(|map| map.get(&host.id).copied()) { return known; }
+    let posix = ssh::run(host, "uname -s", None, Duration::from_secs(20), None).map(|output| output.status == 0).unwrap_or(false);
+    let windows = !posix && ssh::run(host, &format!("powershell.exe -NoLogo -NoProfile -NonInteractive -EncodedCommand {}", encoded("[Console]::Out.Write('FARPORT_WINDOWS')")), None, Duration::from_secs(20), None)
+        .map(|output| output.status == 0 && output.text().contains("FARPORT_WINDOWS")).unwrap_or(false);
+    if posix || windows { WINDOWS_HOSTS.lock().unwrap().get_or_insert_with(Default::default).insert(host.id.clone(), windows); }
+    windows
+}
+
+fn herdr_sessions(json: &str) -> Vec<Session> {
+    let Ok(root) = serde_json::from_str::<Value>(json.trim()) else { return Vec::new() };
+    root["sessions"].as_array().cloned().unwrap_or_default().iter().filter_map(|item| {
+        let name = item["name"].as_str()?;
+        validate_name("herdr", name).ok()?;
+        let (running, directory) = (item["running"].as_bool().unwrap_or(false), item["session_dir"].as_str().unwrap_or("").to_string());
+        Some(Session { id: name.into(), name: name.into(), running, renamable: herdr_renamable(running, &directory, name), directory, ..Default::default() })
+    }).collect()
+}
+
+fn overview_windows(host: &Host) -> Result<Vec<Tool>, Failure> {
+    let mut tool = Tool { kind: "herdr".into(), state: "missing".into(), ..Default::default() };
+    let m = marker();
+    let mark = |name: &str| format!("[Console]::Out.Write(\"`n{m} {name}`n\")\n");
+    let body = format!("{}farport_herdr --version\n{}farport_herdr session list --json\n{}exit 0", mark("version"), mark("sessions"), mark("end"));
+    let output = ps_run(host, &body, 40)?;
+    if output.status == 127 { return Ok(vec![tool]); }
+    let text = output.text().replace("\r\n", "\n");
+    let parts = sections(&text, &m);
+    if !parts.iter().any(|(head, _)| head.trim() == "end") {
+        let _ = output.checked()?;
+        return Err("无法读取 Windows 主机上的 herdr 会话。".into());
+    }
+    for (head, body) in &parts {
+        match head.trim() {
+            "version" => {
+                tool.version = body.trim().lines().next().unwrap_or("").to_string();
+                tool.state = if parse_version(&tool.version).is_some_and(|version| version >= (0, 9)) { "available" } else { "outdated" }.into();
+            }
+            "sessions" => tool.sessions = herdr_sessions(body),
+            _ => {}
+        }
+    }
+    if tool.state != "available" { tool.sessions.clear(); return Ok(vec![tool]); }
+    // 第二次往返：各运行中会话的工作区与窗格。单个会话失败不影响其他会话。
+    let running: Vec<String> = tool.sessions.iter().filter(|session| session.running).map(|session| session.name.clone()).collect();
+    if !running.is_empty() {
+        let m = marker();
+        let body: String = running.iter().enumerate().map(|(index, name)| {
+            let name = ps_quote(name);
+            format!("[Console]::Out.Write(\"`n{m} {index}`n\")\nfarport_herdr --session {name} workspace list\n[Console]::Out.Write(\"`n{m}-`n\")\nfarport_herdr --session {name} pane list\n")
+        }).collect::<String>() + "exit 0";
+        if let Ok(output) = ps_run(host, &body, 40) {
+            let text = output.text().replace("\r\n", "\n");
+            for (head, body) in sections(&text, &m) {
+                let (Ok(index), Some((workspaces, panes))) = (head.trim().parse::<usize>(), body.split_once(&format!("\n{m}-\n"))) else { continue };
+                if let Some(session) = running.get(index).and_then(|name| tool.sessions.iter_mut().find(|session| &session.name == name)) { session.panes = herdr_panes(workspaces, panes); }
+            }
+        }
+    }
+    Ok(vec![tool])
+}
+
+fn action_windows(host: &Host, action: &str, session: &str, name: &str) -> Result<(), Failure> {
+    validate_name("herdr", session)?;
+    match action {
+        "stop" => ps_run(host, &ps_invoke(&["session", "stop", session, "--json"]), 30)?.checked().map(|_| ()),
+        "kill" => {
+            let _ = ps_run(host, &ps_invoke(&["session", "stop", session, "--json"]), 30);
+            ps_run(host, &ps_invoke(&["session", "delete", session, "--json"]), 30)?.checked().map(|_| ())
+        }
+        // 与本机相同：已停止会话的数据只在 sessions\<名称> 目录里，移动目录即改名；之后核对列表。
+        "rename" => {
+            validate_name("herdr", name)?;
+            let tools = overview_windows(host)?;
+            let tool = tools.first().ok_or("目标主机上没有找到 herdr。")?;
+            if !tool.version.contains(" 0.9") && !tool.version.starts_with("0.9") { return Err("当前 herdr 版本未验证重命名（仅支持 0.9.x），未改动会话。".into()); }
+            if tool.sessions.iter().any(|item| item.name == name) { return Err("已存在同名会话，请换一个名称。".into()); }
+            let source = tool.sessions.iter().find(|item| item.name == session).ok_or("herdr 会话已不存在，请刷新后重试。")?;
+            if source.running { return Err("herdr 只能重命名已停止的会话，请先停止会话。".into()); }
+            if !source.renamable { return Err("herdr 的 default 会话不能重命名。".into()); }
+            let script = format!("$from = {}; $to = Join-Path (Split-Path -Parent $from) {}\nif (-not (Test-Path -LiteralPath $from -PathType Container) -or -not (Test-Path -LiteralPath (Join-Path $from 'session.json') -PathType Leaf) -or (Test-Path -LiteralPath $to)) {{ exit 3 }}\nMove-Item -LiteralPath $from -Destination $to -ErrorAction Stop\nexit 0",
+                                 ps_quote(&source.directory), ps_quote(name));
+            if ps_run(host, &script, 30)?.status != 0 { return Err("会话目录状态不符合预期，未改动。".into()); }
+            if overview_windows(host)?.first().is_some_and(|tool| tool.sessions.iter().any(|item| item.name == name && !item.running)) { Ok(()) } else { Err("herdr 会话重命名后列表未更新，请刷新后确认。".into()) }
+        }
+        _ => Err("Windows 主机上的 herdr 不支持这个操作。".into()),
+    }
+}
+
+/// Windows 主机上进入或新建 herdr 会话：直接运行 herdr，让它占用 SSH 分配的终端。
+pub fn windows_attach_command(attachment: &Attachment) -> Result<String, Failure> {
+    validate_name("herdr", &attachment.session)?;
+    let name = ps_quote(&attachment.session);
+    let body = if attachment.create { format!("& $farport_mux --session {name}") } else { format!("& $farport_mux session attach {name}") };
+    Ok(format!("powershell.exe -NoLogo -NoProfile -EncodedCommand {}", encoded(&format!("{WINDOWS_PRELUDE}\n{body}\nexit $LASTEXITCODE"))))
+}
+
 /// 一次 SSH 往返读取三种工具的安装状态、会话与窗格（herdr 窗格需要第二次往返）。
 pub fn overview(host: &Host) -> Result<Vec<Tool>, Failure> {
+    if is_windows(host) { return overview_windows(host); }
     let m = marker();
     let script = format!(r#"{PATH}
 m='{m}'
@@ -302,6 +423,7 @@ pub fn action_local(action: &str, session: &str, name: &str) -> Result<(), Failu
 
 /// 会话管理操作。`session` 为会话 ID，`pane` 为窗格 ID，`name` 为新名称。
 pub fn action(host: &Host, kind: &str, action: &str, session: &str, pane: &str, name: &str) -> Result<(), Failure> {
+    if kind == "herdr" && is_windows(host) { return action_windows(host, action, session, name); }
     let (s, p, n) = (quote(session), quote(pane), quote(name));
     if matches!(action, "create" | "rename") { validate_name(kind, name)?; }
     let body = match (kind, action) {

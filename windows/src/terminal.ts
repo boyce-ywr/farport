@@ -798,6 +798,8 @@ async function paneDirectory(pane: Pane): Promise<string> {
   const target = pane.target;
   if (target.kind === "ssh" && target.attach?.kind === "tmux") return invoke<string>("tmux_directory", { hostId: target.hostId, session: target.attach.session }).catch(() => "");
   if (target.attach) return "";
+  // 本机 PowerShell / cmd 默认不报告目录：直接读 Shell 进程的当前目录。
+  if (target.kind === "local" && pane.cwd === "" && pane.session !== null && !target.shell.startsWith("wsl:")) return (await invoke<string | null>("term_directory", { id: pane.session }).catch(() => null)) ?? "";
   return pane.cwd;
 }
 
@@ -828,6 +830,12 @@ async function split(direction: "row" | "column", override?: Target) {
   if (!override && target.kind === "ssh") {
     const directory = await paneDirectory(current);
     if (directory.startsWith("/")) target = { kind: "ssh", hostId: target.hostId, agent: { tool: "claude", directory, executable: "", action: "shell" } };
+    if (active !== tab || !tab.panes.includes(current)) return;
+  }
+  // 本机分屏同样继承原窗格的目录。
+  if (!override && target.kind === "local") {
+    const directory = await paneDirectory(current);
+    if (directory !== "") target = { ...target, cwd: directory };
     if (active !== tab || !tab.panes.includes(current)) return;
   }
   const pane = createPane(tab, target);

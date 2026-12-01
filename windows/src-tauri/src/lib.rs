@@ -133,6 +133,8 @@ fn term_spawn(window: tauri::Window, sessions: State<pty::Sessions>, target: pty
     sessions.spawn(window.label(), target, cols, rows, output)
 }
 #[tauri::command]
+fn term_directory(sessions: State<pty::Sessions>, id: u32) -> Option<String> { sessions.directory(id) }
+#[tauri::command]
 fn term_write(sessions: State<pty::Sessions>, id: u32, data: String) -> Result<(), Failure> { sessions.write(id, data.as_bytes()) }
 #[tauri::command]
 fn term_write_bytes(sessions: State<pty::Sessions>, id: u32, data: Vec<u8>) -> Result<(), Failure> { sessions.write(id, &data) }
@@ -645,7 +647,7 @@ pub fn run() {
         })
         .invoke_handler(tauri::generate_handler![
             window_new, window_count, hosts_load, hosts_save, hosts_export, hosts_import, host_forget, host_test, local_shells,
-            term_spawn, term_write, term_write_bytes, term_resize, term_kill, mux_overview, mux_action, tmux_directory, tmux_selection, tmux_clipboard_relay, diagnostics,
+            term_spawn, term_directory, term_write, term_write_bytes, term_resize, term_kill, mux_overview, mux_action, tmux_directory, tmux_selection, tmux_clipboard_relay, diagnostics,
             files_list, files_mkdir, files_rename, files_delete, files_stat, files_read, files_save, files_chmod, files_touch, hosts_import_ssh_config, default_ssh_config, open_data_dir, attach_insert, media_open, media_close, open_url, reveal_local, site_open, site_close, site_browse, clipboard_text, transfers_list, transfer_enqueue, transfer_action,
             attach_destination, attach_send, attach_cancel, attach_cleanup, composer_stage, composer_sweep, clipboard_files, tunnels_list, tunnel_start, tunnel_action, services_load, services_save, service_open, agent_listing, agent_live, monitor_start, monitor_stop, askpass_answer, update_proxy, app_version
         ])

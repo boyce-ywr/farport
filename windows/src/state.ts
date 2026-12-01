@@ -8,7 +8,7 @@ export interface Host {
 }
 export interface Attachment { kind: "tmux" | "zellij" | "herdr"; session: string; create: boolean; /** 标签标题用的会话名称（tmux 的 session 是 `$N`）。 */ label?: string }
 export interface AgentLaunch { tool: string; directory: string; executable: string; action: "new" | "picker" | "resume" | "shell"; record?: unknown; /** 放进这个名字的新 tmux 会话里启动。 */ tmux?: string }
-export type Target = { kind: "local"; shell: string; attach?: Attachment } | { kind: "ssh"; hostId: string; attach?: Attachment; agent?: AgentLaunch; /** 标签标题。 */ label?: string };
+export type Target = { kind: "local"; shell: string; attach?: Attachment; /** 起始目录（分屏继承）。 */ cwd?: string } | { kind: "ssh"; hostId: string; attach?: Attachment; agent?: AgentLaunch; /** 标签标题。 */ label?: string };
 export type View = "terminal" | "sessions" | "files" | "transfers" | "agents" | "tunnels" | "monitor";
 export interface LocalShell { id: string; title: string }
 

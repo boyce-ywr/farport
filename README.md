@@ -79,7 +79,7 @@ HTML 可引用同级目录或子目录中的图片、CSS、SVG、字体和媒体
 | Intel 芯片 | [Intel 版](https://github.com/boyce-ywr/farport/releases/download/v0.1.32/Farport-0.1.32-x86_64.dmg) |
 | 不确定芯片，或需要两种架构 | [Universal 通用版](https://github.com/boyce-ywr/farport/releases/download/v0.1.32/Farport-0.1.32-universal.dmg) |
 
-Windows 版（功能为 Mac 版的子集，独立版本号）：[Farport for Windows 0.1.9 安装包](https://github.com/boyce-ywr/farport/releases/download/win-v0.1.9/Farport_0.1.9_x64-setup.exe)，说明见 [windows/README.md](windows/README.md)。
+Windows 版（功能为 Mac 版的子集，独立版本号）：[Farport for Windows 0.1.10 安装包](https://github.com/boyce-ywr/farport/releases/download/win-v0.1.10/Farport_0.1.10_x64-setup.exe)，说明见 [windows/README.md](windows/README.md)。
 
 1. 打开 DMG，将 **Farport.app** 拖入 **Applications（应用程序）**。
 2. 从“应用程序”打开 Farport。升级前请先保存工作并退出旧版。
