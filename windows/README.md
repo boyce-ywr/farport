@@ -51,7 +51,9 @@ Windows 版是独立实现：Tauri 2（Rust 后端 + WebView2 界面）、xterm.
 | 操作 | 按键 |
 |---|---|
 | 新建标签 / 关闭当前窗格 | Ctrl+Shift+T / Ctrl+Shift+W |
-| 左右分屏 / 上下分屏 | Ctrl+Shift+D / Ctrl+Shift+E |
+| 新建窗口 | Ctrl+N |
+| 左右分屏 / 上下分屏（右键按钮可分出其他主机） | Ctrl+Shift+D / Ctrl+Shift+E |
+| 展开 / 收起可视化输入框；发送 / 发送并回车 | Ctrl+Shift+I；Ctrl+Enter / Ctrl+Shift+Enter |
 | 切换标签 | Ctrl+Tab / Ctrl+Shift+Tab |
 | 切换页面（终端 / 会话 / Agent / 文件 / 传输 / 隧道 / 监控） | Ctrl+1 至 Ctrl+7 |
 | 终端缩放 / 恢复 | Ctrl+加号、Ctrl+减号 / Ctrl+0 |

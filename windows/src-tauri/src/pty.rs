@@ -24,6 +24,8 @@ struct Session {
     writer: Box<dyn Write + Send>,
     killer: Box<dyn ChildKiller + Send + Sync>,
     target: Target,
+    /// 所属窗口的标签：窗口关闭时结束它的终端进程。
+    window: String,
 }
 
 #[derive(Default)]
@@ -69,7 +71,7 @@ fn command(target: &Target) -> Result<CommandBuilder, Failure> {
 }
 
 impl Sessions {
-    pub fn spawn(&self, target: Target, cols: u16, rows: u16, output: Channel<InvokeResponseBody>) -> Result<u32, Failure> {
+    pub fn spawn(&self, window: &str, target: Target, cols: u16, rows: u16, output: Channel<InvokeResponseBody>) -> Result<u32, Failure> {
         let pair = native_pty_system().openpty(size(cols, rows)).map_err(|e| e.to_string())?;
         let mut child = pair.slave.spawn_command(command(&target)?).map_err(|e| format!("无法启动终端进程：{e}"))?;
         drop(pair.slave);
@@ -86,7 +88,7 @@ impl Sessions {
             let _ = output.send(InvokeResponseBody::Json(format!("{{\"exit\":{}}}", reported.load(Ordering::Relaxed))));
         });
         let id = self.next.fetch_add(1, Ordering::Relaxed) + 1;
-        self.map.lock().unwrap().insert(id, Session { master: pair.master, writer, killer: child.clone_killer(), target });
+        self.map.lock().unwrap().insert(id, Session { master: pair.master, writer, killer: child.clone_killer(), target, window: window.to_string() });
         // ConPTY 在子进程退出后不会自行结束输出流：等进程退出、留出时间输出最后的内容，再关闭伪终端让读取线程结束。
         let map = self.map.clone();
         std::thread::spawn(move || {
@@ -104,6 +106,12 @@ impl Sessions {
     pub fn resize(&self, id: u32, cols: u16, rows: u16) -> Result<(), Failure> {
         let map = self.map.lock().unwrap();
         map.get(&id).ok_or("终端已关闭。")?.master.resize(size(cols, rows)).map_err(|e| e.to_string())
+    }
+    /// 结束某个窗口的全部终端进程（空闲的 ssh 不产生输出，不会因窗口消失而自行结束）。
+    pub fn kill_window(&self, window: &str) {
+        let mut map = self.map.lock().unwrap();
+        let ids: Vec<u32> = map.iter().filter(|(_, session)| session.window == window).map(|(id, _)| *id).collect();
+        for id in ids { if let Some(mut session) = map.remove(&id) { let _ = session.killer.kill(); } }
     }
     pub fn kill(&self, id: u32) {
         if let Some(mut session) = self.map.lock().unwrap().remove(&id) { let _ = session.killer.kill(); }

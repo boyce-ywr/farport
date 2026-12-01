@@ -6,7 +6,10 @@ import { readFileSync, writeFileSync } from "node:fs";
 const port = process.env.FARPORT_CDP_PORT ?? "9222";
 const steps = JSON.parse(readFileSync(process.argv[2], "utf8"));
 const targets = await (await fetch(`http://127.0.0.1:${port}/json`)).json();
-const page = targets.find((target) => target.type === "page");
+// 多窗口时用 FARPORT_CDP_PAGE 按标题里的序号或列表下标选择页面；默认第一个。
+const pages = targets.filter((target) => target.type === "page");
+if (process.env.FARPORT_CDP_PAGES) { console.log(JSON.stringify(pages.map((target) => target.url))); }
+const page = pages[Number(process.env.FARPORT_CDP_PAGE ?? 0)];
 if (!page) throw new Error("没有找到 Farport 页面");
 
 const socket = new WebSocket(page.webSocketDebuggerUrl);

@@ -110,6 +110,8 @@ async function start() {
   });
   window.addEventListener("keydown", (event) => {
     if (event.ctrlKey && event.altKey && event.key.toLowerCase() === "s") { event.preventDefault(); event.stopPropagation(); toggleSidebar(); return; }
+    // Ctrl+N：新建窗口（输入框里也生效；有对话框时不处理）。
+    if (event.ctrlKey && !event.shiftKey && !event.altKey && event.key.toLowerCase() === "n" && !document.querySelector(".overlay")) { event.preventDefault(); event.stopPropagation(); void invoke("window_new").catch((error) => toast(failure(error), "error")); return; }
     const index = Number(event.key) - 1;
     if (event.ctrlKey && !event.shiftKey && !event.altKey && views[index] && !document.querySelector(".overlay")) { event.preventDefault(); event.stopPropagation(); show(views[index].id); }
   }, true);
@@ -119,7 +121,8 @@ async function start() {
   await getCurrentWindow().onCloseRequested(async (event) => {
     const [jobs, tunnels] = await Promise.all([invoke<{ status: string }[]>("transfers_list").catch(() => []), invoke<{ running: boolean }[]>("tunnels_list").catch(() => [])]);
     const transfers = jobs.filter((job) => ["queued", "running"].includes(job.status)).length, channels = tunnels.filter((tunnel) => tunnel.running).length;
-    if (transfers + channels === 0) return;
+    // 只有关闭最后一个窗口才是退出；其余窗口直接关，后台的传输和隧道不受影响。
+    if (transfers + channels === 0 || await invoke<number>("window_count").catch(() => 1) > 1) return;
     event.preventDefault();
     if (await ask(t("退出 Farport？"), t("还有 {0} 个传输和 {1} 条隧道在运行。退出会中断它们；传输记录会保留，下次可重试并从断点继续。", transfers, channels), t("退出"), true)) await getCurrentWindow().destroy();
   });

@@ -129,8 +129,8 @@ fn local_shells() -> Vec<LocalShell> {
 }
 
 #[tauri::command(async)]
-fn term_spawn(sessions: State<pty::Sessions>, target: pty::Target, cols: u16, rows: u16, output: Channel<InvokeResponseBody>) -> Result<u32, Failure> {
-    sessions.spawn(target, cols, rows, output)
+fn term_spawn(window: tauri::Window, sessions: State<pty::Sessions>, target: pty::Target, cols: u16, rows: u16, output: Channel<InvokeResponseBody>) -> Result<u32, Failure> {
+    sessions.spawn(window.label(), target, cols, rows, output)
 }
 #[tauri::command]
 fn term_write(sessions: State<pty::Sessions>, id: u32, data: String) -> Result<(), Failure> { sessions.write(id, data.as_bytes()) }
@@ -459,6 +459,27 @@ fn site_response(app: &tauri::AppHandle, request: &tauri::http::Request<Vec<u8>>
     }
 }
 
+/// 各窗口共用的 WebView2 启动参数（同一用户数据目录下必须一致）。
+struct BrowserArgs(String);
+
+fn open_window(app: &tauri::AppHandle, label: &str) -> Result<(), Box<dyn std::error::Error>> {
+    WebviewWindowBuilder::new(app, label, WebviewUrl::default())
+        .title("栖远 Farport")
+        .inner_size(1280.0, 800.0)
+        .min_inner_size(900.0, 560.0)
+        .additional_browser_args(&app.state::<BrowserArgs>().0)
+        .build()?;
+    Ok(())
+}
+/// 新建窗口：各窗口有自己的标签、分栏和文件位置，共用主机、设置、传输队列和隧道。
+#[tauri::command]
+async fn window_new(app: tauri::AppHandle) -> Result<(), Failure> {
+    open_window(&app, &format!("w-{}", uuid::Uuid::new_v4().simple())).map_err(|e| format!("无法打开新窗口：{e}"))
+}
+/// 当前打开的窗口数：只有关闭最后一个窗口才是退出。
+#[tauri::command]
+fn window_count(app: tauri::AppHandle) -> usize { app.webview_windows().len() }
+
 /// 用默认浏览器打开网址；只接受 http 与 https。
 #[tauri::command(async)]
 fn open_url(url: String) -> Result<(), Failure> {
@@ -587,6 +608,9 @@ pub fn run() {
     // 后台 ssh 需要认证时以 askpass 模式启动本程序。
     if let Ok(endpoint) = std::env::var("FARPORT_ASKPASS") { std::process::exit(askpass::main(&endpoint)); }
     tauri::Builder::default()
+        .on_window_event(|window, event| {
+            if let tauri::WindowEvent::Destroyed = event { window.state::<pty::Sessions>().kill_window(window.label()); }
+        })
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_process::init())
         .plugin(tauri_plugin_notification::init())
@@ -615,16 +639,12 @@ pub fn run() {
             if let Ok(port) = std::env::var("FARPORT_CDP_PORT") {
                 if port.parse::<u16>().is_ok() { browser_args.push_str(&format!(" --remote-debugging-port={port}")); }
             }
-            WebviewWindowBuilder::new(app, "main", WebviewUrl::default())
-                .title("栖远 Farport")
-                .inner_size(1280.0, 800.0)
-                .min_inner_size(900.0, 560.0)
-                .additional_browser_args(&browser_args)
-                .build()?;
+            app.manage(BrowserArgs(browser_args));
+            open_window(app.handle(), "main")?;
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
-            hosts_load, hosts_save, hosts_export, hosts_import, host_forget, host_test, local_shells,
+            window_new, window_count, hosts_load, hosts_save, hosts_export, hosts_import, host_forget, host_test, local_shells,
             term_spawn, term_write, term_write_bytes, term_resize, term_kill, mux_overview, mux_action, tmux_directory, tmux_selection, tmux_clipboard_relay, diagnostics,
             files_list, files_mkdir, files_rename, files_delete, files_stat, files_read, files_save, files_chmod, files_touch, hosts_import_ssh_config, default_ssh_config, open_data_dir, attach_insert, media_open, media_close, open_url, reveal_local, site_open, site_close, site_browse, clipboard_text, transfers_list, transfer_enqueue, transfer_action,
             attach_destination, attach_send, attach_cancel, attach_cleanup, composer_stage, composer_sweep, clipboard_files, tunnels_list, tunnel_start, tunnel_action, services_load, services_save, service_open, agent_listing, agent_live, monitor_start, monitor_stop, askpass_answer, update_proxy, app_version

@@ -33,7 +33,13 @@ let root: HTMLElement;
 const sides: Side[] = [];
 let focused = 0;
 /** Ctrl+C / Ctrl+X 记下的项目；move 为剪切。 */
-let clipboard: { hostId: string | null; paths: string[]; operation: "copy" | "move" } | null = null;
+/** 文件的复制 / 剪切状态。存在本机浏览器存储里，各窗口共用：在一个窗口复制，可以到另一个窗口粘贴。 */
+type FileClipboard = { hostId: string | null; paths: string[]; operation: "copy" | "move" };
+const clipboardKey = "farport.fileClipboard";
+function readClipboard(): FileClipboard | null { try { return JSON.parse(localStorage.getItem(clipboardKey) ?? "null") as FileClipboard | null; } catch { return null; } }
+function writeClipboard(value: FileClipboard | null) { if (value) localStorage.setItem(clipboardKey, JSON.stringify(value)); else localStorage.removeItem(clipboardKey); clipboard = value; }
+let clipboard: FileClipboard | null = readClipboard();
+window.addEventListener("storage", (event) => { if (event.key === clipboardKey) clipboard = readClipboard(); });
 let bookmarks: Bookmark[] = (() => { try { return JSON.parse(localStorage.getItem("farport.bookmarks") ?? "[]"); } catch { return []; } })();
 
 function label(hostId: string | null): string { return hostId === null ? t("此电脑") : host(hostId)?.name ?? t("未知主机"); }
@@ -130,13 +136,13 @@ async function act(side: Side, action: "mkdir" | "touch" | "rename" | "delete" |
 function copy(side: Side, operation: "copy" | "move") {
   const items = chosen(side);
   if (items.length === 0) return;
-  clipboard = { hostId: side.hostId, paths: items.map((entry) => entry.path), operation };
+  writeClipboard({ hostId: side.hostId, paths: items.map((entry) => entry.path), operation });
   toast(operation === "move" ? t("已剪切 {0} 项，在目标分栏按 Ctrl+V 移动到那里。", items.length) : t("已复制 {0} 项，在目标分栏按 Ctrl+V 粘贴。", items.length));
 }
 function paste(side: Side, directory = side.path) {
   if (!clipboard) return;
   const pending = clipboard;
-  if (pending.operation === "move") clipboard = null;
+  if (pending.operation === "move") writeClipboard(null);
   void transfer(side, side, pending.paths, pending.hostId, directory, pending.operation);
 }
 

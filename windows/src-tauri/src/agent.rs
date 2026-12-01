@@ -107,6 +107,18 @@ pub fn command(host: &Host, launch: &Launch) -> Result<String, Failure> {
         }
         _ => return Err("不支持的 Agent 操作。".into()),
     }
+    // 启动前在目标机确认目录与工具还在；带参数启动（恢复、原生选择器）时再确认这个版本的工具支持所需参数（与 Mac 版一致）。
+    let ready = format!("test -d {} && test -x {}", quote(&launch.directory), quote(&launch.executable));
+    if ssh::run(host, &login(&ready), None, Duration::from_secs(30), None)?.status != 0 { return Err("工具或工作目录已不存在，未启动会话。".into()); }
+    if !arguments.is_empty() {
+        let help: Vec<&str> = if launch.tool == "codex" { vec![&launch.executable, "resume", "--help"] } else { vec![&launch.executable, "--help"] };
+        let output = ssh::run(host, &login(&(help.iter().map(|part| quote(part)).collect::<Vec<_>>().join(" ") + " 2>&1")), None, Duration::from_secs(40), None)?;
+        let text = output.text();
+        let required = if launch.tool == "codex" { "--last" } else if launch.tool == "pi" && launch.record.is_some() { "--session" } else { "--resume" };
+        if output.status != 0 || !text.contains(required) || (launch.tool == "codex" && launch.record.is_some() && !text.contains("--cd")) {
+            return Err("当前工具版本未确认支持此恢复方式，请使用其原生界面或更新后重试。".into());
+        }
+    }
     let exec = std::iter::once(&launch.executable).chain(&arguments).map(|part| quote(part)).collect::<Vec<_>>().join(" ");
     let inner = login(&format!("{prefix}{guard}exec {exec}"));
     match &launch.tmux {

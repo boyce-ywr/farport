@@ -248,6 +248,7 @@ export function renderSidebar() {
   root.append(list, h("div", { class: "sidebar-foot" },
     h("button", { class: "foot-link", id: "local-files", onclick: () => go(null, "files") }, t("此电脑的文件")),
     h("button", { class: "foot-link", id: "transfer-center", onclick: () => hooks.show("transfers") }, t("传输中心")),
+    h("button", { class: "foot-link", id: "new-window", title: "Ctrl+N", onclick: () => void invoke("window_new").catch((error) => toast(failure(error), "error")) }, t("新建窗口")),
     h("button", { class: "foot-link", id: "import-ssh-config", onclick: () => void importSSHConfig() }, t("导入 SSH 配置")),
     h("button", { class: "foot-link", id: "settings", onclick: () => void settingsDialog() }, t("设置"))));
 }
