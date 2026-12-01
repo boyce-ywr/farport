@@ -66,6 +66,46 @@ pub struct Sent {
     pub text: String,
     /// true 表示已通过 tmux 定向粘贴到原窗格；false 时由界面写入当前终端。
     pub inserted: bool,
+    /// 本批附件所在的专用目录；本机原路径直接插入、没有落盘时为空。用于“清理本批附件”。
+    pub directory: String,
+}
+
+/// 上传过程的进度回报（已完成字节、总字节）与取消标志。
+pub struct Control<'a> { pub cancel: &'a ssh::Cancel, pub report: &'a mut dyn FnMut(u64, u64) }
+impl Control<'_> {
+    fn cancelled(&self) -> bool { self.cancel.load(std::sync::atomic::Ordering::Relaxed) }
+}
+
+/// 专用目录名：`.farport-attachments-<UUID>`（本机没有前导点）。清理时只接受这种名字，避免误删别的目录。
+fn batch_directory(path: &str, local: bool) -> bool {
+    let name = path.trim_end_matches(['/', '\\']).rsplit(['/', '\\']).next().unwrap_or("");
+    let prefix = if local { "farport-attachments-" } else { ".farport-attachments-" };
+    name.strip_prefix(prefix).is_some_and(|id| uuid::Uuid::parse_str(id).is_ok()) && !path.contains("..") && !path.contains(['\0', '\n'])
+        && (local || path.starts_with('/'))
+}
+
+/// 清理一批附件的专用目录。容器目标须仍是确认过的那个容器。
+pub fn cleanup(target: &Target, expected: &Destination, directory: &str) -> Result<(), Failure> {
+    let local = matches!(target, Target::Local { .. });
+    if !batch_directory(directory, local) { return Err("不是附件专用目录，未清理。".into()); }
+    match target {
+        Target::Local { .. } => {
+            let path = std::path::Path::new(directory);
+            // Path 按组件比较，系统临时目录末尾的分隔符不影响结果。
+            if path.parent() != Some(std::env::temp_dir().as_path()) { return Err("不是附件专用目录，未清理。".into()); }
+            std::fs::remove_dir_all(path).map_err(|e| format!("无法清理附件：{e}"))
+        }
+        Target::Ssh { host_id, .. } => {
+            let host = store::host(host_id)?;
+            let script = if expected.kind == "container" {
+                if &destination(target)? != expected { return Err("终端的附件去向已变化，未清理。可在容器里手动删除该目录。".into()); }
+                let user = if expected.user.is_empty() { String::new() } else { format!("-u {} ", quote(&expected.user)) };
+                let docker = std::iter::once(&expected.docker).chain(&expected.docker_arguments).map(|part| quote(part)).collect::<Vec<_>>().join(" ");
+                format!("{docker} exec {user}{} rm -rf -- {}", quote(&expected.container), quote(directory))
+            } else { format!("rm -rf -- {}", quote(directory)) };
+            ssh::sh(&host, &script, None, Duration::from_secs(60), None)?.checked().map(|_| ()).map_err(|error| format!("无法清理附件：{error}"))
+        }
+    }
 }
 
 struct DockerCommand { container: String, user: Option<String>, connection: Vec<String> }
@@ -312,10 +352,10 @@ fn shell_text(paths: &[String]) -> String {
     paths.iter().map(|path| if path.chars().all(|c| c.is_ascii_alphanumeric() || "/._-+@%:,=".contains(c)) { path.clone() } else { quote(path) }).collect::<Vec<_>>().join(" ") + " "
 }
 
-fn send_local(payloads: &[Payload], items: &[Option<String>]) -> Result<Vec<String>, Failure> {
+fn send_local(payloads: &[Payload], items: &[Option<String>]) -> Result<(Vec<String>, String), Failure> {
     let mut directory: Option<std::path::PathBuf> = None;
     let mut pending = payloads.iter();
-    items.iter().map(|path| {
+    let paths: Result<Vec<String>, Failure> = items.iter().map(|path| {
         if let Some(path) = path { return Ok(path.clone()); }
         let payload = pending.next().ok_or("附件内容不正确。")?;
         if directory.is_none() {
@@ -326,10 +366,13 @@ fn send_local(payloads: &[Payload], items: &[Option<String>]) -> Result<Vec<Stri
         let target = directory.as_ref().unwrap().join(&payload.name);
         std::fs::write(&target, &payload.bytes).map_err(|e| format!("无法写入附件：{e}"))?;
         Ok(target.to_string_lossy().into_owned())
-    }).collect()
+    }).collect();
+    Ok((paths?, directory.map(|path| path.to_string_lossy().into_owned()).unwrap_or_default()))
 }
 
-fn send_host(host: &Host, payloads: &[Payload]) -> Result<Vec<String>, Failure> {
+fn send_host(host: &Host, payloads: &[Payload], control: &mut Control) -> Result<(Vec<String>, String), Failure> {
+    let total: u64 = payloads.iter().map(|payload| payload.bytes.len() as u64).sum();
+    let mut done = 0u64;
     let mut sftp = Sftp::connect(host)?;
     let mut directory = format!("/tmp/.farport-attachments-{}", uuid::Uuid::new_v4());
     if sftp.mkdir(&directory).is_err() {
@@ -340,22 +383,36 @@ fn send_host(host: &Host, payloads: &[Payload]) -> Result<Vec<String>, Failure> 
         sftp.mkdir(&directory)?;
     }
     sftp.chmod(&directory, 0o700)?;
-    let mut paths = Vec::new();
-    for payload in payloads {
-        let path = sftp.join(&directory, &payload.name);
-        if !payload.name.contains('/') { paths.push(path.clone()); }
-        if payload.is_dir { sftp.mkdir(&path)?; sftp.chmod(&path, 0o700)?; continue; }
-        sftp.write_new(&path, &mut payload.bytes.as_slice(), &mut |_| true)?;
-        sftp.chmod(&path, 0o600)?;
-        // 从目标机器回读并核对内容。
-        let mut hasher = Sha256::new();
-        std::io::copy(&mut sftp.reader(&path)?, &mut hasher).map_err(|e| e.to_string())?;
-        if hex(&hasher.finalize()) != payload.hash { return Err(format!("{} 上传后校验不一致，未插入路径。", payload.name)); }
+    let mut upload = |sftp: &mut Sftp| -> Result<Vec<String>, Failure> {
+        let mut paths = Vec::new();
+        for payload in payloads {
+            if control.cancelled() { return Err(ssh::CANCELLED.into()); }
+            let path = sftp.join(&directory, &payload.name);
+            if !payload.name.contains('/') { paths.push(path.clone()); }
+            if payload.is_dir { sftp.mkdir(&path)?; sftp.chmod(&path, 0o700)?; continue; }
+            sftp.write_new(&path, &mut payload.bytes.as_slice(), &mut |count| { done += count; (control.report)(done, total); !control.cancelled() })?;
+            sftp.chmod(&path, 0o600)?;
+            // 从目标机器回读并核对内容。
+            let mut hasher = Sha256::new();
+            std::io::copy(&mut sftp.reader(&path)?, &mut hasher).map_err(|e| e.to_string())?;
+            if hex(&hasher.finalize()) != payload.hash { return Err(format!("{} 上传后校验不一致，未插入路径。", payload.name)); }
+        }
+        Ok(paths)
+    };
+    match upload(&mut sftp) {
+        Ok(paths) => Ok((paths, directory)),
+        Err(error) => {
+            // 取消或失败：这一批不会被使用，尽力删掉已上传的部分。
+            drop(sftp);
+            let _ = ssh::sh(host, &format!("rm -rf -- {}", quote(&directory)), None, Duration::from_secs(30), None);
+            Err(error)
+        }
     }
-    Ok(paths)
 }
 
-fn send_container(host: &Host, destination: &Destination, payloads: &[Payload]) -> Result<Vec<String>, Failure> {
+fn send_container(host: &Host, destination: &Destination, payloads: &[Payload], control: &mut Control) -> Result<(Vec<String>, String), Failure> {
+    let total: u64 = payloads.iter().map(|payload| payload.bytes.len() as u64).sum();
+    let mut done = 0u64;
     let directory = format!("/tmp/.farport-attachments-{}", uuid::Uuid::new_v4());
     let user = if destination.user.is_empty() { String::new() } else { format!("-u {} ", quote(&destination.user)) };
     let docker = std::iter::once(&destination.docker).chain(&destination.docker_arguments).map(|part| quote(part)).collect::<Vec<_>>().join(" ");
@@ -368,14 +425,23 @@ fn send_container(host: &Host, destination: &Destination, payloads: &[Payload]) 
         let script = format!("[ \"$(ps -o lstart= -p {fg} | tr -s ' ')\" = {started} ] || exit 6\n{docker} exec -i {user}{container} sh -c {inner} sh {directory} {name}",
                              fg = quote(&destination.foreground), started = quote(&destination.started), container = quote(&destination.container),
                              inner = quote(inner), directory = quote(&directory), name = quote(&payload.name));
-        let output = ssh::sh(host, &script, Some(payload.bytes.clone()), Duration::from_secs(300), None)?;
+        let output = match ssh::sh(host, &script, Some(payload.bytes.clone()), Duration::from_secs(300), Some(control.cancel)) {
+            Ok(output) => output,
+            Err(error) => {
+                // 取消或连接失败：尽力删掉这一批已写入容器的部分。
+                let _ = ssh::sh(host, &format!("{docker} exec {user}{} rm -rf -- {}", quote(&destination.container), quote(&directory)), None, Duration::from_secs(30), None);
+                return Err(error);
+            }
+        };
+        done += payload.bytes.len() as u64;
+        (control.report)(done, total);
         if output.status == 6 { return Err("Docker 进程或原 tmux 窗格已变化，请重新确认容器。".into()); }
         let text = output.checked().map_err(|error| format!("无法写入容器（需要 sh、mkdir、cat、chmod、sha256sum）：{error}"))?.text();
         let expected = if payload.is_dir { "made" } else { payload.hash.as_str() };
         if text.split_whitespace().next() != Some(expected) { return Err(format!("{} 写入容器后校验不一致，未插入路径。", payload.name)); }
         if !payload.name.contains('/') { paths.push(format!("{directory}/{}", payload.name)); }
     }
-    Ok(paths)
+    Ok((paths, directory))
 }
 
 /// 通过一次性 tmux 缓冲区定向粘贴到原窗格；窗格指纹（及容器的前台进程）变化时不粘贴。
@@ -404,7 +470,7 @@ pub fn insert(target: &Target, expected: &Destination, text: &str) -> Result<boo
 }
 
 /// `insert` 为 false 时只上传并校验，不插入（手动插入模式）。
-pub fn send(target: &Target, expected: &Destination, items: Vec<Item>, insert: bool) -> Result<Sent, Failure> {
+pub fn send(target: &Target, expected: &Destination, items: Vec<Item>, insert: bool, control: &mut Control) -> Result<Sent, Failure> {
     let current = destination(target)?;
     if &current != expected { return Err("终端的附件去向已变化（窗格、前台程序或容器不同），请重新发送。".into()); }
     let local_paths: Vec<Option<String>> = items.iter().map(|item| item.path.clone()).collect();
@@ -415,22 +481,22 @@ pub fn send(target: &Target, expected: &Destination, items: Vec<Item>, insert: b
     } else { load(items)? };
     match target {
         Target::Local { .. } => {
-            let paths = send_local(&payloads, &local_paths)?;
+            let (paths, directory) = send_local(&payloads, &local_paths)?;
             let text = paths.iter().map(|path| if path.contains(' ') { format!("\"{path}\"") } else { path.clone() }).collect::<Vec<_>>().join(" ") + " ";
-            Ok(Sent { text, inserted: false })
+            Ok(Sent { text, inserted: false, directory })
         }
         Target::Ssh { host_id, attach, .. } => {
             let host = store::host(host_id)?;
-            let paths = if current.kind == "container" { send_container(&host, &current, &payloads)? } else { send_host(&host, &payloads)? };
+            let (paths, directory) = if current.kind == "container" { send_container(&host, &current, &payloads, control)? } else { send_host(&host, &payloads, control)? };
             let text = shell_text(&paths);
             match attach {
-                Some(Attachment { kind, session, .. }) if kind == "tmux" && insert => { paste(&host, session, &current, &text)?; Ok(Sent { text, inserted: true }) }
+                Some(Attachment { kind, session, .. }) if kind == "tmux" && insert => { paste(&host, session, &current, &text)?; Ok(Sent { text, inserted: true, directory }) }
                 // herdr：路径经本终端输入，由 herdr 转给聚焦窗格；上传期间聚焦窗格或前台进程变了就不插入。
                 Some(Attachment { kind, .. }) if kind == "herdr" => {
                     if destination(target)? != current { return Err("herdr 聚焦窗格或前台程序发生变化，附件已上传但未插入。".into()); }
-                    Ok(Sent { text, inserted: false })
+                    Ok(Sent { text, inserted: false, directory })
                 }
-                _ => Ok(Sent { text, inserted: false }),
+                _ => Ok(Sent { text, inserted: false, directory }),
             }
         }
     }

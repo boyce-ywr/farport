@@ -375,5 +375,12 @@
   "允许并复制刚才的内容（{0} 个字符）": "Allow and Copy That Content ({0} characters)",
   "丢弃刚才的剪贴板请求": "Discard the Pending Clipboard Request",
   "此终端的程序写剪贴板：改回每次询问": "Programs in This Terminal Writing the Clipboard: Ask Each Time",
-  "此终端的程序写剪贴板：始终允许": "Programs in This Terminal Writing the Clipboard: Always Allow"
+  "此终端的程序写剪贴板：始终允许": "Programs in This Terminal Writing the Clipboard: Always Allow",
+  "正在取消…": "Cancelling…",
+  "将删除这次上传的附件目录。已经插入终端的路径会失效，Agent 之后读不到这些文件。": "This deletes the directory uploaded in this batch. Paths already inserted into the terminal stop working, and an agent will no longer be able to read these files.",
+  "清理": "Clean Up",
+  "已清理本批附件。": "The batch was cleaned up.",
+  "清理本批附件": "Clean Up This Batch",
+  "不是附件专用目录，未清理。": "Not an attachment directory; nothing was cleaned up.",
+  "终端的附件去向已变化，未清理。可在容器里手动删除该目录。": "The terminal’s attachment destination changed; nothing was cleaned up. You can delete the directory manually inside the container."
 }

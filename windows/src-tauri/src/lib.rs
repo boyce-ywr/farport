@@ -488,8 +488,32 @@ fn transfer_action(transfers: State<transfer::Transfers>, id: String, action: St
 #[tauri::command(async)]
 fn attach_destination(sessions: State<pty::Sessions>, id: u32) -> Result<attach::Destination, Failure> { attach::destination(&sessions.target(id)?) }
 #[tauri::command(async)]
-fn attach_send(sessions: State<pty::Sessions>, id: u32, destination: attach::Destination, items: Vec<attach::Item>, insert: Option<bool>) -> Result<attach::Sent, Failure> {
-    attach::send(&sessions.target(id)?, &destination, items, insert.unwrap_or(true))
+fn attach_send(app: tauri::AppHandle, sessions: State<pty::Sessions>, uploads: State<Uploads>, id: u32, destination: attach::Destination, items: Vec<attach::Item>, insert: Option<bool>, batch: Option<String>) -> Result<attach::Sent, Failure> {
+    use tauri::Emitter;
+    let batch = batch.unwrap_or_default();
+    let cancel = ssh::Cancel::default();
+    if !batch.is_empty() { uploads.0.lock().unwrap().insert(batch.clone(), cancel.clone()); }
+    // 进度事件最多每 100 毫秒发一次。
+    let mut last = Instant::now() - Duration::from_secs(1);
+    let mut report = |done: u64, total: u64| {
+        if batch.is_empty() || (done < total && last.elapsed() < Duration::from_millis(100)) { return; }
+        last = Instant::now();
+        let _ = app.emit("attach-progress", serde_json::json!({ "batch": batch, "done": done, "total": total }));
+    };
+    let result = attach::send(&sessions.target(id)?, &destination, items, insert.unwrap_or(true), &mut attach::Control { cancel: &cancel, report: &mut report });
+    uploads.0.lock().unwrap().remove(&batch);
+    result
+}
+/// 正在上传的附件批次 → 取消标志。
+#[derive(Default)]
+struct Uploads(Mutex<HashMap<String, ssh::Cancel>>);
+#[tauri::command]
+fn attach_cancel(uploads: State<Uploads>, batch: String) {
+    if let Some(cancel) = uploads.0.lock().unwrap().get(&batch) { cancel.store(true, std::sync::atomic::Ordering::Relaxed); }
+}
+#[tauri::command(async)]
+fn attach_cleanup(sessions: State<pty::Sessions>, id: u32, destination: attach::Destination, directory: String) -> Result<(), Failure> {
+    attach::cleanup(&sessions.target(id)?, &destination, &directory)
 }
 #[tauri::command(async)]
 fn attach_insert(sessions: State<pty::Sessions>, id: u32, destination: attach::Destination, text: String) -> Result<bool, Failure> {
@@ -565,6 +589,7 @@ pub fn run() {
         .manage(Browsers::default())
         .manage(Media::default())
         .manage(Sites::default())
+        .manage(Uploads::default())
         .manage(SiteServer::default())
         .register_asynchronous_uri_scheme_protocol("fpsite", |context, request, responder| {
             let app = context.app_handle().clone();
@@ -596,7 +621,7 @@ pub fn run() {
             hosts_load, hosts_save, hosts_export, hosts_import, host_forget, host_test, local_shells,
             term_spawn, term_write, term_write_bytes, term_resize, term_kill, mux_overview, mux_action, tmux_directory, tmux_selection, diagnostics,
             files_list, files_mkdir, files_rename, files_delete, files_stat, files_read, files_save, files_chmod, files_touch, hosts_import_ssh_config, default_ssh_config, open_data_dir, attach_insert, media_open, media_close, open_url, reveal_local, site_open, site_close, site_browse, clipboard_text, transfers_list, transfer_enqueue, transfer_action,
-            attach_destination, attach_send, clipboard_files, tunnels_list, tunnel_start, tunnel_action, services_load, services_save, service_open, agent_listing, agent_live, monitor_start, monitor_stop, askpass_answer, update_proxy, app_version
+            attach_destination, attach_send, attach_cancel, attach_cleanup, clipboard_files, tunnels_list, tunnel_start, tunnel_action, services_load, services_save, service_open, agent_listing, agent_live, monitor_start, monitor_stop, askpass_answer, update_proxy, app_version
         ])
         .run(tauri::generate_context!())
         .expect("启动 Farport 失败");

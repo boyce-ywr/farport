@@ -1,4 +1,5 @@
 import { Channel, invoke } from "@tauri-apps/api/core";
+import { listen } from "@tauri-apps/api/event";
 import { open as pickFiles } from "@tauri-apps/plugin-dialog";
 import { FitAddon } from "@xterm/addon-fit";
 import { SearchAddon } from "@xterm/addon-search";
@@ -9,7 +10,7 @@ import { followDirectory, openPath } from "./files";
 import { failure, t } from "./i18n";
 import { hostColor, isLight, notifyLongTask, onSettings, saveSettings, settings } from "./settings";
 import { host, hooks, state, type Target } from "./state";
-import { ask, clear, dialog, h, menu, promptText, toast } from "./ui";
+import { ask, clear, dialog, formatSize, h, menu, promptText, toast } from "./ui";
 
 interface Destination { kind: "local" | "host" | "container"; label: string; container: string; user: string; docker: string; [key: string]: unknown }
 interface AttachmentItem { path?: string; name: string; data?: string }
@@ -476,8 +477,36 @@ export async function attach(pane: Pane, items: AttachmentItem[], inputsAt = pan
       if (!await ask(t("确认目标容器"), t("附件将写入窗格前台 Docker 进程所在容器的 /tmp 私有目录，并把容器内路径插入终端。") + `\n\n${detail}`, t("发送到容器"))) return;
       pane.confirmed = key;
     }
-    toast(t("正在发送 {0} 个附件到 {1}…", items.length, destination.kind === "container" ? destination.container : destination.label));
-    const sent = await invoke<{ text: string; inserted: boolean }>("attach_send", { id: session, destination, items, insert: false });
+    // 上传状态条：进度、取消；失败后可重试；完成后可清理本批附件。
+    const batch = crypto.randomUUID(), where = destination.kind === "container" ? destination.container : destination.label;
+    const label = h("span", null, t("正在发送 {0} 个附件到 {1}…", items.length, where)), fill = h("div"), buttons = h("div", { class: "actions" });
+    const strip = h("div", { class: "toast sticky upload", dataset: { batch } }, h("div", { class: "grow" }, label, h("div", { class: "progress" }, fill)), buttons);
+    const setButtons = (...list: HTMLElement[]) => buttons.replaceChildren(...list);
+    setButtons(h("button", { dataset: { action: "cancel" }, onclick: () => { label.textContent = t("正在取消…"); void invoke("attach_cancel", { batch }); } }, t("取消")));
+    document.getElementById("toasts")!.append(strip);
+    const stop = await listen<{ batch: string; done: number; total: number }>("attach-progress", (event) => {
+      if (event.payload.batch !== batch) return;
+      fill.style.width = `${event.payload.total > 0 ? Math.min(100, (event.payload.done / event.payload.total) * 100).toFixed(1) : 100}%`;
+      label.textContent = `${t("正在发送 {0} 个附件到 {1}…", items.length, where)} ${formatSize(event.payload.done)} / ${formatSize(event.payload.total)}`;
+    });
+    let sent: { text: string; inserted: boolean; directory: string };
+    try { sent = await invoke("attach_send", { id: session, destination, items, insert: false, batch }); }
+    catch (error) {
+      stop();
+      strip.classList.add("error"); fill.style.width = "0";
+      label.textContent = failure(error);
+      setButtons(h("button", { class: "primary", dataset: { action: "retry" }, onclick: () => { strip.remove(); void attach(pane, items); } }, t("重试")), h("button", { onclick: () => strip.remove() }, t("关闭")));
+      return;
+    }
+    stop();
+    fill.style.width = "100%";
+    // 清理本批附件：删除这次上传的专用目录（本机原路径直接插入时没有可清理的内容）。
+    const cleanButton = () => sent.directory !== "" && h("button", { dataset: { action: "clean" }, title: sent.directory, onclick: async () => {
+      if (!await ask(t("清理本批附件？"), t("将删除这次上传的附件目录。已经插入终端的路径会失效，Agent 之后读不到这些文件。") + `\n\n${sent.directory}`, t("清理"), true)) return;
+      try { await invoke("attach_cleanup", { id: pane.session ?? session, destination, directory: sent.directory }); strip.remove(); toast(t("已清理本批附件。")); }
+      catch (error) { toast(failure(error), "error"); }
+    } }, t("清理本批附件"));
+    const closeButton = () => h("button", { onclick: () => strip.remove() }, t("关闭"));
     const owner = tabs.find((tab) => tab.panes.includes(pane));
     const reason = !autoInsert(pane) ? "" : pane.inputs !== before.inputs ? t("上传期间有新的输入")
       : (!owner || active !== owner || owner.focused !== pane || before.tab !== owner || state.view !== "terminal") ? t("已切换到别的终端或页面")
@@ -485,16 +514,20 @@ export async function attach(pane: Pane, items: AttachmentItem[], inputsAt = pan
     if (reason === null && pane.session === session) {
       const done = await invoke<boolean>("attach_insert", { id: session, destination, text: sent.text });
       if (!done) await invoke("term_write", { id: session, data: sent.text });
-      toast(t("附件已校验并插入路径，未自动回车。"));
+      label.textContent = t("附件已校验并插入路径，未自动回车。");
+      setButtons(...[cleanButton(), closeButton()].filter((item): item is HTMLButtonElement => item !== false));
+      // 没有需要处理的事时，状态条稍后自动收起。
+      setTimeout(() => { if (!strip.matches(":hover")) strip.remove(); }, 8000);
       pane.terminal.focus();
       return;
     }
     {
       // 手动插入：只上传并校验，等用户点“插入原终端”；插入前再次核对去向没有变化。
       const why = pane.session !== session ? t("终端在上传期间已重新连接") : reason ?? "";
-      const notice = h("div", { class: "toast sticky", id: "attachment-pending" }, h("span", null, (why !== "" ? `${t("未自动插入：{0}。", why)} ` : "") + t("附件已上传并校验：{0}", sent.text.trim())),
+      strip.id = "attachment-pending";
+      label.textContent = (why !== "" ? `${t("未自动插入：{0}。", why)} ` : "") + t("附件已上传并校验：{0}", sent.text.trim());
+      setButtons(...[
         h("button", { class: "primary", onclick: async () => {
-          notice.remove();
           try {
             if (pane.session !== session) {
               // 连接已重建：附件仍在原位置。重新确认去向没有变化，再由用户确认插入。
@@ -503,16 +536,16 @@ export async function attach(pane: Pane, items: AttachmentItem[], inputsAt = pan
               if (again.kind !== destination.kind || again.container !== destination.container || again.label !== destination.label) throw new Error(t("重新连接后终端的去向已变化，未插入。"));
               if (!await ask(t("终端已重新连接"), t("附件是在上一次连接时上传的，文件仍在原位置。确认把路径插入重新连接后的终端？") + `\n\n${sent.text.trim()}`, t("插入"))) return;
               await invoke("term_write", { id: pane.session, data: sent.text });
+              strip.remove();
               pane.terminal.focus();
               return;
             }
             const done = await invoke<boolean>("attach_insert", { id: session, destination, text: sent.text });
             if (!done) await invoke("term_write", { id: session, data: sent.text });
+            strip.remove();
             pane.terminal.focus();
           } catch (error) { toast(failure(error), "error"); }
-        } }, t("插入原终端")),
-        h("button", { onclick: () => notice.remove() }, t("关闭")));
-      document.getElementById("toasts")!.append(notice);
+        } }, t("插入原终端")), cleanButton(), closeButton()].filter((item): item is HTMLButtonElement => item !== false));
     }
   } catch (error) { toast(failure(error), "error"); }
 }

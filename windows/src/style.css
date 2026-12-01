@@ -161,3 +161,4 @@ button.link { border: 0; background: transparent; color: var(--accent); padding:
 body.resizing .preview-frame { pointer-events: none; }
 .with-preview.preview-single > .file-panes > .file-pane:not(.focused), .with-preview.preview-single > .file-panes > .file-divider { display: none; }
 .preview.docked .preview-title { flex-basis: 100%; }
+.toast.upload { min-width: 360px; } .toast.upload .grow { min-width: 0; } .toast.upload .grow > span { display: block; } .toast.upload .progress { margin-top: 4px; }
