@@ -2,7 +2,7 @@ import { Channel, invoke } from "@tauri-apps/api/core";
 import { open as pickFiles } from "@tauri-apps/plugin-dialog";
 import { FitAddon } from "@xterm/addon-fit";
 import { SearchAddon } from "@xterm/addon-search";
-import { Terminal } from "@xterm/xterm";
+import { Terminal, type IMarker } from "@xterm/xterm";
 import "@xterm/xterm/css/xterm.css";
 import { connectPreferred, openPlain } from "./connect";
 import { followDirectory, openPath } from "./files";
@@ -19,6 +19,8 @@ interface Pane {
   started: number; retries: number; timer: number | null;
   /** 待执行的自动重连的时刻（毫秒时间戳）；连接事件记录（时间、事件、退出状态），用于诊断。 */
   retryAt: number; events: string[];
+  /** 上一条已结束命令的缓冲区标记（Shell 报告 OSC 133 时才有）。 */
+  lastCommand?: { command?: IMarker; column?: number; output?: IMarker; end?: IMarker };
   /** Shell 经 OSC 7 报告的当前目录；没有报告时为空。 */
   cwd: string;
   /** 首次目录报告里的主机名；之后主机名不同的报告（嵌套 SSH、容器）不采信。 */
@@ -328,6 +330,9 @@ function createPane(tab: Tab, target: Target): Pane {
       { label: t("复制"), disabled: !terminal.hasSelection() && pane.target.attach?.kind !== "tmux", action: () => copySelection(pane) },
       { label: t("粘贴"), action: () => void invoke<string>("clipboard_text").then((text) => { if (text !== "") void pasteText(pane, text); else toast(t("剪贴板里没有文本。")); }) },
       null,
+      { label: t("复制上一条命令"), disabled: !pane.lastCommand?.command, action: () => copyCommand(pane, "command") },
+      { label: t("复制上一条命令的输出"), disabled: !pane.lastCommand, action: () => copyCommand(pane, "output") },
+      null,
       { label: t("全选"), action: () => terminal.selectAll() },
       { label: t("清除选择"), disabled: !terminal.hasSelection(), action: () => terminal.clearSelection() },
       null,
@@ -342,7 +347,12 @@ function createPane(tab: Tab, target: Target): Pane {
   element.addEventListener("wheel", (event) => { if (event.ctrlKey) { event.preventDefault(); event.stopPropagation(); zoom(event.deltaY < 0 ? 1 : -1); } }, { capture: true, passive: false });
   // OSC 133：Shell 明确报告命令开始（C）与结束（D）。超过 30 秒且用户没在看这个终端时提醒；不根据“停止输出”猜测完成。
   let commandStarted = 0;
+  // 同时记下命令与输出在缓冲区里的位置（B：提示符结束、命令开始；C：输出开始；D：命令结束），用于“复制上一条命令 / 输出”。
+  let current: { command?: IMarker; column?: number; output?: IMarker } = {};
   terminal.parser.registerOscHandler(133, (data) => {
+    if (data.startsWith("B")) current = { command: terminal.registerMarker(0), column: terminal.buffer.active.cursorX };
+    else if (data.startsWith("C")) current.output = terminal.registerMarker(0);
+    else if (data.startsWith("D") && current.output) { pane.lastCommand = { ...current, end: terminal.registerMarker(0) }; current = {}; }
     if (data.startsWith("C")) commandStarted = Date.now();
     else if (data.startsWith("D") && commandStarted > 0) {
       const seconds = (Date.now() - commandStarted) / 1000;
@@ -399,6 +409,24 @@ function copySelection(pane: Pane) {
   }, () => toast(t("复制未生效，请重试。"), "error"));
 }
 
+/** 命令级复制：依据 Shell 的 OSC 133 标记取上一条命令或它的输出；标记所在的行已滚出缓冲区时说明原因。 */
+function copyCommand(pane: Pane, part: "command" | "output") {
+  const last = pane.lastCommand, buffer = pane.terminal.buffer.active;
+  const from = part === "command" ? last?.command : last?.output, to = part === "command" ? last?.output : last?.end;
+  if (!from || !to || from.isDisposed || to.isDisposed || from.line < 0 || to.line < from.line) { toast(t("上一条命令的内容已不在终端缓冲区里。"), "error"); return; }
+  const lines: string[] = [];
+  for (let index = from.line; index < to.line || (part === "command" && index === to.line && index === from.line); index += 1) {
+    const line = buffer.getLine(index);
+    if (!line) break;
+    const text = line.translateToString(true, part === "command" && index === from.line ? last!.column ?? 0 : 0);
+    if (line.isWrapped && lines.length > 0) lines[lines.length - 1] += text; else lines.push(text);
+  }
+  const text = lines.join("\n").replace(/\s+$/, "");
+  if (text === "") { toast(part === "command" ? t("上一条命令是空的。") : t("上一条命令没有输出。")); return; }
+  if (text.length > 1024 * 1024) { toast(t("内容超过 1 MiB，未写入剪贴板。"), "error"); return; }
+  void navigator.clipboard.writeText(text).then(() => toast(t("已复制 {0} 行。", lines.length)), () => toast(t("复制未生效，请重试。"), "error"));
+}
+
 /** 粘贴文本；多行内容按设置先确认。使用触发时的内容快照，确认期间剪贴板变化不影响。 */
 async function pasteText(pane: Pane, text: string) {
   if (pane.session === null) return;
@@ -429,7 +457,11 @@ export async function attach(pane: Pane, items: AttachmentItem[], inputsAt = pan
     const key = JSON.stringify(destination);
     if (destination.kind === "container" && pane.confirmed !== key) {
       const user = destination.user || t("容器默认用户");
-      if (!await ask(t("确认目标容器"), t("附件将写入窗格前台 Docker 进程所在的容器 {0}（用户：{1}，主机：{2}）的 /tmp 私有目录，并把容器内路径插入终端。", destination.container, user, destination.label), t("发送到容器"))) return;
+      // 写明 Docker 连接、原窗格与接收用户，确认的是“这个窗格前台的这个容器”。
+      const detail = [t("容器：{0}", destination.container), t("接收用户：{0}", user), t("主机：{0}", destination.label),
+        destination.docker ? t("Docker 命令：{0}", [destination.docker, ...((destination.dockerArguments as string[] | undefined) ?? [])].join(" ")) : "",
+        destination.pane ? t("原窗格：{0}", String(destination.pane).split("\t").slice(0, 3).join(" · ")) : ""].filter(Boolean).join("\n");
+      if (!await ask(t("确认目标容器"), t("附件将写入窗格前台 Docker 进程所在容器的 /tmp 私有目录，并把容器内路径插入终端。") + `\n\n${detail}`, t("发送到容器"))) return;
       pane.confirmed = key;
     }
     toast(t("正在发送 {0} 个附件到 {1}…", items.length, destination.kind === "container" ? destination.container : destination.label));
@@ -438,8 +470,7 @@ export async function attach(pane: Pane, items: AttachmentItem[], inputsAt = pan
     const reason = !autoInsert(pane) ? "" : pane.inputs !== before.inputs ? t("上传期间有新的输入")
       : (!owner || active !== owner || owner.focused !== pane || before.tab !== owner || state.view !== "terminal") ? t("已切换到别的终端或页面")
       : !document.hasFocus() ? t("窗口不在前台") : document.querySelector(".overlay") ? t("有对话框打开") : null;
-    if (reason === null) {
-      if (pane.session !== session) throw new Error(t("原终端已关闭或已重新连接，未插入。"));
+    if (reason === null && pane.session === session) {
       const done = await invoke<boolean>("attach_insert", { id: session, destination, text: sent.text });
       if (!done) await invoke("term_write", { id: session, data: sent.text });
       toast(t("附件已校验并插入路径，未自动回车。"));
@@ -448,11 +479,21 @@ export async function attach(pane: Pane, items: AttachmentItem[], inputsAt = pan
     }
     {
       // 手动插入：只上传并校验，等用户点“插入原终端”；插入前再次核对去向没有变化。
-      const notice = h("div", { class: "toast sticky", id: "attachment-pending" }, h("span", null, (reason !== "" ? `${t("未自动插入：{0}。", reason)} ` : "") + t("附件已上传并校验：{0}", sent.text.trim())),
+      const why = pane.session !== session ? t("终端在上传期间已重新连接") : reason ?? "";
+      const notice = h("div", { class: "toast sticky", id: "attachment-pending" }, h("span", null, (why !== "" ? `${t("未自动插入：{0}。", why)} ` : "") + t("附件已上传并校验：{0}", sent.text.trim())),
         h("button", { class: "primary", onclick: async () => {
           notice.remove();
           try {
-            if (pane.session !== session) throw new Error(t("原终端已关闭或已重新连接，未插入。"));
+            if (pane.session !== session) {
+              // 连接已重建：附件仍在原位置。重新确认去向没有变化，再由用户确认插入。
+              if (pane.session === null || !tabs.some((tab) => tab.panes.includes(pane))) throw new Error(t("原终端已关闭，未插入。附件仍保留在目标位置。"));
+              const again = await invoke<Destination>("attach_destination", { id: pane.session });
+              if (again.kind !== destination.kind || again.container !== destination.container || again.label !== destination.label) throw new Error(t("重新连接后终端的去向已变化，未插入。"));
+              if (!await ask(t("终端已重新连接"), t("附件是在上一次连接时上传的，文件仍在原位置。确认把路径插入重新连接后的终端？") + `\n\n${sent.text.trim()}`, t("插入"))) return;
+              await invoke("term_write", { id: pane.session, data: sent.text });
+              pane.terminal.focus();
+              return;
+            }
             const done = await invoke<boolean>("attach_insert", { id: session, destination, text: sent.text });
             if (!done) await invoke("term_write", { id: session, data: sent.text });
             pane.terminal.focus();

@@ -114,7 +114,9 @@ function render() {
     root.append(h("div", { class: "job agent-row", dataset: { session: record.sessionID } }, h("div", { class: "job-head" },
       h("div", { class: "agent-text" },
         all && h("span", { class: "badge first" }, titles[record.tool]), h("strong", null, record.title || t("未命名会话")), process && h("span", { class: "badge", title: inferred.has(record.sessionID) ? t("按工作目录推断，工具没有登记这个进程对应的会话。") : "" }, (process.status === "busy" ? t("工作中") : t("已打开")) + (inferred.has(record.sessionID) ? ` · ${t("推断")}` : "")),
-        h("div", { class: "muted mono", title: record.directory }, `${short(record.directory)} · ${record.sessionID}`)),
+        h("div", { class: "muted mono", title: record.directory }, `${short(record.directory)} · ${record.sessionID}`),
+        // 来源：Windows 版只读取所选主机登录用户自己的会话记录（不含容器内的）。
+        h("div", { class: "muted", dataset: { source: "host" } }, t("来源：{0} · 主机用户", host(state.selected)?.name ?? ""))),
       h("div", { class: "actions" },
         h("span", { class: "muted" }, ago(active) + (record.lastActive == null ? ` ${t("（文件时间）")}` : "")),
         h("button", { dataset: { action: "resume" }, disabled: !has(record.tool), onclick: () => void resume(record, process, inferred.has(record.sessionID)) }, process ? t("打开") : t("在新标签恢复"))))));
