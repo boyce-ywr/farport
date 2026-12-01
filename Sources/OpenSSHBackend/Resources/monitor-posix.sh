@@ -40,21 +40,30 @@ Linux)
     ticks=$(getconf CLK_TCK 2>/dev/null)
     uptime=$(awk '{print $1}' /proc/uptime 2>/dev/null)
     if [ -n "$ticks" ] && [ -n "$uptime" ] && [ -r /proc/self/stat ]; then
+        # 逐个文件用 getline 读取：进程在列出后退出时跳过该文件，而不是让 awk 因打不开文件而整体失败。
         awk -v hz="$ticks" -v up="$uptime" '
-        FILENAME ~ /\/stat$/ {
-            pid=$1; line=$0; sub(/^[0-9]+ \(/,"",line); sub(/\) [A-Za-z].*$/,"",line); gsub(/[\t\r\n]/," ",line); names[pid]=line
-            rest=$0; sub(/^.*\) /,"",rest); split(rest,fields," ")
-            cpu[pid]=(fields[12]+fields[13])/hz; started[pid]=fields[20]; elapsed[pid]=up-fields[20]/hz
+        BEGIN {
+            for(i=1;i<ARGC;i++) {
+                file=ARGV[i]
+                while((getline < file) > 0) {
+                    if(file ~ /\/stat$/) {
+                        pid=$1; line=$0; sub(/^[0-9]+ \(/,"",line); sub(/\) [A-Za-z].*$/,"",line); gsub(/[\t\r\n]/," ",line); names[pid]=line
+                        rest=$0; sub(/^.*\) /,"",rest); split(rest,fields," ")
+                        cpu[pid]=(fields[12]+fields[13])/hz; started[pid]=fields[20]; elapsed[pid]=up-fields[20]/hz
+                    } else {
+                        split(file, path,"/"); pid=path[3]
+                        if($1=="Uid:") users[pid]=$2
+                        if($1=="VmRSS:") rss[pid]=$2*1024
+                    }
+                }
+                close(file)
+            }
+            for(pid in names) {
+                if(++count>2000) continue
+                printf "process\t%s\t%s\t%s\t%.6f\t%.2f\t%s\t%s\n",pid,users[pid],((pid in rss)?sprintf("%.0f",rss[pid]):""),cpu[pid],elapsed[pid],names[pid],started[pid]
+            }
+            if(count>2000) print "warning\tprocess-truncated"
         }
-        FILENAME ~ /\/status$/ {
-            split(FILENAME, path,"/"); pid=path[3]
-            if($1=="Uid:") users[pid]=$2
-            if($1=="VmRSS:") rss[pid]=$2*1024
-        }
-        END {for(pid in names) {
-            if(++count>2000) continue
-            printf "process\t%s\t%s\t%s\t%.6f\t%.2f\t%s\t%s\n",pid,users[pid],((pid in rss)?sprintf("%.0f",rss[pid]):""),cpu[pid],elapsed[pid],names[pid],started[pid]
-        } if(count>2000) print "warning\tprocess-truncated" }
         ' /proc/[0-9]*/stat /proc/[0-9]*/status 2>/dev/null
     else
         warning process-limited
