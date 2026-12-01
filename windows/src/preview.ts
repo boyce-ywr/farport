@@ -64,6 +64,10 @@ const read = async (target: PreviewTarget, offset: number, length: number) => ne
 let closeCurrent: (() => Promise<boolean>) | null = null;
 /** 有预览面板打开时返回 true（文件页的快捷键据此让路）。 */
 export function previewOpen(): boolean { return closeCurrent !== null; }
+/** 预览是否占满整页（侧栏预览时文件列表仍可操作）。 */
+let fullPage = false;
+export function previewFull(): boolean { return closeCurrent !== null && fullPage; }
+const DOCK_DEFAULT = 440;
 
 /** 在 `container` 上方打开预览面板。`changed` 在保存成功后调用。 */
 /** 行级差异：去掉相同的开头和结尾后，对中间部分做最长公共子序列；中间过大时只按整段替换显示。 */
@@ -104,7 +108,7 @@ async function confirmDiff(name: string, before: string, after: string): Promise
   return choice === "save";
 }
 
-export async function openPreview(container: HTMLElement, target: PreviewTarget, changed: () => void, startEditing = false, siblings: PreviewTarget[] = []) {
+export async function openPreview(container: HTMLElement, target: PreviewTarget, changed: () => void, startEditing = false, siblings: PreviewTarget[] = [], docked = false) {
   if (closeCurrent && !await closeCurrent()) return;
   const extension = target.name.includes(".") ? target.name.split(".").pop()!.toLowerCase() : "";
   const body = h("div", { class: "preview-body" }), actions = h("div", { class: "actions" }), note = h("span", { class: "muted", id: "preview-note" });
@@ -119,7 +123,8 @@ export async function openPreview(container: HTMLElement, target: PreviewTarget,
     urls.forEach((url) => URL.revokeObjectURL(url));
     cleanup.forEach((action) => action());
     window.removeEventListener("keydown", onKey, true);
-    panel.remove(); closeCurrent = null;
+    panel.remove(); closeCurrent = null; fullPage = false;
+    container.classList.remove("with-preview", "preview-single");
     return true;
   };
   let save: (() => Promise<void>) | null = null;
@@ -127,7 +132,7 @@ export async function openPreview(container: HTMLElement, target: PreviewTarget,
     if (document.querySelector(".overlay") || !panel.isConnected || panel.offsetParent === null) return;
     if (event.key === "Escape") { event.preventDefault(); event.stopPropagation(); void close(); }
     else if (event.ctrlKey && event.key.toLowerCase() === "s") { event.preventDefault(); event.stopPropagation(); if (save) void save(); }
-    else if ((event.key === "ArrowLeft" || event.key === "ArrowRight") && position >= 0 && !(event.target instanceof HTMLTextAreaElement) && !(event.target instanceof HTMLInputElement) && !(event.target instanceof HTMLMediaElement)) {
+    else if (fullPage && (event.key === "ArrowLeft" || event.key === "ArrowRight") && position >= 0 && !(event.target instanceof HTMLTextAreaElement) && !(event.target instanceof HTMLInputElement) && !(event.target instanceof HTMLMediaElement)) {
       // ← → 切换同目录的其他文件。
       const next = siblings[position + (event.key === "ArrowRight" ? 1 : -1)];
       if (next) { event.preventDefault(); event.stopPropagation(); void openPreview(container, next, changed, false, siblings); }
@@ -137,7 +142,28 @@ export async function openPreview(container: HTMLElement, target: PreviewTarget,
   closeCurrent = close;
   const button = (id: string, label: string, onclick: () => void, kind = "") => h("button", { id, class: kind, onclick }, label);
   const closeButton = button("preview-close", t("关闭"), () => void close());
-  actions.append(closeButton);
+  // 侧栏预览：停靠在文件页右侧，左边缘可拖动调整宽度（双击恢复默认），可展开为整页。
+  // 剩余宽度放不下两个文件分栏时，预览期间只保留当前分栏。
+  const setWidth = (width: number) => { container.style.setProperty("--preview-width", `${width}px`); container.classList.toggle("preview-single", container.clientWidth - width < 900); };
+  const dock = (on: boolean) => {
+    fullPage = !on;
+    panel.classList.toggle("docked", on); container.classList.toggle("with-preview", on);
+    if (on) setWidth(Math.min(Math.max(280, Number(localStorage.getItem("farport.previewWidth")) || DOCK_DEFAULT), Math.max(280, container.clientWidth - 360)));
+    else container.classList.remove("preview-single");
+    expandButton.textContent = on ? t("展开") : t("收起到侧栏");
+  };
+  const expandButton = button("preview-expand", "", () => dock(fullPage));
+  const grip = h("div", { class: "preview-grip", title: t("拖动调整预览宽度，双击恢复默认") });
+  grip.addEventListener("mousedown", (down) => {
+    down.preventDefault();
+    const move = (event: MouseEvent) => { const width = Math.min(Math.max(280, container.getBoundingClientRect().right - event.clientX), Math.max(280, container.clientWidth - 360)); setWidth(width); localStorage.setItem("farport.previewWidth", String(Math.round(width))); };
+    const up = () => { window.removeEventListener("mousemove", move); window.removeEventListener("mouseup", up); document.body.classList.remove("resizing"); };
+    window.addEventListener("mousemove", move); window.addEventListener("mouseup", up); document.body.classList.add("resizing");
+  });
+  grip.addEventListener("dblclick", () => { localStorage.removeItem("farport.previewWidth"); dock(true); });
+  panel.prepend(grip);
+  actions.append(expandButton, closeButton);
+  dock(docked && !startEditing);
   container.append(panel);
   const blob = async (type: string) => { const url = URL.createObjectURL(new Blob([(await read(target, 0, target.size)) as BlobPart], { type })); urls.push(url); return url; };
   const tooLarge = (limit: number) => body.append(h("div", { class: "empty" }, h("p", null, t("文件为 {0}，超过此类预览的上限 {1}。可传输到本机后查看。", formatSize(target.size), formatSize(limit)))));
@@ -177,7 +203,8 @@ export async function openPreview(container: HTMLElement, target: PreviewTarget,
     if (target.size <= PAGE) base.hash = await sha256(first);
     const editable = target.size <= PAGE && utf8 && !target.isLink;
     const renderable = extension === "md" || extension === "markdown" ? "markdown" : extension === "html" || extension === "htm" ? "html" : null;
-    let mode: "source" | "rendered" | "edit" = renderable === "markdown" ? "rendered" : "source";
+    // Markdown 与 HTML 默认显示渲染结果（与 Mac 版一致），可切换到源码。
+    let mode: "source" | "rendered" | "edit" = renderable ? "rendered" : "source";
     if (startEditing && editable) mode = "edit";
     const draftKey = `farport.draft:${target.hostId ?? "local"}:${target.path}`;
     let editor: HTMLTextAreaElement | null = null;
@@ -275,6 +302,8 @@ export async function openPreview(container: HTMLElement, target: PreviewTarget,
         }
         if (renderable) actions.append(button("preview-toggle", mode === "rendered" ? t("源码") : t("预览"), () => { mode = mode === "rendered" ? "source" : "rendered"; void draw(); }));
         if (renderable === "html" && mode === "rendered") actions.append(button("preview-scripts", scripts ? t("禁用脚本") : t("允许脚本"), () => { scripts = !scripts; void draw(); }));
+        if (renderable === "html" && mode === "rendered" && site !== null) actions.append(button("preview-browser", t("在浏览器打开"), () => void invoke<string>("site_browse", { token: site, name: encodeURIComponent(target.name), scripts })
+          .then((url) => { note.dataset.url = url; toast(scripts ? t("已在浏览器打开（允许脚本）。地址仅本机可访问，关闭预览后失效。") : t("已在浏览器打开（脚本已禁用）。地址仅本机可访问，关闭预览后失效。")); }, (error) => toast(failure(error), "error"))));
         if (pages > 1) actions.append(
           button("preview-prev", t("上一页"), () => void page(offset - PAGE)), button("preview-next", t("下一页"), () => void page(offset + PAGE)), button("preview-last", t("末尾"), () => void page((pages - 1) * PAGE)));
         if (mode === "source") actions.append(button("preview-follow", t("跟随末尾"), async () => {
@@ -282,10 +311,10 @@ export async function openPreview(container: HTMLElement, target: PreviewTarget,
           document.getElementById("preview-follow")?.classList.add("primary");
           try { await tail(true); follow = window.setInterval(() => void tail(false).catch(() => stopFollow()), 2000); } catch (error) { toast(failure(error), "error"); }
         }));
-        if (editable) actions.append(button("preview-edit", t("编辑"), () => { mode = "edit"; void draw(); }));
+        if (editable) actions.append(button("preview-edit", t("编辑"), () => { dock(false); mode = "edit"; void draw(); }));
         else if (target.size > PAGE) actions.append(h("span", { class: "muted" }, t("超过 512 KiB，只读")));
       }
-      actions.append(closeButton);
+      actions.append(expandButton, closeButton);
       describe();
     };
     const page = async (next: number) => {

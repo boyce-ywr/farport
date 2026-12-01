@@ -337,7 +337,84 @@ fn site_open(sites: State<Sites>, host_id: Option<String>, directory: String) ->
     token
 }
 #[tauri::command]
-fn site_close(sites: State<Sites>, token: String) { sites.0.lock().unwrap().remove(&token); }
+fn site_close(sites: State<Sites>, server: State<SiteServer>, token: String) {
+    let mut sites = sites.0.lock().unwrap();
+    sites.remove(&token);
+    // 预览关闭时，由它派生的浏览器地址一并失效。
+    server.tokens.lock().unwrap().retain(|browser, (parent, _)| { if *parent == token { sites.remove(browser); false } else { true } });
+}
+
+/// “在浏览器打开”用的本机 HTTP 服务：只监听 127.0.0.1，地址以一次性令牌开头，只能读取该 HTML 所在目录。
+/// 令牌 →（来源预览令牌、是否允许脚本）。
+#[derive(Default)]
+struct SiteServer { port: Mutex<Option<u16>>, tokens: Mutex<HashMap<String, (String, bool)>> }
+
+fn site_serve(app: tauri::AppHandle, listener: std::net::TcpListener, port: u16) {
+    use std::io::{BufRead, BufReader, Write};
+    for stream in listener.incoming().flatten() {
+        let app = app.clone();
+        std::thread::spawn(move || {
+            let mut stream = stream;
+            let _ = stream.set_read_timeout(Some(Duration::from_secs(10)));
+            let _ = stream.set_write_timeout(Some(Duration::from_secs(60)));
+            let Ok(clone) = stream.try_clone() else { return };
+            let mut reader = BufReader::new(clone);
+            let mut line = String::new();
+            if reader.read_line(&mut line).is_err() { return; }
+            // 核对 Host 头，防止别的域名经 DNS 重绑定访问这个端口。
+            let mut host_ok = false;
+            loop {
+                let mut header = String::new();
+                match reader.read_line(&mut header) { Ok(0) | Err(_) => break, Ok(_) => {} }
+                if header.trim().is_empty() { break; }
+                if let Some((key, value)) = header.split_once(':') { if key.eq_ignore_ascii_case("host") { host_ok = value.trim() == format!("127.0.0.1:{port}"); } }
+            }
+            let mut parts = line.split_whitespace();
+            let (method, target) = (parts.next().unwrap_or(""), parts.next().unwrap_or(""));
+            let token = target.trim_start_matches('/').split('/').next().unwrap_or("").to_string();
+            let scripts = app.state::<SiteServer>().tokens.lock().unwrap().get(&token).map(|(_, scripts)| *scripts);
+            let mut write = |status: &str, mime: &str, policy: &str, body: &[u8]| {
+                let head = format!("HTTP/1.1 {status}\r\nContent-Type: {mime}\r\nContent-Length: {}\r\nContent-Security-Policy: {policy}\r\nX-Content-Type-Options: nosniff\r\nCache-Control: no-store\r\nConnection: close\r\n\r\n", body.len());
+                let _ = stream.write_all(head.as_bytes()).and_then(|_| stream.write_all(body));
+            };
+            let (Some(scripts), true, true) = (scripts, host_ok, method == "GET" && target.starts_with('/')) else { return write("404 Not Found", "text/plain", "default-src 'none'", b"") };
+            let Ok(request) = tauri::http::Request::builder().uri(format!("http://127.0.0.1{target}")).body(Vec::new()) else { return write("400 Bad Request", "text/plain", "default-src 'none'", b"") };
+            let response = site_response(&app, &request);
+            if response.status() != tauri::http::StatusCode::OK { return write("404 Not Found", "text/plain", "default-src 'none'", b""); }
+            let header = |name: &str| response.headers().get(name).and_then(|value| value.to_str().ok()).unwrap_or("").to_string();
+            // 默认不运行脚本；用户在预览里允许脚本后打开的地址才放行。
+            let policy = header("content-security-policy") + if scripts { "" } else { "; script-src 'none'" };
+            write("200 OK", &header("content-type"), &policy, response.body());
+        });
+    }
+}
+
+/// 在默认浏览器打开正在预览的 HTML。返回地址；验收时设置 FARPORT_NO_BROWSER 只返回地址、不打开浏览器。
+#[tauri::command(async)]
+fn site_browse(app: tauri::AppHandle, sites: State<Sites>, server: State<SiteServer>, token: String, name: String, scripts: bool) -> Result<String, Failure> {
+    if name.is_empty() || !name.chars().all(|c| c.is_ascii_alphanumeric() || "%._~!'()*-".contains(c)) { return Err("文件名无法用于浏览器地址。".into()); }
+    let origin = sites.0.lock().unwrap().get(&token).cloned().ok_or("预览已关闭，请重新打开文件。")?;
+    let port = {
+        let mut port = server.port.lock().unwrap();
+        match *port {
+            Some(port) => port,
+            None => {
+                let listener = std::net::TcpListener::bind(("127.0.0.1", 0)).map_err(|e| format!("无法启动本机预览服务：{e}"))?;
+                let bound = listener.local_addr().map_err(|e| e.to_string())?.port();
+                let handle = app.clone();
+                std::thread::spawn(move || site_serve(handle, listener, bound));
+                *port = Some(bound);
+                bound
+            }
+        }
+    };
+    let browser = uuid::Uuid::new_v4().simple().to_string();
+    sites.0.lock().unwrap().insert(browser.clone(), origin);
+    server.tokens.lock().unwrap().insert(browser.clone(), (token, scripts));
+    let url = format!("http://127.0.0.1:{port}/{browser}/{name}");
+    if std::env::var_os("FARPORT_NO_BROWSER").is_none() { open_url(url.clone())?; }
+    Ok(url)
+}
 
 /// `http://fpsite.localhost/<令牌>/<相对路径>`：返回登记目录下的文件。响应带内容安全策略，页面只能加载本目录资源，外部网络请求被阻止。
 fn site_response(app: &tauri::AppHandle, request: &tauri::http::Request<Vec<u8>>) -> tauri::http::Response<Vec<u8>> {
@@ -488,6 +565,7 @@ pub fn run() {
         .manage(Browsers::default())
         .manage(Media::default())
         .manage(Sites::default())
+        .manage(SiteServer::default())
         .register_asynchronous_uri_scheme_protocol("fpsite", |context, request, responder| {
             let app = context.app_handle().clone();
             std::thread::spawn(move || responder.respond(site_response(&app, &request)));
@@ -517,7 +595,7 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             hosts_load, hosts_save, hosts_export, hosts_import, host_forget, host_test, local_shells,
             term_spawn, term_write, term_write_bytes, term_resize, term_kill, mux_overview, mux_action, tmux_directory, tmux_selection, diagnostics,
-            files_list, files_mkdir, files_rename, files_delete, files_stat, files_read, files_save, files_chmod, files_touch, hosts_import_ssh_config, default_ssh_config, open_data_dir, attach_insert, media_open, media_close, open_url, reveal_local, site_open, site_close, clipboard_text, transfers_list, transfer_enqueue, transfer_action,
+            files_list, files_mkdir, files_rename, files_delete, files_stat, files_read, files_save, files_chmod, files_touch, hosts_import_ssh_config, default_ssh_config, open_data_dir, attach_insert, media_open, media_close, open_url, reveal_local, site_open, site_close, site_browse, clipboard_text, transfers_list, transfer_enqueue, transfer_action,
             attach_destination, attach_send, clipboard_files, tunnels_list, tunnel_start, tunnel_action, services_load, services_save, service_open, agent_listing, agent_live, monitor_start, monitor_stop, askpass_answer, update_proxy, app_version
         ])
         .run(tauri::generate_context!())

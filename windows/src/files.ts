@@ -1,7 +1,7 @@
 import { invoke } from "@tauri-apps/api/core";
 import { open as pickFiles } from "@tauri-apps/plugin-dialog";
 import { failure, t } from "./i18n";
-import { openPreview, previewOpen } from "./preview";
+import { openPreview, previewFull } from "./preview";
 import { saveSettings, settings } from "./settings";
 import { host, hooks, state } from "./state";
 import { ask, clear, dialog, formatSize, formatTime, h, menu, promptText, toast, type MenuItem } from "./ui";
@@ -147,7 +147,11 @@ function click(side: Side, entry: Entry, event: MouseEvent) {
     side.anchor = entry.path;
   } else { side.selected = new Set([entry.path]); side.anchor = entry.path; }
   refreshSelection(side);
+  // 单击文件即在右侧预览（与 Mac 版一致）；稍作延迟，双击时不重复打开。
+  clearTimeout(previewTimer);
+  if (!event.shiftKey && !event.ctrlKey && !entry.isDir) previewTimer = window.setTimeout(() => { if (side.selected.size === 1 && side.selected.has(entry.path) && !previewFull()) preview(side, entry, false, true); }, 260);
 }
+let previewTimer = 0;
 
 /** 选中项变化时只更新行的高亮、按钮和状态栏，不重建列表（重建会丢失滚动位置，也会打断双击）。 */
 function refreshSelection(side: Side) {
@@ -324,12 +328,13 @@ function render(side: Side) {
   if (refocus) { filter.focus(); filter.setSelectionRange(side.filter.length, side.filter.length); }
 }
 
-function preview(side: Side, entry: Entry, edit = false) {
+function preview(side: Side, entry: Entry, edit = false, docked = false) {
+  clearTimeout(previewTimer);
   // 设备、管道、套接字等特殊文件不读取：读它们可能一直阻塞或产生副作用。
   const kind = entry.mode & 0o170000;
-  if (kind !== 0 && kind !== 0o100000 && kind !== 0o120000 && !entry.isDir) { toast(t("设备、管道和套接字等特殊文件不能预览或编辑。"), "error"); return; }
+  if (kind !== 0 && kind !== 0o100000 && kind !== 0o120000 && !entry.isDir) { if (!docked) toast(t("设备、管道和套接字等特殊文件不能预览或编辑。"), "error"); return; }
   const describe = (item: Entry) => ({ hostId: side.hostId, path: item.path, name: item.name, size: item.size, modified: item.modified, isLink: item.isLink, label: label(side.hostId) });
-  void openPreview(root, describe(entry), () => void load(side), edit, visible(side).filter((item) => !item.isDir).map(describe));
+  void openPreview(root, describe(entry), () => void load(side), edit, visible(side).filter((item) => !item.isDir).map(describe), docked);
 }
 
 /** 选择本机文件上传到当前目录。 */
@@ -379,7 +384,7 @@ function applyLayout() {
 }
 
 function onKey(event: KeyboardEvent) {
-  if (state.view !== "files" || previewOpen() || document.querySelector(".overlay") || document.querySelector(".menu") || event.target instanceof HTMLInputElement || event.target instanceof HTMLSelectElement) return;
+  if (state.view !== "files" || previewFull() || document.querySelector(".overlay") || document.querySelector(".menu") || event.target instanceof HTMLInputElement || event.target instanceof HTMLSelectElement) return;
   const side = sides[focused], items = chosen(side);
   const key = event.key.toLowerCase();
   if (event.key === "F5") void load(side);
