@@ -68,6 +68,40 @@ pub struct Sent {
     pub inserted: bool,
     /// 本批附件所在的专用目录；本机原路径直接插入、没有落盘时为空。用于“清理本批附件”。
     pub directory: String,
+    /// 与发送的各项一一对应、已按目标 Shell 加好引号的路径，供输入框替换附件标签。
+    pub paths: Vec<String>,
+}
+
+fn shell_word(path: &str) -> String {
+    if path.chars().all(|c| c.is_ascii_alphanumeric() || "/._-+@%:,=".contains(c)) { path.to_string() } else { quote(path) }
+}
+fn local_word(path: &str) -> String { if path.contains(' ') { format!("\"{path}\"") } else { path.to_string() } }
+
+/// 输入框的暂存目录：粘贴的剪贴板图片先存到这里，发送时再上传。
+fn staging() -> Result<std::path::PathBuf, Failure> {
+    let directory = store::data_dir()?.join("composer-staging");
+    std::fs::create_dir_all(&directory).map_err(|e| format!("无法创建暂存目录：{e}"))?;
+    Ok(directory)
+}
+/// 把一段内容暂存为文件，返回路径。
+pub fn stage(name: &str, data: &str) -> Result<String, Failure> {
+    use base64::Engine;
+    let safe: String = name.chars().map(|c| if c.is_alphanumeric() || "._-".contains(c) { c } else { '_' }).collect();
+    let bytes = base64::engine::general_purpose::STANDARD.decode(data).map_err(|_| "附件内容不正确。".to_string())?;
+    if bytes.len() as u64 > MAX_FILE { return Err("附件过大，未暂存。".into()); }
+    let path = staging()?.join(format!("{}-{}", uuid::Uuid::new_v4().simple(), if safe.is_empty() { "attachment" } else { &safe }));
+    std::fs::write(&path, bytes).map_err(|e| format!("无法暂存附件：{e}"))?;
+    Ok(path.to_string_lossy().into_owned())
+}
+/// 删除暂存目录里不再被草稿或“最近发送”引用的文件；只动暂存目录，不碰用户自己的文件。
+pub fn sweep(keep: &[String]) -> Result<(), Failure> {
+    let directory = staging()?;
+    let keep: std::collections::HashSet<std::path::PathBuf> = keep.iter().map(std::path::PathBuf::from).collect();
+    for entry in std::fs::read_dir(&directory).map_err(|e| e.to_string())?.filter_map(Result::ok) {
+        let path = entry.path();
+        if path.is_file() && !keep.contains(&path) { let _ = std::fs::remove_file(path); }
+    }
+    Ok(())
 }
 
 /// 上传过程的进度回报（已完成字节、总字节）与取消标志。
@@ -482,21 +516,22 @@ pub fn send(target: &Target, expected: &Destination, items: Vec<Item>, insert: b
     match target {
         Target::Local { .. } => {
             let (paths, directory) = send_local(&payloads, &local_paths)?;
-            let text = paths.iter().map(|path| if path.contains(' ') { format!("\"{path}\"") } else { path.clone() }).collect::<Vec<_>>().join(" ") + " ";
-            Ok(Sent { text, inserted: false, directory })
+            let text = paths.iter().map(|path| local_word(path)).collect::<Vec<_>>().join(" ") + " ";
+            Ok(Sent { text, inserted: false, directory, paths: paths.iter().map(|path| local_word(path)).collect() })
         }
         Target::Ssh { host_id, attach, .. } => {
             let host = store::host(host_id)?;
             let (paths, directory) = if current.kind == "container" { send_container(&host, &current, &payloads, control)? } else { send_host(&host, &payloads, control)? };
             let text = shell_text(&paths);
+            let paths: Vec<String> = paths.iter().map(|path| shell_word(path)).collect();
             match attach {
-                Some(Attachment { kind, session, .. }) if kind == "tmux" && insert => { paste(&host, session, &current, &text)?; Ok(Sent { text, inserted: true, directory }) }
+                Some(Attachment { kind, session, .. }) if kind == "tmux" && insert => { paste(&host, session, &current, &text)?; Ok(Sent { text, inserted: true, directory, paths }) }
                 // herdr：路径经本终端输入，由 herdr 转给聚焦窗格；上传期间聚焦窗格或前台进程变了就不插入。
                 Some(Attachment { kind, .. }) if kind == "herdr" => {
                     if destination(target)? != current { return Err("herdr 聚焦窗格或前台程序发生变化，附件已上传但未插入。".into()); }
-                    Ok(Sent { text, inserted: false, directory })
+                    Ok(Sent { text, inserted: false, directory, paths })
                 }
-                _ => Ok(Sent { text, inserted: false, directory }),
+                _ => Ok(Sent { text, inserted: false, directory, paths }),
             }
         }
     }

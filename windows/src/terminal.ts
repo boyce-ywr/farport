@@ -1,6 +1,7 @@
 import { Channel, invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { open as pickFiles } from "@tauri-apps/plugin-dialog";
+import { createComposer, type Composer } from "./composer";
 import { FitAddon } from "@xterm/addon-fit";
 import { SearchAddon } from "@xterm/addon-search";
 import { Terminal, type IMarker } from "@xterm/xterm";
@@ -34,6 +35,8 @@ interface Pane {
   clipboard: "ask" | "allow";
   /** 最近一次没有写入剪贴板的程序请求（终端在后台，或被拒绝）。 */
   heldClipboard?: string;
+  /** 窗格底部的可视化输入框。 */
+  composer?: Composer;
 }
 interface Tab { id: number; root: HTMLElement; panes: Pane[]; focused: Pane }
 
@@ -244,11 +247,20 @@ function createPane(tab: Tab, target: Target): Pane {
   const element = h("div", { class: "pane" }, h("div", { class: "pane-head" }, caption, h("div", { class: "spacer" }),
     h("button", { class: "icon", dataset: { action: "copy" }, title: t("复制"), onclick: () => { focus(tab, pane); copySelection(pane); } }, "⧉"),
     h("button", { class: "icon", dataset: { action: "paste" }, title: t("粘贴"), onclick: () => { focus(tab, pane); void invoke<string>("clipboard_text").then((text) => { if (text !== "") void pasteText(pane, text); else toast(t("剪贴板里没有文本。"), "error"); }); } }, "⎘"),
+    h("button", { class: "icon", dataset: { action: "composer" }, title: `${t("展开 / 收起可视化输入框")} (Ctrl+Shift+I)`, onclick: () => { focus(tab, pane); pane.composer?.toggle(); } }, "✎"),
     h("button", { class: "icon", dataset: { action: "files" }, title: t("查看此会话的文件"), onclick: () => { state.selected = pane.target.kind === "ssh" ? pane.target.hostId : null; hooks.render(); hooks.show("files"); } }, "▤"),
     h("button", { class: "icon", title: t("最大化 / 还原当前分栏"), onclick: () => { focus(tab, pane); toggleMaximize(); } }, "⤢"),
     h("button", { class: "icon", title: t("关闭"), onclick: () => { focus(tab, pane); void closePane(); } }, "×")), body);
   const pane: Pane = { target, terminal, fit, search, element, session: null, exited: false, confirmed: "", clipboard: "ask", started: 0, retries: 0, timer: null, retryAt: 0, events: [], cwd: "", cwdHost: null, inputs: 0 };
   terminal.open(body);
+  pane.composer = createComposer({
+    key: () => { const target = pane.target; return target.kind === "ssh" ? `ssh:${target.hostId}:${target.attach ? `${target.attach.kind}:${target.attach.label ?? target.attach.session}` : ""}` : `local:${target.shell}:${target.attach?.session ?? ""}`; },
+    connected: () => pane.session !== null && !pane.exited,
+    send: (items, compose, enter) => attach(pane, items, pane.inputs, { compose, enter }),
+    refit: () => requestAnimationFrame(() => fitPane(pane)),
+    focusTerminal: () => terminal.focus(),
+  });
+  element.append(pane.composer.element);
   caption.textContent = `${target.kind === "ssh" ? "SSH" : "LOCAL"} · ${title(target)}`;
   terminal.onData((data) => {
     // 光标位置、设备属性等协议自动回包不算用户输入。
@@ -280,7 +292,7 @@ function createPane(tab: Tab, target: Target): Pane {
     if (["=", "+", "-", "0"].includes(key)) return false;
     return true;
   });
-  element.addEventListener("paste", (event) => {
+  body.addEventListener("paste", (event) => {
     const files = [...(event.clipboardData?.files ?? [])];
     if (files.length === 0) {
       // 多行文本：粘贴前确认，避免其中的命令被立即执行。
@@ -300,7 +312,11 @@ function createPane(tab: Tab, target: Target): Pane {
       return attach(pane, items, inputsAt);
     })();
   }, true);
-  element.addEventListener("mousedown", () => focus(tab, pane));
+  element.addEventListener("mousedown", (event) => {
+    // 点在输入框里：只标记聚焦的分栏，不把键盘焦点交给终端。
+    if (pane.composer?.element.contains(event.target as Node)) { tab.focused = pane; for (const item of tab.panes) item.element.classList.toggle("focused", item === pane); return; }
+    focus(tab, pane);
+  });
   // tmux 原生菜单：把右键的按下、拖动、松开原样作为 Meta+右键鼠标事件发给 tmux（对应 M-MouseDown3Pane），由 tmux 画菜单并处理选择。
   // Shift+右键回到普通菜单。tmux 没开 mouse 时收不到事件：征得同意后只为这个会话开启。
   let forwardedRightClick = false, suppressMenu = false;
@@ -308,7 +324,7 @@ function createPane(tab: Tab, target: Target): Pane {
     const screen = element.querySelector(".xterm-screen")!.getBoundingClientRect();
     return `${Math.max(1, Math.min(terminal.cols, Math.floor((event.clientX - screen.left) / (screen.width / terminal.cols)) + 1))};${Math.max(1, Math.min(terminal.rows, Math.floor((event.clientY - screen.top) / (screen.height / terminal.rows)) + 1))}`;
   };
-  element.addEventListener("mousedown", (event) => {
+  body.addEventListener("mousedown", (event) => {
     if (event.button !== 2 || !settings.useTmuxContextMenu || event.shiftKey || pane.target.attach?.kind !== "tmux" || pane.session === null || terminal.hasSelection()) return;
     event.preventDefault(); event.stopPropagation();
     if (terminal.modes.mouseTrackingMode !== "none") { forwardedRightClick = true; void invoke("term_write", { id: pane.session, data: `\x1b[<10;${cell(event)}M` }); return; }
@@ -320,7 +336,7 @@ function createPane(tab: Tab, target: Target): Pane {
       terminal.focus();
     });
   }, true);
-  element.addEventListener("mousemove", (event) => { if (forwardedRightClick && pane.session !== null) void invoke("term_write", { id: pane.session, data: `\x1b[<42;${cell(event)}M` }); }, true);
+  body.addEventListener("mousemove", (event) => { if (forwardedRightClick && pane.session !== null) void invoke("term_write", { id: pane.session, data: `\x1b[<42;${cell(event)}M` }); }, true);
   window.addEventListener("mouseup", (event) => {
     if (!forwardedRightClick || event.button !== 2) return;
     if (pane.session !== null) void invoke("term_write", { id: pane.session, data: `\x1b[<10;${cell(event)}m` });
@@ -328,7 +344,7 @@ function createPane(tab: Tab, target: Target): Pane {
     setTimeout(() => { forwardedRightClick = false; }, 50);
   });
   // 右键菜单：复制、粘贴、全选、清除选择。
-  element.addEventListener("contextmenu", (event) => {
+  body.addEventListener("contextmenu", (event) => {
     event.preventDefault();
     // tmux 原生菜单已由下方的按下 / 拖动 / 松开转发处理。
     if (forwardedRightClick || suppressMenu) { suppressMenu = false; return; }
@@ -357,7 +373,7 @@ function createPane(tab: Tab, target: Target): Pane {
   urlLinks(pane);
   programClipboard(tab, pane);
   // Ctrl+滚轮缩放字号。
-  element.addEventListener("wheel", (event) => { if (event.ctrlKey) { event.preventDefault(); event.stopPropagation(); zoom(event.deltaY < 0 ? 1 : -1); } }, { capture: true, passive: false });
+  body.addEventListener("wheel", (event) => { if (event.ctrlKey) { event.preventDefault(); event.stopPropagation(); zoom(event.deltaY < 0 ? 1 : -1); } }, { capture: true, passive: false });
   // OSC 133：Shell 明确报告命令开始（C）与结束（D）。超过 30 秒且用户没在看这个终端时提醒；不根据“停止输出”猜测完成。
   let commandStarted = 0;
   // 同时记下命令与输出在缓冲区里的位置（B：提示符结束、命令开始；C：输出开始；D：命令结束），用于“复制上一条命令 / 输出”。
@@ -471,9 +487,20 @@ function autoInsert(pane: Pane): boolean {
   return policy === "automatic" ? true : policy === "manual" ? false : settings.automaticallyInsertAttachments;
 }
 
-export async function attach(pane: Pane, items: AttachmentItem[], inputsAt = pane.inputs) {
-  if (pane.session === null) { toast(t("终端已关闭。"), "error"); return; }
+/** `composed`：由可视化输入框发起。附件上传后不直接插入路径，而是把 `compose(各项路径)` 的结果整段写入终端；这是用户明确点的发送，不做自动插入的输入保护。返回是否已写入终端。 */
+export async function attach(pane: Pane, items: AttachmentItem[], inputsAt = pane.inputs, composed?: { compose: (paths: string[]) => string; enter: boolean }): Promise<boolean> {
+  if (pane.session === null) { toast(t("终端已关闭。"), "error"); return false; }
   const session = pane.session;
+  /** 把输入框的整段文本作为一次粘贴写入：tmux 窗格定向粘贴并核对指纹，其余经终端的粘贴通道（遵守括号粘贴模式），不弹多行确认。 */
+  const deliver = async (text: string, destination?: Destination) => {
+    const done = destination ? await invoke<boolean>("attach_insert", { id: session, destination, text }) : false;
+    if (!done) pane.terminal.paste(text);
+    if (composed?.enter) await invoke("term_write", { id: session, data: "\r" });
+  };
+  if (composed && items.length === 0) {
+    try { await deliver(composed.compose([])); return true; }
+    catch (error) { toast(failure(error), "error"); return false; }
+  }
   // 保护：记录发起时的输入世代与所在标签；到上传完成为止有任何变化都不自动插入。
   const before = { inputs: inputsAt, tab: active };
   try {
@@ -485,7 +512,7 @@ export async function attach(pane: Pane, items: AttachmentItem[], inputsAt = pan
       const detail = [t("容器：{0}", destination.container), t("接收用户：{0}", user), t("主机：{0}", destination.label),
         destination.docker ? t("Docker 命令：{0}", [destination.docker, ...((destination.dockerArguments as string[] | undefined) ?? [])].join(" ")) : "",
         destination.pane ? t("原窗格：{0}", String(destination.pane).split("\t").slice(0, 3).join(" · ")) : ""].filter(Boolean).join("\n");
-      if (!await ask(t("确认目标容器"), t("附件将写入窗格前台 Docker 进程所在容器的 /tmp 私有目录，并把容器内路径插入终端。") + `\n\n${detail}`, t("发送到容器"))) return;
+      if (!await ask(t("确认目标容器"), t("附件将写入窗格前台 Docker 进程所在容器的 /tmp 私有目录，并把容器内路径插入终端。") + `\n\n${detail}`, t("发送到容器"))) return false;
       pane.confirmed = key;
     }
     // 上传状态条：进度、取消；失败后可重试；完成后可清理本批附件。
@@ -500,14 +527,15 @@ export async function attach(pane: Pane, items: AttachmentItem[], inputsAt = pan
       fill.style.width = `${event.payload.total > 0 ? Math.min(100, (event.payload.done / event.payload.total) * 100).toFixed(1) : 100}%`;
       label.textContent = `${t("正在发送 {0} 个附件到 {1}…", items.length, where)} ${formatSize(event.payload.done)} / ${formatSize(event.payload.total)}`;
     });
-    let sent: { text: string; inserted: boolean; directory: string };
+    let sent: { text: string; inserted: boolean; directory: string; paths: string[] };
     try { sent = await invoke("attach_send", { id: session, destination, items, insert: false, batch }); }
     catch (error) {
       stop();
       strip.classList.add("error"); fill.style.width = "0";
       label.textContent = failure(error);
-      setButtons(h("button", { class: "primary", dataset: { action: "retry" }, onclick: () => { strip.remove(); void attach(pane, items); } }, t("重试")), h("button", { onclick: () => strip.remove() }, t("关闭")));
-      return;
+      // 输入框发起的上传失败：草稿和附件都还在输入框里，回那里再发；普通附件可直接重试。
+      setButtons(...(composed ? [] : [h("button", { class: "primary", dataset: { action: "retry" }, onclick: () => { strip.remove(); void attach(pane, items); } }, t("重试"))]), h("button", { onclick: () => strip.remove() }, t("关闭")));
+      return false;
     }
     stop();
     fill.style.width = "100%";
@@ -518,6 +546,15 @@ export async function attach(pane: Pane, items: AttachmentItem[], inputsAt = pan
       catch (error) { toast(failure(error), "error"); }
     } }, t("清理本批附件"));
     const closeButton = () => h("button", { onclick: () => strip.remove() }, t("关闭"));
+    if (composed) {
+      const finish = (message: string) => { label.textContent = message; setButtons(...[cleanButton(), closeButton()].filter((item): item is HTMLButtonElement => item !== false)); };
+      if (pane.session !== session) { strip.classList.add("error"); finish(t("终端在上传期间已重新连接，没有发送。草稿已保留。")); return false; }
+      try { await deliver(composed.compose(sent.paths), destination); }
+      catch (error) { strip.classList.add("error"); finish(failure(error)); return false; }
+      finish(composed.enter ? t("已发送到终端并回车。") : t("已发送到终端，未自动回车。"));
+      setTimeout(() => { if (!strip.matches(":hover")) strip.remove(); }, 8000);
+      return true;
+    }
     const owner = tabs.find((tab) => tab.panes.includes(pane));
     const reason = !autoInsert(pane) ? "" : pane.inputs !== before.inputs ? t("上传期间有新的输入")
       : (!owner || active !== owner || owner.focused !== pane || before.tab !== owner || state.view !== "terminal") ? t("已切换到别的终端或页面")
@@ -530,7 +567,7 @@ export async function attach(pane: Pane, items: AttachmentItem[], inputsAt = pan
       // 没有需要处理的事时，状态条稍后自动收起。
       setTimeout(() => { if (!strip.matches(":hover")) strip.remove(); }, 8000);
       pane.terminal.focus();
-      return;
+      return true;
     }
     {
       // 手动插入：只上传并校验，等用户点“插入原终端”；插入前再次核对去向没有变化。
@@ -559,6 +596,7 @@ export async function attach(pane: Pane, items: AttachmentItem[], inputsAt = pan
         } }, t("插入原终端")), cleanButton(), closeButton()].filter((item): item is HTMLButtonElement => item !== false));
     }
   } catch (error) { toast(failure(error), "error"); }
+  return false;
 }
 
 function renderBar() {
@@ -830,6 +868,14 @@ function divider(tab: Tab, container: HTMLElement, direction: "row" | "column"):
 
 /** 关闭前确认：仍在运行的普通 Shell 会随连接结束；附着的 tmux / Zellij / herdr 只是分离。 */
 async function confirmClose(panes: Pane[]): Promise<boolean> {
+  // 输入框里有草稿：先问是否丢弃。草稿按来源保存，同一来源还有别的终端开着时不问。
+  const drafts = panes.filter((pane) => pane.composer?.hasDraft() && !tabs.flatMap((tab) => tab.panes).some((other) => !panes.includes(other) && JSON.stringify([other.target.kind, (other.target as { hostId?: string }).hostId, other.target.attach?.session]) === JSON.stringify([pane.target.kind, (pane.target as { hostId?: string }).hostId, pane.target.attach?.session])));
+  if (drafts.length > 0) {
+    const choice = await dialog(t("输入框里有草稿"), [h("p", null, t("关闭的终端里有 {0} 份还没发送的草稿。保留的草稿在下次打开同一来源的终端时还在。", drafts.length))],
+      [{ label: t("取消"), value: "cancel" }, { label: t("保留草稿并关闭"), value: "keep" }, { label: t("丢弃草稿并关闭"), value: "discard", kind: "danger" }]);
+    if (choice !== "keep" && choice !== "discard") return false;
+    if (choice === "discard") drafts.forEach((pane) => pane.composer!.discard());
+  }
   const live = panes.filter((pane) => pane.session !== null && !pane.exited);
   const plain = live.filter((pane) => !pane.target.attach);
   if (plain.length === 0) { if (live.length > 0) toast(t("已分离，会话仍在主机上运行。")); return true; }
@@ -909,7 +955,9 @@ export function dropFiles(paths: string[], x: number, y: number): boolean {
   const element = document.elementFromPoint(x, y)?.closest(".pane");
   const pane = active.panes.find((item) => item.element === element) ?? active.focused;
   focus(active, pane);
-  void attach(pane, paths.map((path) => ({ path, name: path.split(/[\\/]/).pop() ?? "file" })));
+  const items = paths.map((path) => ({ path, name: path.split(/[\\/]/).pop() ?? "file" }));
+  // 输入框展开时，拖入的文件成为输入框里的附件，发送时才上传。
+  if (pane.composer?.expanded()) void pane.composer.add(items); else void attach(pane, items);
   return true;
 }
 
@@ -937,6 +985,7 @@ export function mountTerminal(container: HTMLElement) {
     else if (event.shiftKey && key === "w") void closePane();
     else if (event.shiftKey && key === "d") void split("row");
     else if (event.shiftKey && key === "e") void split("column");
+    else if (event.shiftKey && key === "i") active?.focused.composer?.toggle();
     else if (event.altKey && key === "j") {
       // Agent 会话：带入聚焦终端所在的主机与当前目录。
       const pane = active?.focused;
