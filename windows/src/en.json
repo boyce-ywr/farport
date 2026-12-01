@@ -271,7 +271,6 @@
   "Agent 已结束。按 Enter 在同一目录打开普通终端（不会重新执行启动或恢复命令）": "The agent has exited. Press Enter to open a plain terminal in the same directory (the launch or resume command is not run again)",
   "剪贴板里没有文本。": "The clipboard has no text.",
   "没有选中的内容。按住鼠标拖选后再复制；程序开启了鼠标模式时按住 Shift 拖选。": "Nothing is selected. Drag to select, then copy. Hold Shift while dragging when the program has mouse mode on.",
-  "终端程序请求写入剪贴板，已按设置禁止。": "A terminal program asked to write to the clipboard. Denied by your setting.",
   "已复制到 Windows 剪贴板。": "Copied to the Windows clipboard.",
   "复制未生效，请重试。": "The copy did not take effect. Try again.",
   "上传期间有新的输入": "there was new input during the upload",
@@ -363,5 +362,18 @@
   "附件是在上一次连接时上传的，文件仍在原位置。确认把路径插入重新连接后的终端？": "The attachments were uploaded during the previous connection and are still in place. Insert the paths into the reconnected terminal?",
   "插入": "Insert",
   "终端在上传期间已重新连接": "the terminal reconnected during the upload",
-  "来源：{0} · 主机用户": "Source: {0} · host user"
+  "来源：{0} · 主机用户": "Source: {0} · host user",
+  "合并文件夹": "Merge Folder",
+  "{0} → {1}：目标位置已有同名文件夹“{2}”。继续会把内容合并进去：下面 {3} 个同名文件被替换，文件夹里的其他内容保留。": "{0} → {1}: a folder named “{2}” already exists at the destination. Continuing merges into it: the {3} files below are replaced and everything else in the folder is kept.",
+  "{0} → {1}：目标位置已有同名文件，继续会替换它。": "{0} → {1}: a file with the same name already exists at the destination. Continuing replaces it.",
+  "合并并继续": "Merge and Continue",
+  "替换并继续": "Replace and Continue",
+  "已显示 {0} / {1} 项，继续滚动加载其余部分": "Showing {0} of {1} items; keep scrolling to load the rest",
+  "已打开的会话": "Open Sessions",
+  "回到这个来源已打开的终端": "Go to the open terminal for this source",
+  "终端程序请求写入剪贴板，已按设置禁止。可在终端右键菜单里复制刚才的内容。": "A terminal program asked to write to the clipboard; blocked by your setting. You can copy that content from the terminal’s context menu.",
+  "允许并复制刚才的内容（{0} 个字符）": "Allow and Copy That Content ({0} characters)",
+  "丢弃刚才的剪贴板请求": "Discard the Pending Clipboard Request",
+  "此终端的程序写剪贴板：改回每次询问": "Programs in This Terminal Writing the Clipboard: Ask Each Time",
+  "此终端的程序写剪贴板：始终允许": "Programs in This Terminal Writing the Clipboard: Always Allow"
 }

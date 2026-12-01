@@ -4,12 +4,15 @@ import { failure, t } from "./i18n";
 import { openPreview, previewFull } from "./preview";
 import { saveSettings, settings } from "./settings";
 import { host, hooks, state } from "./state";
+import { focusSourceTerminal, openSessions } from "./terminal";
 import { ask, clear, dialog, formatSize, formatTime, h, menu, promptText, toast, type MenuItem } from "./ui";
 
 interface Entry { name: string; path: string; size: number; modified: number; mode: number; isDir: boolean; isLink: boolean }
 interface Listing { path: string; parent: string | null; entries: Entry[]; skipped: number }
 type SortKey = "name" | "type" | "size" | "modified" | "mode";
 interface Side {
+  /** 列表已渲染的行数（大目录分批渲染）。 */
+  drawn?: number;
   /** null 为此电脑。 */
   hostId: string | null; path: string; parent: string | null; entries: Entry[]; selected: Set<string>; anchor: string | null;
   element: HTMLElement; error: string; loading: boolean; token: number; shownPath?: string;
@@ -274,9 +277,12 @@ function render(side: Side) {
   const refocus = document.activeElement?.classList.contains("filter") && element.contains(document.activeElement);
   clear(element);
   element.classList.toggle("focused", focused === index);
+  const sessions = openSessions();
   const source = h("select", { class: "source", onchange: (event: Event) => { const value = (event.target as HTMLSelectElement).value; switchSource(side, value === "" ? null : value); } },
     h("option", { value: "", selected: side.hostId === null }, t("此电脑")),
-    ...state.hosts.map((item) => h("option", { value: item.id, selected: side.hostId === item.id }, item.name)));
+    ...state.hosts.map((item) => h("option", { value: item.id, selected: side.hostId === item.id }, item.name)),
+    // 已打开的终端会话：选中即浏览该会话所在主机的文件。
+    sessions.length > 0 && h("optgroup", { label: t("已打开的会话") }, ...sessions.map((item) => h("option", { value: item.hostId ?? "", dataset: { session: "1" } }, item.title))));
   const path = h("input", { class: "path mono", type: "text", spellcheck: "false", value: side.path, title: t("目录路径"),
     onkeydown: (event: KeyboardEvent) => { if (event.key === "Enter") void load(side, (event.target as HTMLInputElement).value.trim()); event.stopPropagation(); } });
   const shown = visible(side), count = chosen(side).length, remote = side.hostId !== null;
@@ -289,6 +295,7 @@ function render(side: Side) {
       h("button", { title: t("主目录"), dataset: { action: "home" }, onclick: () => void load(side, "") }, "⌂"),
       h("button", { title: t("上一级"), dataset: { action: "up" }, disabled: side.parent === null, onclick: () => side.parent !== null && void load(side, side.parent) }, "↑"),
       path,
+      sessions.some((item) => item.hostId === side.hostId) && h("button", { title: t("回到这个来源已打开的终端"), dataset: { action: "terminal" }, onclick: () => { focusSourceTerminal(side.hostId); } }, "⌨"),
       h("button", { title: t("目录收藏"), dataset: { action: "bookmarks" }, onclick: (event: MouseEvent) => menu(event, bookmarkItems(side)) }, bookmarks.some((item) => item.hostId === side.hostId && item.path === side.path) ? "★" : "☆"),
       h("button", { title: `${t("刷新")} (F5)`, dataset: { action: "refresh" }, onclick: () => void load(side) }, "⟳"),
       h("button", { title: t("最大化 / 还原当前分栏"), dataset: { action: "maximize" }, onclick: () => { layout.maximized = layout.maximized >= 0 ? -1 : index; applyLayout(); } }, layout.maximized === index ? "⤡" : "⤢")),
@@ -308,8 +315,19 @@ function render(side: Side) {
   if (side.loading) list.append(h("p", { class: "muted pad" }, t("正在读取…")));
   else if (side.error) list.append(h("p", { class: "error pad" }, side.error));
   else if (shown.length === 0) list.append(h("p", { class: "muted pad" }, side.entries.length === 0 ? t("空文件夹") : t("没有匹配的项目；可清除筛选或显示隐藏文件。")));
-  else for (const entry of shown) {
-    list.append(h("div", { class: `file-row ${side.selected.has(entry.path) ? "selected" : ""}`, dataset: { name: entry.name },
+  else {
+    // 大目录分批渲染：先画 400 行，滚到接近底部或需要定位更靠后的行时再接着画，避免一次创建上万个节点。
+    const BATCH = 400;
+    let drawn = 0;
+    const more = h("div", { class: "muted pad file-more" });
+    const draw = (until: number) => {
+      const rows: HTMLElement[] = [];
+      for (; drawn < Math.min(until, shown.length); drawn += 1) rows.push(row(shown[drawn]));
+      more.before(...rows);
+      more.textContent = drawn < shown.length ? t("已显示 {0} / {1} 项，继续滚动加载其余部分", drawn, shown.length) : "";
+      more.style.display = drawn < shown.length ? "" : "none";
+    };
+    const row = (entry: Entry) => h("div", { class: `file-row ${side.selected.has(entry.path) ? "selected" : ""}`, dataset: { name: entry.name },
       onmousedown: (event: MouseEvent) => { if (event.button === 0) drag = { side, entry, x: event.clientX, y: event.clientY, active: false, ghost: null }; },
       onclick: (event: MouseEvent) => click(side, entry, event),
       oncontextmenu: (event: MouseEvent) => contextMenu(side, event, entry),
@@ -319,7 +337,12 @@ function render(side: Side) {
       h("span", { class: "file-kind muted" }, kind(entry)),
       h("span", { class: "file-size muted" }, entry.isDir ? "" : formatSize(entry.size)),
       h("span", { class: "file-time muted" }, formatTime(entry.modified)),
-      remote && h("span", { class: "file-mode muted mono" }, permission(entry))));
+      remote && h("span", { class: "file-mode muted mono" }, permission(entry)));
+    list.append(more);
+    // 重绘同一目录时画到上次已显示的位置，保证滚动位置能恢复。
+    draw(Math.max(BATCH, side.shownPath === side.path ? side.drawn ?? 0 : 0));
+    side.drawn = drawn;
+    list.addEventListener("scroll", () => { if (drawn < shown.length && list.scrollTop + list.clientHeight > list.scrollHeight - 600) { draw(drawn + BATCH); side.drawn = drawn; } });
   }
   element.append(list, h("div", { class: "file-status muted" }, statusText(side)));
   // 同一目录重绘（刷新、筛选、排序）时保留滚动位置；进入别的目录回到顶部。

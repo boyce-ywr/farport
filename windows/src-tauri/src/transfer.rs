@@ -38,6 +38,12 @@ pub struct Job {
     pub overwrite: bool,
     /// copy 或 move（剪切后粘贴）。
     pub operation: String,
+    /// 冲突类型：replace（替换同名文件）或 merge（合并进已有文件夹，其中的同名文件被替换）。
+    #[serde(default)]
+    pub conflict_kind: String,
+    /// 等待确认时目标同名文件的大小与修改时间摘要；确认后开始覆盖前再核对，变了就重新确认。
+    #[serde(default)]
+    pub conflict_stamp: String,
 }
 
 struct State {
@@ -155,6 +161,7 @@ impl Transfers {
                 state.jobs.push(Job {
                     id: uuid::Uuid::new_v4().to_string(), name, source_label: label(&source.host_id), destination_label: label(&destination.host_id),
                     source, destination: destination.clone(), status: "queued".into(), total: 0, done: 0, message: String::new(), conflicts: Vec::new(), overwrite: false, operation: operation.into(),
+                    conflict_kind: String::new(), conflict_stamp: String::new(),
                 });
             }
         }
@@ -290,23 +297,35 @@ impl Transfers {
         // 冲突预检：目标已有的同名文件需要确认；文件与目录类型不同直接失败。
         let existing = target.stat(&destination)?;
         let mut present: HashSet<Vec<String>> = HashSet::new();
+        let mut stamps: Vec<String> = Vec::new();
         if let Some(existing) = &existing {
             if existing.is_dir != root.is_dir { return Err("目标已有同名项目，且类型不同（文件与目录），未传输。".into()); }
             if root.is_dir {
                 for item in scan(target.as_mut(), &destination, cancel, &mut 0)? {
                     if let Some(incoming) = items.iter().find(|incoming| incoming.relative == item.relative) {
                         if incoming.is_dir != item.is_dir { return Err(format!("目标已有同名项目，且类型不同：{}", item.relative.join("/"))); }
-                        if !item.is_dir && !finished.contains(&item.relative) { present.insert(item.relative); }
+                        if !item.is_dir && !finished.contains(&item.relative) { stamps.push(format!("{}:{}:{}", item.relative.join("/"), item.size, item.modified)); present.insert(item.relative); }
                     }
                 }
-            } else if !finished.contains(&Vec::new()) { present.insert(Vec::new()); }
+            } else if !finished.contains(&Vec::new()) { stamps.push(format!(":{}:{}", existing.size, existing.modified)); present.insert(Vec::new()); }
         }
-        if !present.is_empty() && !job.overwrite {
+        stamps.sort();
+        let stamp = stamps.join("|");
+        // 已确认覆盖，但目标文件在确认之后又变了（大小或修改时间不同）：撤回确认，重新询问。
+        // 逐项比较：续传时已完成的文件不再出现在冲突里，不算变化。
+        let approved: HashSet<&str> = job.conflict_stamp.split('|').collect();
+        let changed = job.overwrite && !job.conflict_stamp.is_empty() && stamps.iter().any(|entry| !approved.contains(entry.as_str()));
+        if changed { self.update(id, |job| job.overwrite = false); }
+        if !present.is_empty() && (!job.overwrite || changed) {
+            let kind = if root.is_dir { "merge" } else { "replace" };
             let mut conflicts: Vec<String> = present.iter().map(|relative| if relative.is_empty() { job.name.clone() } else { relative.join("/") }).collect();
             conflicts.sort();
             let count = conflicts.len();
             conflicts.truncate(50);
-            self.update(id, |job| { job.status = "awaitingConfirmation".into(); job.conflicts = conflicts; job.message = format!("目标已存在：{count} 项等待确认，尚未覆盖。"); });
+            self.update(id, |job| {
+                job.status = "awaitingConfirmation".into(); job.conflicts = conflicts; job.conflict_kind = kind.into(); job.conflict_stamp = stamp;
+                job.message = if changed { format!("目标在确认后发生了变化：{count} 项需要重新确认，尚未覆盖。") } else { format!("目标已存在：{count} 项等待确认，尚未覆盖。") };
+            });
             return Ok(None);
         }
 

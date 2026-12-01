@@ -31,6 +31,8 @@ interface Pane {
   confirmed: string;
   /** 终端程序写剪贴板（OSC 52）：ask 为每次询问。 */
   clipboard: "ask" | "allow";
+  /** 最近一次没有写入剪贴板的程序请求（终端在后台，或被拒绝）。 */
+  heldClipboard?: string;
 }
 interface Tab { id: number; root: HTMLElement; panes: Pane[]; focused: Pane }
 
@@ -131,18 +133,21 @@ function programClipboard(tab: Tab, pane: Pane) {
       }
       return true;
     }
-    if (payload.length > 1400000 || !document.hasFocus() || active !== tab || tab.focused !== pane || document.querySelector(".overlay")) return true;
+    if (payload.length > 1400000) return true;
     let text: string;
     try { text = new TextDecoder("utf-8", { fatal: true }).decode(Uint8Array.from(atob(payload), (char) => char.charCodeAt(0))); } catch { return true; }
     if (text === "") return true;
+    // 终端不在前台时不写剪贴板：暂存最近一次请求，用户可在该终端的右键菜单里“允许并复制刚才的内容”。
+    if (!document.hasFocus() || active !== tab || tab.focused !== pane || document.querySelector(".overlay")) { pane.heldClipboard = text; renderBar(); return true; }
     void (async () => {
-      if (settings.terminalClipboardWritePolicy === "deny") { toast(t("终端程序请求写入剪贴板，已按设置禁止。")); return; }
+      if (settings.terminalClipboardWritePolicy === "deny") { pane.heldClipboard = text; toast(t("终端程序请求写入剪贴板，已按设置禁止。可在终端右键菜单里复制刚才的内容。")); return; }
       if (settings.terminalClipboardWritePolicy === "ask" && pane.clipboard === "ask") {
         const choice = await dialog(t("允许终端程序写入剪贴板？"), [h("p", null, t("“{0}”中的程序请求把 {1} 个字符写入 Windows 剪贴板。", title(pane.target), text.length))],
           [{ label: t("拒绝"), value: "deny" }, { label: t("仅这一次"), value: "once" }, { label: t("此终端始终允许"), value: "allow", kind: "primary" }]);
         if (choice === "allow") pane.clipboard = "allow";
-        if (choice !== "allow" && choice !== "once") { pane.terminal.focus(); return; }
+        if (choice !== "allow" && choice !== "once") { pane.heldClipboard = text; pane.terminal.focus(); return; }
       }
+      pane.heldClipboard = undefined;
       await navigator.clipboard.writeText(text).catch(() => {});
       toast(t("已复制 {0} 个字符（来自终端程序）。", text.length));
       pane.terminal.focus();
@@ -330,6 +335,13 @@ function createPane(tab: Tab, target: Target): Pane {
       { label: t("复制"), disabled: !terminal.hasSelection() && pane.target.attach?.kind !== "tmux", action: () => copySelection(pane) },
       { label: t("粘贴"), action: () => void invoke<string>("clipboard_text").then((text) => { if (text !== "") void pasteText(pane, text); else toast(t("剪贴板里没有文本。")); }) },
       null,
+      // 此终端的剪贴板：程序写入的许可，以及被暂存的请求。
+      pane.heldClipboard !== undefined && { label: t("允许并复制刚才的内容（{0} 个字符）", pane.heldClipboard.length), action: () => {
+        const held = pane.heldClipboard!; pane.heldClipboard = undefined;
+        void navigator.clipboard.writeText(held).then(() => toast(t("已复制 {0} 个字符（来自终端程序）。", held.length)), () => toast(t("复制未生效，请重试。"), "error"));
+      } },
+      pane.heldClipboard !== undefined && { label: t("丢弃刚才的剪贴板请求"), action: () => { pane.heldClipboard = undefined; } },
+      settings.terminalClipboardWritePolicy === "ask" && { label: pane.clipboard === "allow" ? t("此终端的程序写剪贴板：改回每次询问") : t("此终端的程序写剪贴板：始终允许"), action: () => { pane.clipboard = pane.clipboard === "allow" ? "ask" : "allow"; } },
       { label: t("复制上一条命令"), disabled: !pane.lastCommand?.command, action: () => copyCommand(pane, "command") },
       { label: t("复制上一条命令的输出"), disabled: !pane.lastCommand, action: () => copyCommand(pane, "output") },
       null,
@@ -925,6 +937,23 @@ export function resolveReconnects(now: boolean) {
     else { record(pane, "auto-reconnect paused"); pane.terminal.write(`\x1b[90m[${t("已暂停自动重连，按 Enter 重新连接")}]\x1b[0m\r\n`); }
   }
   statusChanged();
+}
+/** 已打开的终端会话（按来源去重），供文件页的来源列表使用。 */
+export function openSessions(): { hostId: string | null; title: string }[] {
+  const seen = new Map<string, { hostId: string | null; title: string }>();
+  for (const pane of tabs.flatMap((tab) => tab.panes)) {
+    const hostId = pane.target.kind === "ssh" ? pane.target.hostId : null;
+    if (!seen.has(hostId ?? "")) seen.set(hostId ?? "", { hostId, title: title(pane.target) });
+  }
+  return [...seen.values()];
+}
+/** 回到某个来源已打开的终端；没有则返回 false。 */
+export function focusSourceTerminal(hostId: string | null): boolean {
+  for (const tab of tabs) {
+    const pane = tab.panes.find((item) => (item.target.kind === "ssh" ? item.target.hostId : null) === hostId);
+    if (pane) { hooks.show("terminal"); select(tab); focus(tab, pane); return true; }
+  }
+  return false;
 }
 export function terminalStatus() {
   const panes = tabs.flatMap((tab) => tab.panes);

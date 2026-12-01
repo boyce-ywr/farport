@@ -10,7 +10,7 @@ interface Endpoint { hostId: string | null; path: string }
 interface Job {
   id: string; name: string; source: Endpoint; destination: Endpoint; sourceLabel: string; destinationLabel: string;
   status: "queued" | "running" | "awaitingConfirmation" | "completed" | "failed" | "cancelled" | "paused";
-  total: number; done: number; message: string; conflicts: string[]; operation: "copy" | "move";
+  total: number; done: number; message: string; conflicts: string[]; operation: "copy" | "move"; conflictKind?: "replace" | "merge" | "";
 }
 
 const statusText: Record<Job["status"], string> = { queued: "等待中", running: "传输中", awaitingConfirmation: "等待覆盖确认", completed: "已完成", failed: "传输失败", cancelled: "已取消", paused: "已暂停" };
@@ -28,9 +28,13 @@ const place = (label: string) => (label === "此电脑" ? t("此电脑") : label
 
 async function showConflicts(job: Job) {
   const result = await dialog(t("目标已存在，是否覆盖？"),
-    [h("p", null, t("{0} → {1}：以下 {2} 项在目标位置已存在。覆盖会替换这些文件，目标文件夹中的其他内容保留。", place(job.sourceLabel), place(job.destinationLabel), job.conflicts.length)),
+    [h("p", { id: "conflict-kind" }, h("span", { class: "badge first" }, job.conflictKind === "merge" ? t("合并文件夹") : t("替换文件")),
+       job.conflictKind === "merge"
+         ? t("{0} → {1}：目标位置已有同名文件夹“{2}”。继续会把内容合并进去：下面 {3} 个同名文件被替换，文件夹里的其他内容保留。", place(job.sourceLabel), place(job.destinationLabel), job.name, job.conflicts.length)
+         : t("{0} → {1}：目标位置已有同名文件，继续会替换它。", place(job.sourceLabel), place(job.destinationLabel))),
+     h("p", { class: "muted" }, t(job.message)),
      h("div", { class: "conflicts mono" }, ...job.conflicts.map((path) => h("div", null, path)))],
-    [{ label: t("取消此任务"), value: "cancel" }, { label: t("暂不处理"), value: "later" }, { label: t("覆盖并继续"), value: "approve", kind: "danger" }]);
+    [{ label: t("取消此任务"), value: "cancel" }, { label: t("暂不处理"), value: "later" }, { label: job.conflictKind === "merge" ? t("合并并继续") : t("替换并继续"), value: "approve", kind: "danger" }]);
   if (result === "approve") act(job.id, "approve");
   if (result === "cancel") act(job.id, "cancel");
 }
