@@ -1,10 +1,10 @@
 # 栖远 Farport
 
-**把 SSH 终端、tmux 和远程文件放在一个 Mac 应用里。**
+**把 SSH 终端、tmux 和远程文件放在一个应用里，支持 macOS 和 Windows。**
 
 [English](README.en.md) · [下载安装](https://github.com/boyce-ywr/farport/releases/latest) · [使用说明](docs/usage.md) · [反馈问题](https://github.com/boyce-ywr/farport/issues)
 
-macOS 14+ · Apple Silicon / Intel · [MIT 开源](LICENSE)
+macOS 14+（Apple Silicon / Intel）· Windows 10 / 11（x64，[Windows 版说明](windows/README.md)）· [MIT 开源](LICENSE)
 
 **预发布测试：** [0.1.11 ARM64 预发布](docs/releases/0.1.11.md) 使用独立的 `Farport Preview.app` 和配置目录，可与稳定版并存，不自动迁移旧版主机配置。默认下载入口仍指向稳定版。
 
@@ -67,6 +67,8 @@ HTML 可引用同级目录或子目录中的图片、CSS、SVG、字体和媒体
 
 ## 安装
 
+下面先说 Mac 版；Windows 版见本节末尾的“[Windows 版](#windows-版)”。本文的功能介绍和截图以 Mac 版为准。
+
 本文介绍当前主分支；已发布安装包的功能以对应 Release 说明为准。
 
 **旧版 0.1.8 构建 9 用户请更新**：当前版本包含预览服务闪退修复。
@@ -79,8 +81,6 @@ HTML 可引用同级目录或子目录中的图片、CSS、SVG、字体和媒体
 | Intel 芯片 | [Intel 版](https://github.com/boyce-ywr/farport/releases/download/v0.1.32/Farport-0.1.32-x86_64.dmg) |
 | 不确定芯片，或需要两种架构 | [Universal 通用版](https://github.com/boyce-ywr/farport/releases/download/v0.1.32/Farport-0.1.32-universal.dmg) |
 
-Windows 版（功能为 Mac 版的子集，独立版本号）：[Farport for Windows 0.1.11 安装包](https://github.com/boyce-ywr/farport/releases/download/win-v0.1.11/Farport_0.1.11_x64-setup.exe)，说明见 [windows/README.md](windows/README.md)。
-
 1. 打开 DMG，将 **Farport.app** 拖入 **Applications（应用程序）**。
 2. 从“应用程序”打开 Farport。升级前请先保存工作并退出旧版。
 3. 不确定芯片类型时，可以在苹果菜单的“关于本机”中查看。Release 也提供 ZIP 和 SHA-256 校验清单。
@@ -90,6 +90,22 @@ Windows 版（功能为 Mac 版的子集，独立版本号）：[Farport for Win
 > **首次打开请注意**：当前安装包尚未完成 Apple Developer ID 签名和公证，macOS 可能拦截。确认来源和校验和后，可按 [Apple 官方说明](https://support.apple.com/102445)，在“系统设置 → 隐私与安全性”中检查是否允许打开。不要关闭系统防护；若提示恶意软件或受公司策略限制，请停止并联系管理员。
 >
 > Apple Silicon 已运行验证；Intel 已构建并检查安装包，但尚未进行 Intel 真机运行测试。项目仍在早期迭代。
+
+### Windows 版
+
+Windows 版是独立实现的客户端（Tauri 2 + WebView2，SSH 与 SFTP 调用系统自带的 OpenSSH），版本号与 Mac 版分开，**当前为 0.1.11**。
+
+| 系统 | 下载 |
+| --- | --- |
+| Windows 10 / 11，x64 | [Farport_0.1.11_x64-setup.exe](https://github.com/boyce-ywr/farport/releases/download/win-v0.1.11/Farport_0.1.11_x64-setup.exe) |
+
+1. 运行安装包。按当前用户安装到 `%LOCALAPPDATA%\Farport`，不需要管理员权限；需要 WebView2 运行时（Windows 11 自带）。
+2. 安装包没有代码签名证书，首次运行时 SmartScreen 会提示“未知发布者”。请先核对 [Release](https://github.com/boyce-ywr/farport/releases/tag/win-v0.1.11) 里的 SHA-256 校验清单。
+3. 之后在应用内升级：启动时或在设置中检查更新，下载后用内置公钥校验签名再安装。
+
+已有的页面：终端（标签、分屏、多窗口、可视化输入框、附件）、会话（tmux / Zellij / herdr）、Agent 会话、文件与预览编辑、传输、隧道与服务模板、主机监控。主机配置 `hosts.json` 与 Mac 版格式相同，可以互相导入导出（不含密码和私钥）；密码保存在 Windows 凭据管理器。
+
+与 Mac 版还有差距：本机 WSL 里的 tmux、本机 Docker 容器附件、终端内嵌图片、远程桌面等尚未提供，部分功能已实现但没有实测。逐项状态见 [windows/ALIGNMENT.md](windows/ALIGNMENT.md)，快捷键、数据位置和认证方式见 [windows/README.md](windows/README.md)，各版本改动见 `docs/releases/windows-<版本>.md`。Windows 版只在一台 Windows Server 2025 上验收过。
 
 ## 第一次使用
 
@@ -136,11 +152,11 @@ Windows 版（功能为 Mac 版的子集，独立版本号）：[Farport for Win
 
 **数据会不会上传到其他服务？** 主机配置和任务记录保存在本机，凭据使用 macOS 钥匙串；文件只发送到你选择的目标。HTML 预览地址仅监听本机，但包含临时访问令牌，请勿分享。详见 [安全与使用边界](docs/usage.md)。
 
-**支持 Windows 吗？** 客户端运行在 macOS，可连接 Windows OpenSSH 主机；原生 CMD 终端、中文输入输出、连接测试和 SFTP 已实测。Windows 原生 Shell 上可管理 herdr（经 PowerShell 调用，需 herdr ≥0.9 且已在 Windows 上安装）；tmux 与 Zellij 仍不支持，需要时请连接已配置的 Linux/WSL SSH 服务，不会自动修改默认 Shell。Windows 监控等其他能力以版本说明中的验收范围为准。
+**支持 Windows 吗？** 有两层意思。作为客户端：有独立的 Windows 版，见上文“[Windows 版](#windows-版)”。作为被连接的主机：Mac 版可连接 Windows OpenSSH 主机；原生 CMD 终端、中文输入输出、连接测试和 SFTP 已实测。Windows 原生 Shell 上可管理 herdr（经 PowerShell 调用，需 herdr ≥0.9 且已在 Windows 上安装）；tmux 与 Zellij 仍不支持，需要时请连接已配置的 Linux/WSL SSH 服务，不会自动修改默认 Shell。Windows 监控等其他能力以版本说明中的验收范围为准。
 
 ## 反馈与开发
 
-遇到问题或有建议，欢迎提交 [Issue](https://github.com/boyce-ywr/farport/issues)。请附上应用版本、macOS 版本、芯片类型和复现步骤，截图中不要包含密码、私钥、访问令牌或私人主机信息。
+遇到问题或有建议，欢迎提交 [Issue](https://github.com/boyce-ywr/farport/issues)。请附上应用版本、系统版本（macOS 或 Windows）、芯片类型和复现步骤，截图中不要包含密码、私钥、访问令牌或私人主机信息。
 
 - [完整使用说明](docs/usage.md)
 - [构建、测试与截图](docs/development.md)
@@ -151,4 +167,4 @@ Windows 版（功能为 Mac 版的子集，独立版本号）：[Farport for Win
 
 Farport 使用 [MIT 许可证](LICENSE)，允许使用、修改、分发和商用，需保留版权与许可声明。
 
-终端使用 [SwiftTerm](https://github.com/migueldeicaza/SwiftTerm)，SSH 使用 macOS 自带 OpenSSH。Haven 为功能和交互设计提供了参考，Farport 未复制其源码。第三方许可见 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)。
+终端使用 [SwiftTerm](https://github.com/migueldeicaza/SwiftTerm)，SSH 使用 macOS 自带 OpenSSH。Windows 版使用 [Tauri](https://tauri.app)、[xterm.js](https://xtermjs.org) 和 Windows 自带的 OpenSSH。Haven 为功能和交互设计提供了参考，Farport 未复制其源码。第三方许可见 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)。

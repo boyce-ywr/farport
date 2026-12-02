@@ -1,10 +1,10 @@
 # Farport · 栖远
 
-**SSH terminals, tmux sessions, and remote files in one Mac app.**
+**SSH terminals, tmux sessions, and remote files in one app, for macOS and Windows.**
 
 [简体中文](README.md) · [Download](https://github.com/boyce-ywr/farport/releases/latest) · [Report an issue](https://github.com/boyce-ywr/farport/issues)
 
-macOS 14+ · Apple Silicon / Intel · [MIT license](LICENSE)
+macOS 14+ (Apple Silicon / Intel) · Windows 10 / 11 (x64, [Windows notes](windows/README.md), in Chinese) · [MIT license](LICENSE)
 
 **Preview testing:** The [0.1.11 ARM64 prerelease](docs/releases/0.1.11.md) uses `Farport Preview.app` and a separate configuration directory. It can coexist with the stable app and does not automatically migrate saved hosts. The default download link still points to the stable release.
 
@@ -67,6 +67,8 @@ HTML can reference images, CSS, SVG, fonts and media in the same folder or subfo
 
 ## Install
 
+The Mac app comes first; for Windows see [Windows](#windows) at the end of this section. Features and screenshots in this README describe the Mac app.
+
 This README describes the main branch. Check each release's notes for the features included in its downloads.
 
 **Update from 0.1.8 build 9**: the current version includes the preview shutdown crash fix.
@@ -88,6 +90,22 @@ Normal SSH use does not require Swift, Docker, or GitHub CLI. To manage tmux ses
 > **First launch:** builds are currently ad-hoc signed, without an Apple Developer ID signature or notarization. macOS may block them. After checking the source and checksum, follow [Apple’s official guidance](https://support.apple.com/102445) to review the option in **System Settings → Privacy & Security**. Do not disable system protection. Stop if macOS reports malware or your organization’s policy blocks the app.
 >
 > Apple Silicon has been tested at runtime. Intel packages have been built and checked, but have not been tested on an Intel Mac. Farport is still in early development.
+
+### Windows
+
+The Windows client is a separate implementation (Tauri 2 + WebView2; SSH and SFTP use the OpenSSH that ships with Windows) with its own version numbers. **The current version is 0.1.11.**
+
+| System | Download |
+| --- | --- |
+| Windows 10 / 11, x64 | [Farport_0.1.11_x64-setup.exe](https://github.com/boyce-ywr/farport/releases/download/win-v0.1.11/Farport_0.1.11_x64-setup.exe) |
+
+1. Run the installer. It installs per user into `%LOCALAPPDATA%\Farport` and needs no administrator rights. The WebView2 runtime is required (included with Windows 11).
+2. The installer has no code-signing certificate, so SmartScreen shows “unknown publisher” on first run. Check the SHA-256 list in the [release](https://github.com/boyce-ywr/farport/releases/tag/win-v0.1.11) first.
+3. Later updates install from inside the app: it checks on launch or from Settings, then verifies the download against a built-in public key before installing.
+
+Available pages: terminal (tabs, splits, multiple windows, input editor, attachments), sessions (tmux / Zellij / herdr), agent sessions, files with preview and editing, transfers, tunnels and service templates, and host monitoring. The interface is available in Chinese and English. `hosts.json` uses the same format as the Mac app and can be imported and exported between the two (without passwords or private keys); passwords are stored in Windows Credential Manager.
+
+It still trails the Mac app: tmux inside local WSL, attachments for local Docker containers, inline terminal images, and remote desktop are not available yet, and some features are implemented but not yet tested. See [windows/ALIGNMENT.md](windows/ALIGNMENT.md) for item-by-item status and [windows/README.md](windows/README.md) for shortcuts, data locations, and authentication (both in Chinese). The Windows client has been validated on a single Windows Server 2025 machine.
 
 ## Get started
 
@@ -132,11 +150,11 @@ Version 0.1.18 also supports **copying after releasing a normal mouse selection*
 
 **Where does my data go?** Host settings and transfer records stay on your Mac; credentials use macOS Keychain. Transfers go to the destination you choose. HTML preview URLs listen only on localhost but carry a temporary access token—do not share them. More detail is in the [usage guide](docs/usage.md) (Chinese).
 
-**Can I connect to Windows?** The client runs on macOS and can connect to Windows OpenSSH. Native CMD sessions, Chinese input/output, connection tests, and SFTP have live validation. On native Windows shells Farport can manage herdr (through PowerShell; herdr 0.9+ must be installed on Windows); tmux and Zellij are not supported there, so use a configured Linux/WSL SSH service for them. Farport does not change the default shell. See release notes for validation of other Windows features.
+**Does it support Windows?** As a client: yes, there is a separate Windows app; see [Windows](#windows) above. As a host you connect to: the Mac app can connect to Windows OpenSSH. Native CMD sessions, Chinese input/output, connection tests, and SFTP have live validation. On native Windows shells Farport can manage herdr (through PowerShell; herdr 0.9+ must be installed on Windows); tmux and Zellij are not supported there, so use a configured Linux/WSL SSH service for them. Farport does not change the default shell. See release notes for validation of other Windows features.
 
 ## Feedback and development
 
-Please [open an issue](https://github.com/boyce-ywr/farport/issues) with the app version, macOS version, chip type, and steps to reproduce. Remove credentials, private keys, tokens, and private host details from screenshots and logs.
+Please [open an issue](https://github.com/boyce-ywr/farport/issues) with the app version, OS version (macOS or Windows), chip type, and steps to reproduce. Remove credentials, private keys, tokens, and private host details from screenshots and logs.
 
 - [Usage guide](docs/usage.md) (Chinese)
 - [Build, tests, and screenshots](docs/development.md) (Chinese)
@@ -147,4 +165,4 @@ Please [open an issue](https://github.com/boyce-ywr/farport/issues) with the app
 
 Farport is [MIT licensed](LICENSE). Use, modification, redistribution, and commercial use are permitted with the required copyright and license notices.
 
-The terminal uses [SwiftTerm](https://github.com/migueldeicaza/SwiftTerm), and SSH uses the copy of OpenSSH included with macOS. Haven inspired parts of the feature set and interaction design; Farport does not copy its source code. See [third-party notices](THIRD_PARTY_NOTICES.md).
+The terminal uses [SwiftTerm](https://github.com/migueldeicaza/SwiftTerm), and SSH uses the copy of OpenSSH included with macOS. The Windows client uses [Tauri](https://tauri.app), [xterm.js](https://xtermjs.org), and the OpenSSH included with Windows. Haven inspired parts of the feature set and interaction design; Farport does not copy its source code. See [third-party notices](THIRD_PARTY_NOTICES.md).
