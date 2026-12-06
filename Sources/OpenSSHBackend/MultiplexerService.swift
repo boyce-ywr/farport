@@ -43,6 +43,14 @@ public struct MultiplexerService: Sendable {
         case (.tmux, _): return script(.tmux, "exec \(exe) attach-session -t \(name)")
         }
     }
+    public static func localAttachScript(_ attachment: MultiplexerAttachment) -> String {
+        guard attachment.kind == .herdr else { return attachScript(attachment) }
+        let session = RemotePath.quote(attachment.session)
+        return script(.herdr, """
+        \(executableReference) --session \(session) remote-client-bridge </dev/null >/dev/null || exit $?
+        VSCODE_IPC_HOOK_CLI="${VSCODE_IPC_HOOK_CLI-}" exec \(executableReference) --session \(session) client
+        """)
+    }
     /// Windows 原生 Shell 上的 herdr（仅 herdr 支持 Windows）：PowerShell 前置段先从 PATH、再从官方安装目录发现 herdr.exe，找不到时退出码 127。
     /// `farport_herdr 参数…` 运行 herdr 并把输出统一以 UTF-8 写出，退出码存入 `$farport_code`。
     static let windowsPrelude = #"""
@@ -76,6 +84,26 @@ public struct MultiplexerService: Sendable {
     public static func windowsAttachScript(_ attachment: MultiplexerAttachment) -> String {
         let name = powershellQuote(attachment.session)
         return windowsScript((attachment.create ? "& $farport_mux --session \(name)" : "& $farport_mux session attach \(name)") + "\nexit $LASTEXITCODE")
+    }
+    public static var localHerdrExecutable: String? {
+        let directories = (ProcessInfo.processInfo.environment["PATH"] ?? "").split(separator: ":").map(String.init) + ["/opt/homebrew/bin", "/usr/local/bin", "/opt/local/bin", NSHomeDirectory() + "/.local/bin", NSHomeDirectory() + "/.cargo/bin"]
+        return directories.filter { $0.hasPrefix("/") }.map { $0 + "/herdr" }.first { FileManager.default.isExecutableFile(atPath: $0) }
+    }
+    public static func windowsClipboardLaunch(_ attachment: MultiplexerAttachment, host: HostProfile, transport: SSHTransport, localExecutable: String) throws -> TerminalProcessLaunch {
+        try MultiplexerKind.herdr.validateSessionName(attachment.session)
+        let name = powershellQuote("--session " + attachment.session + " remote-client-bridge")
+        let remote = HostMonitorService.powershell(windowsScript("""
+        $process = Start-Process -FilePath $farport_mux -ArgumentList \(name) -NoNewWindow -PassThru -ErrorAction Stop
+        $null = $process.Handle
+        $process.WaitForExit()
+        exit $process.ExitCode
+        """))
+        let packaged = Bundle.main.resourceURL?.appendingPathComponent("SSHWorkbench_OpenSSHBackend.bundle")
+        let bundle = packaged.flatMap { Bundle(url: $0) } ?? Bundle.module
+        guard let helper = bundle.url(forResource: "herdr-client.pl", withExtension: nil, subdirectory: "Resources") else { throw CocoaError(.fileNoSuchFile) }
+        let identity = String(decoding: try JSONEncoder().encode([host.id.uuidString, attachment.session]), as: UTF8.self)
+        let arguments = [helper.path, localExecutable, identity] + (try transport.options(for: host)) + ["-T", host.address, remote]
+        return TerminalProcessLaunch(executable: "/usr/bin/perl", arguments: arguments, environment: isolatedEnvironment(transport.environment(for: host)))
     }
     /// 本机终端与命令不继承外层多路复用器的环境变量，避免工具误判为嵌套会话。
     public static func isolatedEnvironment(_ environment: [String: String]) -> [String: String] {

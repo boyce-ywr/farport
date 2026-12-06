@@ -72,6 +72,7 @@
 - 从 0.1.27 起：herdr 已停止的会话可以“恢复…”和“重命名…”，本机与 SSH 主机都适用。恢复会在新终端标签中重启会话，恢复工作区、分屏和各窗格目录，原来运行的命令不重新执行、滚屏不恢复；herdr 默认还会把支持的 Agent 恢复到原来的对话（herdr 配置 `resume_agents_on_restore`）。
 - herdr 官方没有会话重命名命令（截至 0.9.5）。Farport 只对已停止会话改名，做法是移动 herdr 的会话数据目录 `sessions/<名称>`：仅在 herdr 0.9.x 上启用，只认 herdr 报告的数据目录，改名前确认目标名称不存在且目录内有 `session.json`，改名后核对列表。运行中的会话需先停止；`default` 会话的数据在 herdr 根目录，不能重命名。
 - 复制使用工具自身的鼠标选区：Zellij、herdr 选中后经 OSC 52 交给 Farport，再按“终端剪贴板”权限写入 Mac 剪贴板。不读取它们的内部缓冲，也不转发 tmux 专用的右键菜单。仍可按住 Shift 拖选使用 Farport 本地选区。
+- Windows SSH 主机：从 Farport **会话 → herdr** 进入，并在 Mac 和 Windows 安装协议兼容的 herdr（开发验收使用 0.9.5）。Farport 在 Mac 运行客户端，Windows 只运行会话，这样不依赖 Windows 转发剪贴板。Mac 没装 herdr 时仍可使用原来的 SSH 终端，但复制请用 Shift 拖选后 ⌘C。手工从普通 SSH Shell 启动 Windows herdr 也走原来的终端路径。
 - 从 0.1.27 起：herdr 当前聚焦窗格的前台是 `docker exec`/`docker attach` 时（例如 docker-claude），粘贴图片、拖入文件会像 tmux 一样上传到容器内，并插入容器里的路径；Cmd+点击输出中的容器路径会按挂载换算成主机路径打开。本机与 SSH 主机都适用。插入前会再次核对聚焦的仍是同一窗格、前台仍是同一 docker 进程，变化则不发送；路径经本终端输入，由 herdr 转发给聚焦窗格，不自动回车。多个客户端同时附着同一 herdr 会话时，以 herdr 记录的聚焦窗格为准。
 - Zellij 窗格中的附件和 Cmd+点击路径仍按普通终端处理：发往附着的主机，不识别窗格内的 Docker 容器（Zellij 的接口拿不到窗格进程，无法可靠识别）。
 - 本机终端启动时不继承外层的 `TMUX*`、`ZELLIJ*`、`HERDR_*` 环境变量，避免这些工具误判为嵌套会话。

@@ -9,6 +9,10 @@ enum MultiplexerAppChecks {
     static func run(workspace: Workspace, output: URL) async throws {
         let store = workspace.store
         let suffix = String(UUID().uuidString.prefix(6)).lowercased()
+        if ProcessInfo.processInfo.environment["SWB_QA_SCREEN"] == "herdr-copy" {
+            try await checkCopy(workspace: workspace, suffix: suffix, kinds: [.herdr], host: store.hosts.first)
+            return
+        }
         try await checkLocalEntry(workspace: workspace, suffix: suffix)
         var targets: [HostProfile?] = [nil]
         if let loopback = store.hosts.first(where: { $0.address == "127.0.0.1" && $0.port == 22 }) { targets.append(loopback) }
@@ -106,7 +110,7 @@ enum MultiplexerAppChecks {
         if ProcessInfo.processInfo.environment["SWB_QA_COPY"] == "1" { try await checkCopy(workspace: workspace, suffix: suffix) }
     }
     /// 在窗格中用鼠标拖选（SGR 鼠标序列），确认 Zellij/herdr 自己的复制经 OSC 52 写入 Mac 剪贴板。需要 App 在前台。
-    private static func checkCopy(workspace: Workspace, suffix: String) async throws {
+    private static func checkCopy(workspace: Workspace, suffix: String, kinds: [MultiplexerKind] = [.zellij, .herdr], host: HostProfile? = nil) async throws {
         let store = workspace.store
         let pasteboard = NSPasteboard.general
         let previous = pasteboard.pasteboardItems?.map { item in item.types.compactMap { type in item.data(forType: type).map { (type, $0) } } }
@@ -115,10 +119,10 @@ enum MultiplexerAppChecks {
             if let previous { pasteboard.writeObjects(previous.map { values in let item = NSPasteboardItem(); for (type, data) in values { item.setData(data, forType: type) }; return item }) }
         }
         let zellij = MultiplexerService(kind: .zellij, transport: store.transport, host: nil)
-        let herdr = MultiplexerService(kind: .herdr, transport: store.transport, host: nil)
+        let herdr = MultiplexerService(kind: .herdr, transport: store.transport, host: host)
         let zellijName = "fp-copy-z" + suffix, herdrName = "fp-copy-h" + suffix
         defer {
-            _ = try? zellij.kill(session: MultiplexerSession(kind: .zellij, name: zellijName, running: true))
+            if kinds.contains(.zellij) { _ = try? zellij.kill(session: MultiplexerSession(kind: .zellij, name: zellijName, running: true)) }
             _ = try? herdr.kill(session: MultiplexerSession(kind: .herdr, name: herdrName, running: true))
         }
         let environment = MultiplexerService.isolatedEnvironment(try LocalShellConfiguration().environment)
@@ -126,12 +130,13 @@ enum MultiplexerAppChecks {
             _ = try await detached { try ProcessRunner.run(executable: "/bin/sh", arguments: ["-c", MultiplexerService.script(kind, command)], environment: environment).checked() }
         }
         for (kind, name) in [(MultiplexerKind.zellij, zellijName), (.herdr, herdrName)] {
+            guard kinds.contains(kind) else { continue }
             let marker = "FARPORT_COPY_\(kind.rawValue.uppercased())_\(suffix.uppercased())"
             if kind == .zellij {
                 try await run(.zellij, "\(MultiplexerService.executableReference) attach -b '\(name)'")
                 try await run(.zellij, "\(MultiplexerService.executableReference) --session '\(name)' action hide-floating-panes || :")
             }
-            workspace.attachMultiplexer(nil, attachment: MultiplexerAttachment(kind: kind, session: name, create: kind == .herdr))
+            workspace.attachMultiplexer(host, attachment: MultiplexerAttachment(kind: kind, session: name, create: kind == .herdr))
             guard let session = workspace.selectedTerminal, session.multiplexer?.session == name else { throw WorkbenchError.message("\(kind.title) 复制检查未打开终端") }
             try await wait("\(kind.title) 复制检查终端未显示") { session.terminal.window != nil }
             let window = session.terminal.window!
@@ -150,7 +155,7 @@ enum MultiplexerAppChecks {
                     return pane != nil
                 }
                 try await Task.sleep(for: .seconds(2))
-                try await run(.herdr, "\(MultiplexerService.executableReference) --session '\(name)' pane run '\(pane!)' \"printf '%s\\\\n' \(marker)\"")
+                session.terminal.send(txt: "echo \(marker)\r")
             }
             var location: (row: Int, column: Int)?
             do {
@@ -158,7 +163,7 @@ enum MultiplexerAppChecks {
                     let screen = session.terminal.getTerminal()
                     for row in 0..<screen.rows {
                         guard let text = screen.getLine(row: row)?.translateToString(trimRight: true, skipNullCellsFollowingWide: true),
-                              let range = text.range(of: marker), !text.contains("printf") else { continue }
+                              let range = text.range(of: marker), !text.contains("printf"), !text.contains("echo") else { continue }
                         location = (row, text.distance(from: text.startIndex, to: range.lowerBound)); return true
                     }
                     return false
@@ -169,18 +174,34 @@ enum MultiplexerAppChecks {
                 throw error
             }
             let row = location!.row + 1, start = location!.column + 1, end = location!.column + marker.count + 1  // 选区终点不含所在列
-            for sequence in ["\u{1b}[<0;\(start);\(row)M", "\u{1b}[<32;\(start + 4);\(row)M", "\u{1b}[<32;\(end);\(row)M", "\u{1b}[<0;\(end);\(row)m"] {
-                session.terminal.send(txt: sequence); try await Task.sleep(for: .milliseconds(120))
+            func drag(to last: Int) async throws {
+                for sequence in ["\u{1b}[<0;\(start);\(row)M", "\u{1b}[<32;\(start + 4);\(row)M", "\u{1b}[<32;\(last);\(row)M", "\u{1b}[<0;\(last);\(row)m"] {
+                    session.terminal.send(txt: sequence); try await Task.sleep(for: .milliseconds(120))
+                }
             }
+            if kind == .herdr {
+                pasteboard.clearContents(); pasteboard.setString("KEEP-" + suffix, forType: .string)
+                let changeCount = pasteboard.changeCount
+                session.terminal.clipboard.writePolicy = { .deny }
+                try await drag(to: end - 2)
+                try await wait("herdr 复制未进入 Farport 的拒绝策略", timeout: 5) {
+                    session.terminal.clipboard.message == L10n.text("已按设置禁止终端写入剪贴板。")
+                }
+                guard pasteboard.changeCount == changeCount else { throw WorkbenchError.message("herdr 绕过 Farport 写入了剪贴板") }
+                session.terminal.clipboard.writePolicy = { .allow }
+                try await Task.sleep(for: .milliseconds(600))
+            }
+            try await drag(to: end)
             do {
-                try await wait("\(kind.title) 拖选后未经 OSC 52 写入 Mac 剪贴板", timeout: 10) { pasteboard.string(forType: .string)?.contains(marker) == true }
+                try await wait("\(kind.title) 拖选后未经 Farport 写入 Mac 剪贴板", timeout: 10) {
+                    pasteboard.string(forType: .string) == marker && session.terminal.clipboard.message == L10n.text("已复制到 Mac 剪贴板")
+                }
             } catch {
-                let screen = session.terminal.getTerminal()
-                print("CLIPBOARD message=\(session.terminal.clipboard.message) failed=\(session.terminal.clipboard.failed) pending=\(session.terminal.clipboard.pendingRemoteText ?? "nil") pasteboard=\(pasteboard.string(forType: .string)?.prefix(60) ?? "nil") interactive=\(session.terminal.allowsClipboardInteraction) mouseMode=\(screen.mouseMode) at row=\(row) cols=\(start)-\(end)")
-                print((0..<screen.rows).map { "SCREEN \($0): " + (screen.getLine(row: $0)?.translateToString(trimRight: true, skipNullCellsFollowingWide: true) ?? "") }.joined(separator: "\n"))
+                let actual = pasteboard.string(forType: .string)
+                print("QA · 精确匹配=\(actual == marker) 包含标记=\(actual?.contains(marker) == true) 有焦点=\(session.terminal.allowsClipboardInteraction) 待授权=\(session.terminal.clipboard.pendingRemoteText != nil)")
                 throw error
             }
-            print("PASS · 本机 \(kind.title) 鼠标拖选经 OSC 52 写入 Mac 剪贴板")
+            print("PASS · \(host == nil ? "本机" : "SSH") \(kind.title) 鼠标拖选经 Farport OSC 52 写入 Mac 剪贴板" + (kind == .herdr ? "；拒绝时剪贴板未变化" : ""))
             workspace.close(session)
         }
     }

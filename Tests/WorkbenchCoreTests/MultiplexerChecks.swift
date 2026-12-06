@@ -21,6 +21,20 @@ func checkMultiplexers() throws {
     let windowsAttach = MultiplexerService.windowsAttachScript(MultiplexerAttachment(kind: .herdr, session: "it's"))
     try expect(windowsAttach.contains("session attach 'it''s'") && windowsAttach.contains("exit 127") && windowsAttach.contains(#"Programs\Herdr\bin\herdr.exe"#), "Windows herdr 附着按 PowerShell 引用会话名，并在 PATH 与官方安装目录都找不到时退出 127")
     try expect(MultiplexerService.windowsAttachScript(MultiplexerAttachment(kind: .herdr, session: "w", create: true)).contains("--session 'w'"), "Windows herdr 新建经 --session 在终端中创建")
+    let root = FileManager.default.temporaryDirectory.appendingPathComponent("fp-clipboard-" + UUID().uuidString)
+    let paths = try ApplicationPaths(root: root)
+    defer { try? FileManager.default.removeItem(at: root); try? FileManager.default.removeItem(at: paths.sockets) }
+    let transport = SSHTransport(paths: paths, noninteractive: true)
+    let target = HostProfile(name: "windows", address: "test.invalid", port: 20022, username: "qa", identityFile: "/tmp/fixture key", jumpHost: "fixture-jump")
+    for create in [true, false] {
+        let launch = try MultiplexerService.windowsClipboardLaunch(.init(kind: .herdr, session: "clip-qa", create: create), host: target, transport: transport, localExecutable: "/fixture/herdr")
+        let options = try transport.options(for: target) + ["-T", target.address]
+        try expect(Array(launch.arguments.dropLast().suffix(options.count)) == options, "Windows herdr 保留 SSH 身份、跳板机、端口及主机校验，禁用远端 PTY")
+        let encoded = launch.arguments.last?.split(separator: " ").last.map(String.init) ?? ""
+        let script = Data(base64Encoded: encoded).flatMap { String(data: $0, encoding: .utf16LittleEndian) } ?? ""
+        try expect(script.contains("-ArgumentList '--session clip-qa remote-client-bridge' -NoNewWindow") && script.contains("$process.WaitForExit()"), "Windows PowerShell 透传指定 herdr 会话的二进制流")
+    }
+    try rejects("Windows 桥接会话名含空白") { _ = try MultiplexerService.windowsClipboardLaunch(.init(kind: .herdr, session: "two words"), host: target, transport: transport, localExecutable: "/fixture/herdr") }
     try expect(MultiplexerSession(kind: .zellij, name: "z", running: true).renamable && !MultiplexerSession(kind: .zellij, name: "z", running: false).renamable, "Zellij 仅运行中会话可重命名")
     let herdrPanes = MultiplexerParsing.herdrPanes(workspaces: #"{"result":{"workspaces":[{"workspace_id":"w1","label":"proj"}]}}"#,
         panes: #"{"result":{"panes":[{"pane_id":"w1:p2","workspace_id":"w1","tab_id":"w1:t3","cwd":"/a","foreground_cwd":"/b","focused":true,"agent":"claude","agent_status":"working","terminal_title_stripped":"Claude Code"}]}}"#, session: "default")
