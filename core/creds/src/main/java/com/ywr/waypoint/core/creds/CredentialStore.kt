@@ -19,7 +19,14 @@ interface CredentialStore {
     fun ids(): Set<String>
 }
 
-class CredentialException(message: String, cause: Throwable? = null) : Exception(message, cause)
+open class CredentialException(message: String, cause: Throwable? = null) : Exception(message, cause)
+
+/**
+ * 凭据被「生物识别锁」保护着，而用户最近没有验证过身份。
+ * 上层应当弹出系统的身份验证（指纹 / 面容 / 锁屏密码），成功后重试同一个操作。
+ */
+class CredentialLockedException(id: String, cause: Throwable? = null) :
+    CredentialException("需要先验证身份才能使用这条凭据：$id", cause)
 
 fun CredentialStore.putString(id: String, value: String) {
     val bytes = value.toByteArray(Charsets.UTF_8)
