@@ -1,0 +1,29 @@
+# Gradle
+.gradle/
+build/
+local.properties
+
+# Android
+*.apk
+*.aab
+*.ap_
+*.dex
+captures/
+.cxx/
+release/
+app/release/
+
+# 签名口令（keystore 本体也不进仓库）
+keystore/
+*.jks
+*.keystore
+password.txt
+
+# IDE
+.idea/
+*.iml
+.vscode/
+
+# macOS / Linux 杂项
+.DS_Store
+Thumbs.db

@@ -1,0 +1,79 @@
+# 技术决策记录（DECISIONS）
+
+按决策顺序记录，新决策追加在下面。每条写「决定 / 理由 / 后果」。
+
+## D1 只做四项功能，砍掉 Haven 的重家伙
+
+决定：v1 只做 SSH 终端、VNC/RDP 远控、密钥管理、文件管理（含内置预览）。
+
+理由：Haven 266 MB 的体积主要来自 proot + UML rootfs（2 GB ext4）+ QEMU + onnxruntime OCR，这些与「管别的机器」无关；我们的体积红线是 15 MB。
+
+后果：APK 体积可控、可维护；将来若真要本地 Linux 子系统，另开项目。
+
+## D2 自用侧载，不上 Google Play
+
+决定：自己 keystore 签名，直接分发 APK。
+
+理由：`MANAGE_EXTERNAL_STORAGE`（全盘文件浏览）与 `REQUEST_INSTALL_PACKAGES`（APK 直接安装）在 Play 审核上都会被卡，而这两条正是「文件管理足够强大」的前提。
+
+## D3 命名
+
+决定：英文名 Waypoint，中文名「航点」，包名 `com.ywr.waypoint`。
+
+理由：不寄生 Haven 的命名；Waypoint 直指「多个目的地 / 路径点」。
+
+## D4 技术栈
+
+决定：Kotlin + Jetpack Compose（Material3），单 `:app` 起步，按功能再拆模块；minSdk 26，compileSdk 37，targetSdk 36，只出 `arm64-v8a`。
+
+已在本机验证的组合：**AGP 9.4.1 + Kotlin(内置) + compose 插件 2.4.21 + Gradle 9.8.0 + compose-bom 2026.09.00**。
+
+后果：AGP 9 自带 Kotlin 支持，**不要**再显式加 `org.jetbrains.kotlin.android`（会 BaseExtension 强转失败）；compose-bom 2026.09 要求 compileSdk ≥ 37。
+
+## D5 终端 = fork Termux terminal-emulator
+
+决定：终端解析层用 Termux 的 `terminal-emulator`（Apache-2.0，需保留 NOTICE），渲染、键盘、手势、剪贴板自己写。
+
+理由：VT100/xterm 解析（256 色/真色、备用屏、鼠标事件、滚动区）是最脏最难自写对的部分，已被验证多年；自研解析风险高、收益低。
+
+## D6 SSH = Apache MINA sshd
+
+决定：SSH/SFTP/端口转发用 Apache MINA sshd；密钥解析收口到自己的 `CredentialStore`，便于以后更换实现。
+
+理由：纯 Java、SFTP 与端口转发自带、Android 上有成熟用法。代价是需处理 BouncyCastle 与 ed25519/PPK 格式。
+
+## D7 VNC 自研 RFB，RDP 用 FreeRDP
+
+决定：VNC 纯 Kotlin 实现 RFB（Raw/CopyRect/ZRLE/Tight、VNC 密码、**ARD type 30**）；RDP 用 FreeRDP 3.x 走 NDK/JNI，且排到 M3。
+
+理由：必须能连 macOS 的「屏幕共享」（它不是普通 VNC 密码，而是苹果私有的 ARD 认证），第三方封装库大多不支持；RFB 协议简单，自研可控、无 so 体积。RDP 要 NLA/CredSSP 稳定，只 FreeRDP 靠谱，但交叉编译是硬活，所以放后面并把产物做成可选下载。
+
+## D8 文件后端抽象
+
+决定：`FileBackend` 接口 + 三个实现（本地直读、SAF、SFTP）+ 一个「SSH 执行」辅助通道；SMB/WebDAV 只留位不实现。
+
+## D9 凭据存储
+
+决定：Android Keystore 存一把主密钥，私钥/密码以 AES-GCM 密文落库（不落明文文件），解锁可挂生物识别；导出私钥二次确认。
+
+## D10 性能与体积红线（写进每个 worker 的验收）
+
+- release APK ≤ 15 MB（arm64 单 ABI、R8、资源压缩；FreeRDP 另做按需下载）
+- 中端机冷启动到可用界面 ≤ 700 ms
+- 终端：10 万行 scrollback 滚动不掉帧；本机 SSH 按键到回显 ≤ 30 ms
+- 远控：1080p@30fps 稳定，内存峰值 ≤ 300 MB
+- 文件列表：1 万条目首屏 ≤ 300 ms，滚动 60fps；50 MB 文本预览不 OOM
+
+超线必须说明原因并由 owner 裁决。
+
+## D11 设计基线
+
+决定：A「矿物」的密度 + C「纸感」的排版温度——深色为主、单一琥珀强调色、高信息密度列表、圆角借 C、等宽字体只用于终端/代码/地址；浅色主题同样做（一套 token）。
+
+不采用 D「景深」的毛玻璃：与性能红线冲突，只在空态/启动页小面积使用。
+
+## D12 不做 Shizuku
+
+决定：不留 Shizuku 依赖，只保留 `ShellBridge` 抽象；将来要 `/Android/data` 级访问时再作为可选增强。
+
+理由：Shizuku 只给 shell(uid 2000) 权限，收益仅限别的应用私有目录，代价是用户要装第二个 App + 无线调试配对，且它一挂文件管理就残废。
