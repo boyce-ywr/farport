@@ -213,7 +213,7 @@ internal fun PropertiesDialog(backend: FileBackend, entry: FileEntry, onDismiss:
                     } else {
                         PropertyRow(tx(R.string.fm_prop_size), if (fresh.size < 0) "—" else tx(R.string.fm_size_with_bytes, Formats.size(fresh.size), "%,d".format(fresh.size)))
                     }
-                    PropertyRow(tx(R.string.fm_prop_modified), Formats.fullTime(fresh.modifiedMillis))
+                    PropertyRow(tx(R.string.fm_prop_modified), Formats.fullTime(fresh.modifiedMillis).let { t -> if (fresh.modifiedMillis > 0) "$t  ${Formats.zoneOffset(fresh.modifiedMillis)}" else t })
                     if (fresh.mode >= 0) PropertyRow(tx(R.string.fm_prop_permissions), "${Formats.mode(fresh.mode)}  ${Formats.modeOctal(fresh.mode)}")
                     fresh.linkTarget?.let { PropertyRow(tx(R.string.fm_prop_link_target), it) }
                 }

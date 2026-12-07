@@ -53,4 +53,16 @@
     <string name="remote_hint_mac_low">（16 位色 ZRLE）</string>
     <string name="remote_hint_mac_same_as_lossless">（Mac 不支持 Tight，实际与无损相同）</string>
     <string name="remote_clipboard_mac_unsupported">macOS 屏幕共享不支持 VNC 剪贴板（Mac 不会把复制的内容发过来，发过去还会清空 Mac 的剪贴板），所以不同步。要把本机的文字送过去，请用「逐字键入」。</string>
+    <string name="remote_disconnected_title">远程桌面断开了</string>
+    <string name="remote_disconnected_hint">可以重连再试一次；一直连不上的话，到「编辑连接」里核对地址、端口和账号。</string>
+    <string name="remote_hint_missing_component">RDP 需要原生组件，导入组件包后就能继续。</string>
+    <string name="remote_edit_connection">编辑连接</string>
+    <string name="remote_a11y_back">返回</string>
+    <string name="remote_a11y_show_toolbar">显示工具条</string>
+    <string name="remote_a11y_left">左方向键</string>
+    <string name="remote_a11y_up">上方向键</string>
+    <string name="remote_a11y_down">下方向键</string>
+    <string name="remote_a11y_right">右方向键</string>
+    <string name="remote_a11y_sticky_on">已按下</string>
+    <string name="remote_a11y_sticky_off">未按下</string>
 </resources>

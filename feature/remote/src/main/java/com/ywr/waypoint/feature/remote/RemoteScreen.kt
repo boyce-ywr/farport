@@ -11,6 +11,14 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.defaultMinSize
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -78,6 +86,10 @@ fun RemoteScreen(
     modifier: Modifier = Modifier,
     /** RDP 组件没装时，断开卡片上多一个「安装」按钮。 */
     onInstallRdp: (() -> Unit)? = null,
+    /** 这个会话对应一台保存的主机时非空：断开卡片上多一个「编辑连接」。 */
+    onEditConnection: (() -> Unit)? = null,
+    /** 断开卡片上的插画，由 App 给（本模块不画图）。 */
+    disconnectedArt: @Composable () -> Unit = {},
 ) {
     val context = LocalContext.current
     val clipboard = remember(context) { context.getSystemService(ClipboardManager::class.java) }
@@ -155,14 +167,20 @@ fun RemoteScreen(
                 }
             }
             is RemoteState.Disconnected -> StatusCard(Modifier.align(Alignment.Center)) {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text(tx(R.string.remote_disconnected), color = chrome.error, style = MaterialTheme.typography.bodyLarge)
-                    Text(s.reason, color = MaterialTheme.colorScheme.onSurface, style = MaterialTheme.typography.bodyMedium)
-                    Row {
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                    disconnectedArt()
+                    Text(tx(R.string.remote_disconnected_title), color = MaterialTheme.colorScheme.onSurface, style = MaterialTheme.typography.bodyLarge)
+                    Text(s.reason, color = chrome.error, style = MaterialTheme.typography.bodyMedium, textAlign = TextAlign.Center)
+                    Text(
+                        tx(if (s.missingComponent) R.string.remote_hint_missing_component else R.string.remote_disconnected_hint),
+                        color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall, textAlign = TextAlign.Center,
+                    )
+                    Row(Modifier.horizontalScroll(rememberScrollState())) {
                         if (s.missingComponent && onInstallRdp != null) {
                             Action(tx(R.string.remote_import_rdp_component), emphasized = true, onClick = onInstallRdp)
                         }
                         Action(tx(R.string.remote_reconnect), emphasized = !s.missingComponent) { desktop.reconnect() }
+                        if (onEditConnection != null) Action(tx(R.string.remote_edit_connection), onClick = onEditConnection)
                         Action(tx(R.string.remote_close_session), onClick = onClose)
                     }
                 }
@@ -178,7 +196,7 @@ fun RemoteScreen(
                 }
                 Column(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surface.copy(alpha = 0.94f))) {
                     Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Action("‹", onClick = onBack)
+                        Action("‹", description = tx(R.string.remote_a11y_back), onClick = onBack)
                         val (dot, label) = when (val s = state) {
                             is RemoteState.Connected -> chrome.ok to "${s.width}×${s.height} · ${s.detail}"
                             is RemoteState.Connecting -> chrome.busy to s.step
@@ -227,9 +245,10 @@ fun RemoteScreen(
             }
         } else {
             Box(
-                Modifier.align(Alignment.BottomEnd).padding(12.dp).size(40.dp).clip(CircleShape)
+                Modifier.align(Alignment.BottomEnd).padding(12.dp).size(48.dp).clip(CircleShape)
                     .background(MaterialTheme.colorScheme.surface.copy(alpha = 0.8f))
-                    .clickable { toolbar = true },
+                    .semantics { contentDescription = tx(R.string.remote_a11y_show_toolbar) }
+                    .clickable(role = Role.Button) { toolbar = true },
                 contentAlignment = Alignment.Center,
             ) {
                 Box(Modifier.size(8.dp).clip(CircleShape).background(if (state is RemoteState.Connected) chrome.ok else chrome.busy))
@@ -263,10 +282,11 @@ fun RemoteScreen(
                     for (q in desktop.qualityChoices) {
                         Text(
                             (if (q == desktop.quality) "● " else "○ ") + q.label + qualityHint(desktop, q),
-                            modifier = Modifier.fillMaxWidth().clickable {
-                                desktop.setQuality(q)
-                                showQuality = false
-                            }.padding(vertical = 10.dp),
+                            modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)
+                                .selectable(selected = q == desktop.quality, role = Role.RadioButton) {
+                                    desktop.setQuality(q)
+                                    showQuality = false
+                                }.padding(vertical = 12.dp),
                             color = MaterialTheme.colorScheme.onSurface,
                         )
                     }
@@ -303,7 +323,11 @@ private fun qualityHint(d: RemoteDesktop, q: RemoteQuality): String = if (d.remo
 
 private sealed interface ExtraKey {
     val label: String
-    data class Tap(override val label: String, val keysym: Int) : ExtraKey
+
+    /** 读屏用的说法；null = 直接读 [label]。 */
+    val spoken: Int? get() = null
+
+    data class Tap(override val label: String, val keysym: Int, override val spoken: Int? = null) : ExtraKey
     data class Sticky(override val label: String, val keysym: Int) : ExtraKey
     data class Chord(override val label: String, val keysyms: IntArray) : ExtraKey
 }
@@ -315,10 +339,10 @@ private val EXTRA_KEYS: List<ExtraKey> = listOf(
     ExtraKey.Sticky("Alt", Keysym.ALT_L),
     ExtraKey.Sticky("Shift", Keysym.SHIFT_L),
     ExtraKey.Sticky("Win", Keysym.SUPER_L),
-    ExtraKey.Tap("←", Keysym.LEFT),
-    ExtraKey.Tap("↑", Keysym.UP),
-    ExtraKey.Tap("↓", Keysym.DOWN),
-    ExtraKey.Tap("→", Keysym.RIGHT),
+    ExtraKey.Tap("←", Keysym.LEFT, R.string.remote_a11y_left),
+    ExtraKey.Tap("↑", Keysym.UP, R.string.remote_a11y_up),
+    ExtraKey.Tap("↓", Keysym.DOWN, R.string.remote_a11y_down),
+    ExtraKey.Tap("→", Keysym.RIGHT, R.string.remote_a11y_right),
     ExtraKey.Tap("Home", Keysym.HOME),
     ExtraKey.Tap("End", Keysym.END),
     ExtraKey.Tap("PgUp", Keysym.PAGE_UP),
@@ -345,9 +369,13 @@ private fun ExtraKeys(canvas: RemoteCanvasView?, fontFamily: FontFamily, mac: Bo
         for (k in EXTRA_KEYS) {
             val active = k is ExtraKey.Sticky && canvas?.sticky?.active?.contains(k.keysym) == true
             Box(
-                Modifier.height(34.dp).widthIn(min = 40.dp).clip(RoundedCornerShape(8.dp))
+                Modifier.height(48.dp).widthIn(min = 48.dp).clip(RoundedCornerShape(8.dp))
                     .background(if (active) scheme.primary else scheme.surfaceVariant)
-                    .clickable {
+                    .semantics {
+                        k.spoken?.let { contentDescription = tx(it) }
+                        if (k is ExtraKey.Sticky) stateDescription = tx(if (active) R.string.remote_a11y_sticky_on else R.string.remote_a11y_sticky_off)
+                    }
+                    .clickable(role = Role.Button) {
                         when (k) {
                             is ExtraKey.Tap -> canvas?.tapKey(k.keysym)
                             is ExtraKey.Sticky -> canvas?.sticky?.toggle(k.keysym)
@@ -423,13 +451,23 @@ private fun StatusCard(modifier: Modifier, content: @Composable () -> Unit) {
     }
 }
 
+/** 工具条 / 卡片上的文字按钮：可点范围不小于 48dp；[description] 给读屏。 */
 @Composable
-private fun Action(text: String, emphasized: Boolean = false, onClick: () -> Unit) {
-    Text(
-        text,
-        modifier = Modifier.clip(RoundedCornerShape(6.dp)).clickable(onClick = onClick).padding(horizontal = 8.dp, vertical = 8.dp),
-        style = MaterialTheme.typography.bodyMedium,
-        color = if (emphasized) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
-        maxLines = 1,
-    )
+private fun Action(text: String, emphasized: Boolean = false, description: String? = null, onClick: () -> Unit) {
+    Box(
+        Modifier
+            .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
+            .clip(RoundedCornerShape(6.dp))
+            .clickable(role = Role.Button, onClick = onClick)
+            .then(if (description != null) Modifier.semantics { contentDescription = description } else Modifier)
+            .padding(horizontal = 8.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(
+            text,
+            style = MaterialTheme.typography.bodyMedium,
+            color = if (emphasized) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
+            maxLines = 1,
+        )
+    }
 }

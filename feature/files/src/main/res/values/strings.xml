@@ -220,4 +220,10 @@
     <string name="fm_reading_2">Reading…</string>
     <string name="fm_go_to_which_line">Go to which line</string>
     <string name="fm_goto_confirm">Go</string>
+    <string name="fm_a11y_back">Back</string>
+    <string name="fm_a11y_close_tab">Close location %1$s</string>
+    <string name="fm_a11y_add_location">Open another location</string>
+    <string name="fm_a11y_open">open</string>
+    <string name="fm_a11y_select">select</string>
+    <string name="fm_empty_folder_detail">Nothing here yet. Use \"New\" to create a folder, or paste files into it.</string>
 </resources>

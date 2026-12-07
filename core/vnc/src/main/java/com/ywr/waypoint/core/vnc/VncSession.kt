@@ -1,5 +1,6 @@
 package com.ywr.waypoint.core.vnc
 
+import com.ywr.waypoint.core.base.WpLog
 import com.ywr.waypoint.core.base.tx
 import java.io.IOException
 import java.net.ConnectException
@@ -65,6 +66,7 @@ class VncSession(
         var everConnected = false
         while (!closed && gen == generation.get()) {
             val c = RfbClient(config, creds, listener, images)
+            val timer = WpLog.timer()
             try {
                 onState(VncState.Connecting(tx(R.string.vnc_connecting_to, config.host, config.port), attempt))
                 val socket = transport { onState(VncState.Connecting(it, attempt)) }
@@ -72,6 +74,12 @@ class VncSession(
                 client = c
                 onState(VncState.Connecting(tx(R.string.vnc_handshake), attempt))
                 val info = c.handshake(socket)
+                WpLog.event(
+                    "vnc", "connect",
+                    "host" to config.host, "port" to config.port, "ms" to timer.ms(), "attempt" to attempt,
+                    "rfb" to info.version, "security" to info.securityType, "size" to "${info.width}x${info.height}",
+                    "bpp" to info.serverFormat.bitsPerPixel, "quality" to config.quality.name, "tunnelled" to config.tunnelled,
+                )
                 listener.onResize(c.framebuffer)
                 everConnected = true
                 attempt = 0
@@ -81,12 +89,18 @@ class VncSession(
                 onState(VncState.Disconnected(tx(R.string.vnc_err_disconnected)))
             } catch (e: RfbAuthException) {
                 c.close()
+                WpLog.event("vnc", "connect.failed", "host" to config.host, "port" to config.port, "ms" to timer.ms(), "error" to "auth")
                 if (!closed) onState(VncState.Disconnected(e.message ?: tx(R.string.vnc_authentication_failed), authFailed = true))
                 return
             } catch (e: Exception) {
                 c.close()
                 if (closed) return
                 val reason = describe(e)
+                WpLog.event(
+                    "vnc", if (everConnected) "disconnect" else "connect.failed",
+                    "host" to config.host, "port" to config.port, "ms" to timer.ms(), "attempt" to attempt,
+                    "error" to generateSequence<Throwable>(e) { it.cause }.last().javaClass.simpleName, "reason" to reason,
+                )
                 if (!everConnected || attempt >= MAX_RETRIES) {
                     onState(VncState.Disconnected(reason))
                     return

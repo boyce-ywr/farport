@@ -1,5 +1,6 @@
 package com.ywr.waypoint.feature.terminal
 
+import com.ywr.waypoint.core.base.WpLog
 import com.ywr.waypoint.core.base.tx
 import android.os.ParcelFileDescriptor
 import android.system.Os
@@ -65,9 +66,11 @@ class LocalShellSession(
         val fd = try {
             JNI.createSubprocess(shell, homeDir.absolutePath, arrayOf("-sh"), env, pidOut, rows, columns, 0, 0)
         } catch (e: Throwable) {
+            WpLog.w("shell", "start failed shell=$shell", e)
             _state.value = SessionState.Disconnected(tx(R.string.term_failed_to_start, shell, e.message))
             return
         }
+        WpLog.event("shell", "start", "shell" to shell, "pid" to pidOut[0], "size" to "${columns}x$rows")
         val pfd = ParcelFileDescriptor.adoptFd(fd)
         val p = Process(pidOut[0], pfd, FileOutputStream(pfd.fileDescriptor))
         proc = p

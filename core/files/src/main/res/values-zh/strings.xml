@@ -48,4 +48,8 @@
     <string name="files_sftp_connection_lost">SFTP 连接中断：%1$s</string>
     <string name="files_the_server_refused_the_operation">服务器拒绝了操作（%1$s）：%2$s</string>
     <string name="files_not_a_valid_zip_file">不是有效的 zip 文件：%1$s</string>
+    <!-- 日期写法（java.time 的 pattern）：月份名由 locale 给，24 小时制 -->
+    <string name="files_fmt_time_this_year" translatable="false">MM-dd HH:mm</string>
+    <string name="files_fmt_time_other_year" translatable="false">yyyy-MM-dd</string>
+    <string name="files_fmt_time_full" translatable="false">yyyy-MM-dd HH:mm:ss</string>
 </resources>

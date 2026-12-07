@@ -10,6 +10,7 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -27,13 +28,20 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -62,6 +70,10 @@ fun TerminalScreen(
     onBack: () -> Unit,
     onCloseSession: () -> Unit,
     modifier: Modifier = Modifier,
+    /** 这个会话对应一台保存的主机时非空：断线卡片上多一个「编辑连接」。 */
+    onEditConnection: (() -> Unit)? = null,
+    /** 断线卡片上的插画，由 App 给（本模块不画图）。 */
+    disconnectedArt: @Composable () -> Unit = {},
 ) {
     val context = LocalContext.current
     val clipboard = remember(context) { context.getSystemService(ClipboardManager::class.java) }
@@ -93,7 +105,7 @@ fun TerminalScreen(
                 .padding(horizontal = 4.dp, vertical = 2.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            ChromeButton("‹", onClick = onBack)
+            ChromeButton("‹", description = tx(R.string.term_a11y_back), onClick = onBack)
             val (dot, label) = when (val s = state) {
                 SessionState.Connected -> chrome.ok to tx(R.string.term_state_connected)
                 is SessionState.Connecting -> chrome.busy to s.step
@@ -134,47 +146,130 @@ fun TerminalScreen(
             if (state is SessionState.Disconnected) {
                 ChromeButton(tx(R.string.term_reconnect), emphasized = true) { controller.reconnect() }
             }
-            ChromeButton("A−") { onFontSize((fontSizeSp - 1f).coerceAtLeast(MIN_FONT_SP)) }
-            ChromeButton("A+") { onFontSize((fontSizeSp + 1f).coerceAtMost(MAX_FONT_SP)) }
-            ChromeButton(tx(R.string.term_close), onClick = onCloseSession)
+            ChromeButton("A−", description = tx(R.string.term_a11y_font_smaller)) { onFontSize((fontSizeSp - 1f).coerceAtLeast(MIN_FONT_SP)) }
+            ChromeButton("A+", description = tx(R.string.term_a11y_font_larger)) { onFontSize((fontSizeSp + 1f).coerceAtMost(MAX_FONT_SP)) }
+            ChromeButton(tx(R.string.term_close), description = tx(R.string.term_a11y_close_session), onClick = onCloseSession)
         }
 
-        TerminalView(
-            controller = controller,
-            input = input,
-            palette = palette,
-            fontFamily = fontFamily,
-            fontSize = fontSizeSp.sp,
-            state = viewState,
-            modifier = Modifier.weight(1f).fillMaxWidth().padding(horizontal = 2.dp),
-            onBack = onBack,
-        )
+        Box(Modifier.weight(1f).fillMaxWidth()) {
+            TerminalView(
+                controller = controller,
+                input = input,
+                palette = palette,
+                fontFamily = fontFamily,
+                fontSize = fontSizeSp.sp,
+                state = viewState,
+                modifier = Modifier.fillMaxSize().padding(horizontal = 2.dp),
+                onBack = onBack,
+            )
+            // ── 断线 / 结束：说清发生了什么、下一步能做什么（终端里的内容还留着，卡片可以收起来看）──
+            val ended = state as? SessionState.Disconnected
+            var dismissedFor by remember { mutableStateOf<SessionState?>(null) }
+            if (ended != null && dismissedFor !== ended) {
+                DisconnectedCard(
+                    reason = ended.reason,
+                    canReconnect = ended.canReconnect,
+                    art = disconnectedArt,
+                    onReconnect = { controller.reconnect() },
+                    onEdit = onEditConnection,
+                    onClose = onCloseSession,
+                    onDismiss = { dismissedFor = ended },
+                    modifier = Modifier.align(Alignment.BottomCenter),
+                )
+            }
+        }
 
         KeyBar(input, fontFamily, onPaste = ::pasteFromClipboard, onKeyboard = viewState::showKeyboard)
     }
 }
 
+/** 会话断开后压在终端下半部分的卡片：原因 + 重连 / 编辑连接 / 关闭 / 收起。 */
 @Composable
-private fun ChromeButton(text: String, emphasized: Boolean = false, onClick: () -> Unit) {
-    Text(
-        text,
-        modifier = Modifier
+private fun DisconnectedCard(
+    reason: String?,
+    canReconnect: Boolean,
+    art: @Composable () -> Unit,
+    onReconnect: () -> Unit,
+    onEdit: (() -> Unit)?,
+    onClose: () -> Unit,
+    onDismiss: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val scheme = MaterialTheme.colorScheme
+    Column(
+        modifier
+            .fillMaxWidth()
+            .padding(10.dp)
+            .clip(RoundedCornerShape(14.dp))
+            .background(scheme.surface)
+            .padding(horizontal = 14.dp, vertical = 10.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        art()
+        Text(
+            if (reason == null) tx(R.string.term_ended_title) else tx(R.string.term_disconnected_title),
+            style = MaterialTheme.typography.bodyLarge,
+            color = scheme.onSurface,
+        )
+        Text(
+            reason ?: tx(R.string.term_ended_detail),
+            modifier = Modifier.padding(top = 4.dp),
+            style = MaterialTheme.typography.bodyMedium,
+            color = if (reason == null) scheme.onSurfaceVariant else scheme.error,
+            textAlign = TextAlign.Center,
+        )
+        Text(
+            tx(R.string.term_disconnected_hint),
+            modifier = Modifier.padding(top = 4.dp),
+            style = MaterialTheme.typography.bodySmall,
+            color = scheme.onSurfaceVariant,
+            textAlign = TextAlign.Center,
+        )
+        Row(Modifier.horizontalScroll(rememberScrollState()), verticalAlignment = Alignment.CenterVertically) {
+            if (canReconnect) ChromeButton(tx(R.string.term_reconnect), emphasized = true, onClick = onReconnect)
+            if (onEdit != null) ChromeButton(tx(R.string.term_edit_connection), onClick = onEdit)
+            ChromeButton(tx(R.string.term_close_session), onClick = onClose)
+            ChromeButton(tx(R.string.term_view_output), onClick = onDismiss)
+        }
+    }
+}
+
+/** 状态条 / 卡片上的文字按钮：可点范围不小于 48dp；[description] 给读屏（「‹」「A−」这种符号要说人话）。 */
+@Composable
+private fun ChromeButton(text: String, emphasized: Boolean = false, description: String? = null, onClick: () -> Unit) {
+    Box(
+        Modifier
+            .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
             .clip(RoundedCornerShape(6.dp))
-            .clickable(onClick = onClick)
-            .padding(horizontal = 8.dp, vertical = 8.dp),
-        style = MaterialTheme.typography.bodyMedium,
-        color = if (emphasized) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
-    )
+            .clickable(role = Role.Button, onClick = onClick)
+            .then(if (description != null) Modifier.semantics { contentDescription = description } else Modifier)
+            .padding(horizontal = 8.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(
+            text,
+            style = MaterialTheme.typography.bodyMedium,
+            color = if (emphasized) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
+            maxLines = 1,
+        )
+    }
 }
 
 private sealed interface BarKey {
     val label: String
-    data class Code(override val label: String, val keyCode: Int) : BarKey
+
+    /** 读屏用的说法；null = 直接读 [label]（Esc、Tab、Home 这些本来就是词）。 */
+    val spoken: Int? get() = null
+
+    data class Code(override val label: String, val keyCode: Int, override val spoken: Int? = null) : BarKey
     data class Chars(override val label: String, val text: String) : BarKey
     data object Ctrl : BarKey { override val label = "Ctrl" }
     data object Alt : BarKey { override val label = "Alt" }
     data object Paste : BarKey { override val label get() = tx(R.string.term_paste) }
-    data object Keyboard : BarKey { override val label = "⌨" }
+    data object Keyboard : BarKey {
+        override val label = "⌨"
+        override val spoken = R.string.term_a11y_keyboard
+    }
 }
 
 private val BAR_KEYS: List<BarKey> = listOf(
@@ -182,14 +277,14 @@ private val BAR_KEYS: List<BarKey> = listOf(
     BarKey.Code("Tab", KeyEvent.KEYCODE_TAB),
     BarKey.Ctrl,
     BarKey.Alt,
-    BarKey.Code("←", KeyEvent.KEYCODE_DPAD_LEFT),
-    BarKey.Code("↑", KeyEvent.KEYCODE_DPAD_UP),
-    BarKey.Code("↓", KeyEvent.KEYCODE_DPAD_DOWN),
-    BarKey.Code("→", KeyEvent.KEYCODE_DPAD_RIGHT),
+    BarKey.Code("←", KeyEvent.KEYCODE_DPAD_LEFT, R.string.term_a11y_left),
+    BarKey.Code("↑", KeyEvent.KEYCODE_DPAD_UP, R.string.term_a11y_up),
+    BarKey.Code("↓", KeyEvent.KEYCODE_DPAD_DOWN, R.string.term_a11y_down),
+    BarKey.Code("→", KeyEvent.KEYCODE_DPAD_RIGHT, R.string.term_a11y_right),
     BarKey.Code("Home", KeyEvent.KEYCODE_MOVE_HOME),
     BarKey.Code("End", KeyEvent.KEYCODE_MOVE_END),
-    BarKey.Code("PgUp", KeyEvent.KEYCODE_PAGE_UP),
-    BarKey.Code("PgDn", KeyEvent.KEYCODE_PAGE_DOWN),
+    BarKey.Code("PgUp", KeyEvent.KEYCODE_PAGE_UP, R.string.term_a11y_page_up),
+    BarKey.Code("PgDn", KeyEvent.KEYCODE_PAGE_DOWN, R.string.term_a11y_page_down),
     BarKey.Chars("|", "|"),
     BarKey.Chars("-", "-"),
     BarKey.Chars("/", "/"),
@@ -206,18 +301,26 @@ private fun KeyBar(input: TerminalInput, fontFamily: FontFamily, onPaste: () -> 
             .fillMaxWidth()
             .background(MaterialTheme.colorScheme.surface)
             .horizontalScroll(rememberScrollState())
-            .padding(horizontal = 4.dp, vertical = 4.dp),
+            .padding(horizontal = 4.dp, vertical = 2.dp)
+            .semantics { contentDescription = tx(R.string.term_a11y_key_bar) },
         horizontalArrangement = Arrangement.spacedBy(4.dp),
     ) {
         for (key in BAR_KEYS) {
+            val sticky = key == BarKey.Ctrl || key == BarKey.Alt
             val active = (key == BarKey.Ctrl && input.ctrlSticky) || (key == BarKey.Alt && input.altSticky)
+            val spoken = key.spoken?.let { tx(it) } ?: key.label
             Box(
                 Modifier
-                    .height(36.dp)
-                    .widthIn(min = 40.dp)
+                    .height(48.dp)
+                    .widthIn(min = 48.dp)
                     .clip(RoundedCornerShape(8.dp))
                     .background(if (active) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceVariant)
-                    .clickable {
+                    .semantics {
+                        contentDescription = spoken
+                        // Ctrl / Alt 是粘滞键：读屏要报它现在是不是按下的
+                        if (sticky) stateDescription = tx(if (active) R.string.term_a11y_sticky_on else R.string.term_a11y_sticky_off)
+                    }
+                    .clickable(role = Role.Button) {
                         when (key) {
                             is BarKey.Code -> input.sendKey(key.keyCode)
                             is BarKey.Chars -> input.commitText(key.text)

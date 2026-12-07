@@ -26,7 +26,8 @@ data class RemoteOptions(
     /** 经哪台已保存的 SSH 主机做端口转发；null = 直连。 */
     val viaHostId: String? = null,
     /**
-     * 画质档位（RemoteQuality 的名字）；空 = 协议默认：VNC「高」，RDP「低」（D14：RDP 高画质 1080p 内存超 300 MB）。
+     * 画质档位（RemoteQuality 的名字）；空 = 协议默认：VNC「高」，RDP 跟随设置页的默认画质
+     * （出厂「低」，D14：RDP 高画质 1080p 内存超 300 MB）。
      */
     val quality: String = "",
     val domain: String = "",
@@ -37,8 +38,12 @@ data class RemoteOptions(
     val security: String = "Auto",
 ) {
     /** 实际生效的画质：没选过就用协议默认；RDP 只有「高 / 低」两档。 */
-    fun effectiveQuality(protocol: Protocol): String = when (protocol) {
-        Protocol.Rdp -> if (quality == "High") "High" else "Low"
+    fun effectiveQuality(protocol: Protocol, rdpDefault: String = "Low"): String = when (protocol) {
+        // RDP 没选过（空）= 跟随设置页的「RDP 默认画质」（出厂是「低」，D14）
+        Protocol.Rdp -> when (quality) {
+            "High", "Low" -> quality
+            else -> if (rdpDefault == "High") "High" else "Low"
+        }
         else -> quality.ifEmpty { "High" }
     }
 }
@@ -138,32 +143,5 @@ class HostRepository(context: Context) {
         val tmp = File(file.path + ".tmp")
         tmp.writeText(arr.toString(1))
         tmp.renameTo(file)
-    }
-}
-
-/** 少量全局设置。 */
-class Settings(context: Context) {
-    private val prefs = context.getSharedPreferences("settings", Context.MODE_PRIVATE)
-
-    var scrollbackRows: Int
-        get() = prefs.getInt("scrollback", 50_000)
-        set(v) = prefs.edit().putInt("scrollback", v).apply()
-
-    var fontSizeSp: Float
-        get() = prefs.getFloat("font_size", 13f)
-        set(v) = prefs.edit().putFloat("font_size", v).apply()
-
-    /** 凭据是否挂了生物识别锁（存储层的 protectNewSecrets 跟着它走）。 */
-    var biometricLock: Boolean
-        get() = prefs.getBoolean("biometric_lock", false)
-        set(v) = prefs.edit().putBoolean("biometric_lock", v).apply()
-
-    /** 用户在首页点过「以后再说」，不再主动弹存储授权引导。 */
-    var storagePromptDismissed: Boolean
-        get() = prefs.getBoolean("storage_prompt_dismissed", false)
-        set(v) = prefs.edit().putBoolean("storage_prompt_dismissed", v).apply()
-
-    companion object {
-        val SCROLLBACK_CHOICES = listOf(10_000, 50_000, 100_000, 200_000)
     }
 }

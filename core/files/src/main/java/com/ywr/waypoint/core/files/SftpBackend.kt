@@ -1,5 +1,6 @@
 package com.ywr.waypoint.core.files
 
+import com.ywr.waypoint.core.base.WpLog
 import com.ywr.waypoint.core.base.tx
 import com.ywr.waypoint.core.ssh.SshConnectException
 import com.ywr.waypoint.core.ssh.SshConnection
@@ -55,11 +56,14 @@ class SftpBackend(
         }
         try {
             onConnectStep(tx(R.string.files_opening_sftp))
+            val timer = WpLog.timer()
             val c = SftpClientFactory.instance().createSftpClient(lease.session)
             link = Link(lease, c)
+            WpLog.event("sftp", "open", "host" to connection.target.host, "port" to connection.target.port, "ms" to timer.ms(), "version" to c.version)
             c
         } catch (e: IOException) {
             lease.close()
+            WpLog.event("sftp", "open.failed", "host" to connection.target.host, "port" to connection.target.port, "reason" to e.message)
             throw FileBackendException.Disconnected(tx(R.string.files_the_server_doesn_t_have_the, e.message), e)
         }
     }

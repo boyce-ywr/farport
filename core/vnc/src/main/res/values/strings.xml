@@ -46,9 +46,9 @@
     <string name="vnc_handshake">Handshake</string>
     <string name="vnc_err_disconnected">Disconnected</string>
     <string name="vnc_protocol_error">Protocol error</string>
-    <string name="vnc_host_not_found">Host not found</string>
-    <string name="vnc_connection_refused">Connection refused</string>
-    <string name="vnc_network_unreachable">Network unreachable</string>
-    <string name="vnc_connection_timed_out">Connection timed out</string>
+    <string name="vnc_host_not_found">Host not found. Check the address for typos, and that the network and DNS are working.</string>
+    <string name="vnc_connection_refused">Connection refused. Check the port, and that screen sharing / the VNC service is turned on.</string>
+    <string name="vnc_network_unreachable">Network unreachable. Check this device\'s network connection or VPN.</string>
+    <string name="vnc_connection_timed_out">Connection timed out. Check the network, firewall or proxy settings.</string>
     <string name="vnc_connection_lost">Connection lost</string>
 </resources>

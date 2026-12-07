@@ -1,5 +1,6 @@
 package com.ywr.waypoint.core.rdp
 
+import com.ywr.waypoint.core.base.WpLog
 import com.ywr.waypoint.core.base.tx
 import android.graphics.Bitmap
 import java.io.File
@@ -70,8 +71,30 @@ class RdpSession(
     private var statStart = 0L
     private var statCount = 0
 
+    private var connectTimer: WpLog.Timer? = null
+
     private fun setState(s: RdpState) {
         state = s
+        // 关键路径打点：连接建立耗时与结果（协商细节在 native 那边，这里记得到的参数与结果）
+        when (s) {
+            is RdpState.Connected -> connectTimer?.let { t ->
+                connectTimer = null
+                WpLog.event(
+                    "rdp", "connect",
+                    "host" to config.host, "port" to config.port, "ms" to t.ms(), "size" to "${s.width}x${s.height}",
+                    "security" to config.security.name, "bpp" to config.colorDepth, "lib" to RdpLibrary.FREERDP_VERSION,
+                )
+            }
+            is RdpState.Disconnected -> {
+                val t = connectTimer
+                connectTimer = null
+                WpLog.event(
+                    "rdp", if (t != null) "connect.failed" else "disconnect",
+                    "host" to config.host, "port" to config.port, "ms" to t?.ms(), "auth_failed" to s.authFailed, "reason" to s.reason,
+                )
+            }
+            else -> {}
+        }
         listener.onState(s)
     }
 
@@ -154,6 +177,7 @@ class RdpSession(
                 return false
             }
             release()
+            connectTimer = WpLog.timer()
             setState(RdpState.Connecting(tx(R.string.rdp_connecting_to, config.serverName ?: config.host, config.port)))
             configDir.mkdirs()
             val h = RdpNative.nativeNew(callback, configDir.absolutePath)

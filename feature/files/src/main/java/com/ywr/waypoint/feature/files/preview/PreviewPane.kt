@@ -219,7 +219,7 @@ private fun UnknownPreview(workspace: FilesWorkspace, request: PreviewRequest) {
                         PropertyRow(tx(R.string.fm_prop_name), request.entry.name)
                         PropertyRow(tx(R.string.fm_prop_location), "${request.backend.displayName}  ${PosixPath.parent(request.entry.path) ?: "/"}")
                         PropertyRow(tx(R.string.fm_prop_size), tx(R.string.fm_size_with_bytes, Formats.size(request.entry.size), "%,d".format(request.entry.size)))
-                        PropertyRow(tx(R.string.fm_prop_modified), Formats.fullTime(request.entry.modifiedMillis))
+                        PropertyRow(tx(R.string.fm_prop_modified), Formats.fullTime(request.entry.modifiedMillis).let { t -> if (request.entry.modifiedMillis > 0) "$t  ${Formats.zoneOffset(request.entry.modifiedMillis)}" else t })
                         if (request.entry.mode >= 0) PropertyRow(tx(R.string.fm_prop_permissions), "${Formats.mode(request.entry.mode)}  ${Formats.modeOctal(request.entry.mode)}")
                         request.entry.linkTarget?.let { PropertyRow(tx(R.string.fm_prop_link_target), it) }
                     }

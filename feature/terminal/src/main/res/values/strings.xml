@@ -16,4 +16,25 @@
     <string name="term_close">Close</string>
     <string name="term_paste">Paste</string>
     <string name="term_reconnecting">reconnecting…</string>
+    <string name="term_a11y_back">Back</string>
+    <string name="term_a11y_font_smaller">Decrease font size</string>
+    <string name="term_a11y_font_larger">Increase font size</string>
+    <string name="term_a11y_close_session">Close this session</string>
+    <string name="term_a11y_keyboard">Show keyboard</string>
+    <string name="term_a11y_left">Left arrow</string>
+    <string name="term_a11y_up">Up arrow</string>
+    <string name="term_a11y_down">Down arrow</string>
+    <string name="term_a11y_right">Right arrow</string>
+    <string name="term_a11y_page_up">Page up</string>
+    <string name="term_a11y_page_down">Page down</string>
+    <string name="term_a11y_key_bar">Terminal shortcut keys</string>
+    <string name="term_a11y_sticky_on">held for the next key</string>
+    <string name="term_a11y_sticky_off">not held</string>
+    <string name="term_disconnected_title">The session was disconnected</string>
+    <string name="term_ended_title">The session has ended</string>
+    <string name="term_ended_detail">The shell exited normally.</string>
+    <string name="term_disconnected_hint">Everything on screen is still there. Reconnect to carry on, or close the session.</string>
+    <string name="term_edit_connection">Edit connection</string>
+    <string name="term_close_session">Close session</string>
+    <string name="term_view_output">View output</string>
 </resources>

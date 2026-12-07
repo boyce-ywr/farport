@@ -1,6 +1,10 @@
 package com.ywr.waypoint.ui.theme
 
+import android.graphics.Typeface
 import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.runtime.mutableStateOf
+import com.ywr.waypoint.data.MonoFont
+import java.io.File
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Typography
 import androidx.compose.material3.darkColorScheme
@@ -63,8 +67,31 @@ private val WpTypography = Typography(
     bodySmall = TextStyle(fontSize = 11.5.sp, lineHeight = 16.sp),
 )
 
-/** 终端与代码统一用等宽；后续换成内置 JetBrains Mono 时只改这里。 */
-val MonoFamily: FontFamily = FontFamily.Monospace
+private val monoFamilyState = mutableStateOf<FontFamily>(FontFamily.Monospace)
+
+/**
+ * 终端、代码、地址统一用的等宽字体——全应用只有这一个出口。
+ * 设置页可以换（系统等宽 / 衬线等宽 / 导入的字体文件），由 [applyMonoFont] 写进来；读它的界面会自动重组。
+ */
+val MonoFamily: FontFamily get() = monoFamilyState.value
+
+/**
+ * 按设置换等宽字体。[customFile] 是用户导入的字体文件（只在 [MonoFont.Custom] 时用）；
+ * 文件坏了或不见了就退回系统等宽，不让界面因为一个字体崩掉。
+ */
+fun applyMonoFont(font: MonoFont, customFile: File?) {
+    monoFamilyState.value = when (font) {
+        MonoFont.System -> FontFamily.Monospace
+        MonoFont.Serif -> FontFamily(Typeface.create("serif-monospace", Typeface.NORMAL))
+        MonoFont.Custom -> loadFontFile(customFile)?.let(::FontFamily) ?: FontFamily.Monospace
+    }
+}
+
+/** 字体文件能不能用；不能返回 null（不抛异常）。 */
+fun loadFontFile(file: File?): Typeface? {
+    if (file == null || !file.isFile) return null
+    return runCatching { Typeface.Builder(file).build() }.getOrNull()?.takeIf { it != Typeface.DEFAULT }
+}
 
 // ── 终端 token（深/浅两套）。ANSI 16 色按各自底色调过对比度；选区用强调色半透明。 ──
 

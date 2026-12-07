@@ -12,8 +12,11 @@ android {
         applicationId = "com.ywr.waypoint"
         minSdk = 26
         targetSdk = 36
-        versionCode = 4
-        versionName = "0.4.0-m3"
+        versionCode = 5
+        versionName = "0.5.0-m4"
+
+        // 只带我们自己有的两种语言：依赖库（AndroidX）里其它几十种语言的字符串不进包
+        androidResources.localeFilters += listOf("en", "zh")
 
         ndk {
             abiFilters += "arm64-v8a"   // 体积预算：只出 arm64
@@ -105,6 +108,8 @@ dependencies {
     implementation("androidx.core:core-ktx:1.13.1")
     // 生物识别锁（D9）。用 1.4.0 的 registerForAuthenticationResult：不需要把 Activity 换成 FragmentActivity
     implementation("androidx.biometric:biometric:1.4.0")
+    // 启动画面（M4）：Android 12 以前也有一致的启动画面；约 20 KB
+    implementation("androidx.core:core-splashscreen:1.0.1")
 
     debugImplementation("androidx.compose.ui:ui-tooling")
 

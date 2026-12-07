@@ -141,7 +141,7 @@ internal fun ArchivePreview(workspace: FilesWorkspace, request: PreviewRequest, 
                     if (i > 0) Text("/", style = MaterialTheme.typography.bodyMedium.copy(fontFamily = mono), color = scheme.onSurfaceVariant)
                     Text(
                         crumb.label,
-                        modifier = Modifier.clickable(enabled = i < crumbs.lastIndex) { dir = crumb.path }.padding(horizontal = 4.dp, vertical = 8.dp),
+                        modifier = Modifier.clickable(enabled = i < crumbs.lastIndex) { dir = crumb.path }.padding(horizontal = 6.dp, vertical = 14.dp),
                         style = MaterialTheme.typography.bodyMedium.copy(fontFamily = mono),
                         color = if (i == crumbs.lastIndex) scheme.onSurface else scheme.primary,
                         maxLines = 1,

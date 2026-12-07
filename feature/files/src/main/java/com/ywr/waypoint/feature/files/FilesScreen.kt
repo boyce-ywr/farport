@@ -1,5 +1,11 @@
 package com.ywr.waypoint.feature.files
 
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.Role
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.layout.heightIn
 import com.ywr.waypoint.core.base.tx
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
@@ -104,6 +110,7 @@ fun FilesScreen(
                     detail = tx(R.string.fm_open_device_storage_grant_a_folder),
                     action = tx(R.string.fm_open_ellipsis),
                     onAction = onAddLocation,
+                    art = FilesArt.NoLocation,
                 )
                 twoPane -> Row(Modifier.fillMaxSize()) {
                     BrowserPane(workspace, tab, searchOpen, { searchOpen = it }, preview, Modifier.weight(0.42f).fillMaxHeight())
@@ -145,16 +152,17 @@ private fun TabStrip(workspace: FilesWorkspace, onBack: () -> Unit, onAddLocatio
         Modifier.fillMaxWidth().background(scheme.surface).padding(horizontal = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        ChromeAction("‹", onClick = onBack)
+        ChromeAction("‹", description = tx(R.string.fm_a11y_back), onClick = onBack)
         Row(Modifier.weight(1f).horizontalScroll(rememberScrollState()), verticalAlignment = Alignment.CenterVertically) {
             workspace.tabs.forEachIndexed { i, t ->
                 val active = i == workspace.activeIndex
                 Row(
                     Modifier
-                        .padding(horizontal = 2.dp, vertical = 5.dp)
+                        .padding(horizontal = 2.dp)
+                        .heightIn(min = 48.dp)
                         .clip(RoundedCornerShape(8.dp))
                         .background(if (active) scheme.surfaceVariant else Color.Transparent)
-                        .clickable { workspace.activeIndex = i }
+                        .selectable(selected = active, role = Role.Tab) { workspace.activeIndex = i }
                         .padding(start = 10.dp, end = 2.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
@@ -174,16 +182,18 @@ private fun TabStrip(workspace: FilesWorkspace, onBack: () -> Unit, onAddLocatio
                             maxLines = 1,
                         )
                     }
-                    Text(
-                        "✕",
-                        modifier = Modifier.clip(CircleShape).clickable { workspace.close(t) }.padding(horizontal = 8.dp, vertical = 6.dp),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = scheme.onSurfaceVariant,
-                    )
+                    val closeLabel = tx(R.string.fm_a11y_close_tab, t.backend.displayName)
+                    Box(
+                        Modifier.size(48.dp).clip(CircleShape).clickable(role = Role.Button) { workspace.close(t) }
+                            .semantics { contentDescription = closeLabel },
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Text("✕", style = MaterialTheme.typography.bodySmall, color = scheme.onSurfaceVariant)
+                    }
                 }
             }
         }
-        ChromeAction(tx(R.string.fm_add_glyph), emphasized = true, onClick = onAddLocation)
+        ChromeAction(tx(R.string.fm_add_glyph), emphasized = true, description = tx(R.string.fm_a11y_add_location), onClick = onAddLocation)
     }
 }
 
@@ -301,6 +311,7 @@ private fun BrowserPane(
                     isError = true,
                     action = tx(R.string.fm_retry),
                     onAction = { tab.refresh() },
+                    art = FilesArt.Unreachable,
                 )
                 tab.loading && list.isEmpty() -> CenterMessage(tab.connectStep ?: tx(R.string.fm_reading))
                 list.isEmpty() -> CenterMessage(
@@ -311,8 +322,14 @@ private fun BrowserPane(
                         tab.totalCount > 0 -> tx(R.string.fm_only_hidden_files_here, tab.totalCount)
                         else -> tx(R.string.fm_empty_folder)
                     },
+                    detail = if (results == null && tab.filter.isEmpty() && tab.totalCount == 0) tx(R.string.fm_empty_folder_detail) else null,
                     action = if (results == null && tab.filter.isEmpty() && tab.totalCount > 0) tx(R.string.fm_show_hidden_files) else null,
                     onAction = { tab.updateShowHidden(true) },
+                    art = when {
+                        results != null && tab.searching -> null
+                        results != null || tab.filter.isNotEmpty() -> FilesArt.NoResults
+                        else -> FilesArt.EmptyFolder
+                    },
                 )
                 else -> FileList(
                     tab = tab,
@@ -458,7 +475,7 @@ private fun Breadcrumbs(tab: FileTab) {
                     modifier = Modifier
                         .clip(RoundedCornerShape(6.dp))
                         .clickable(enabled = !last) { tab.navigate(crumb.path) }
-                        .padding(horizontal = 4.dp, vertical = 8.dp),
+                        .padding(horizontal = 6.dp, vertical = 14.dp),
                     style = MaterialTheme.typography.bodyMedium.copy(fontFamily = mono),
                     color = if (last) scheme.onSurface else scheme.primary,
                     maxLines = 1,
@@ -697,6 +714,8 @@ private fun FileRow(
 ) {
     val scheme = MaterialTheme.colorScheme
     val kind = remember(entry) { FileKinds.of(entry) }
+    val openLabel = tx(R.string.fm_a11y_open)
+    val selectLabel = tx(R.string.fm_a11y_select)
     val secondary = remember(entry, showParent, now) {
         buildString {
             if (showParent) {
@@ -723,7 +742,12 @@ private fun FileRow(
                     else -> Color.Transparent
                 },
             )
-            .combinedClickable(onClick = onClick, onLongClick = onLongClick)
+            .combinedClickable(onClickLabel = openLabel, onLongClickLabel = selectLabel, onClick = onClick, onLongClick = onLongClick)
+            // 读屏：「文件夹 Download，12-08 07:15」这样一句；图标是画出来的，没有文字，类型要在这里说
+            .semantics(mergeDescendants = true) {
+                contentDescription = kind.label + " " + entry.name + (if (secondary.isEmpty()) "" else ", $secondary")
+                if (selecting) this.selected = selected
+            }
             .padding(horizontal = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {

@@ -7,12 +7,12 @@
     <string name="ssh_waiting_for_host_fingerprint_confirmation">Waiting for host fingerprint confirmation</string>
     <string name="ssh_the_host_fingerprint_wasn_t_trusted">The host fingerprint wasn\'t trusted; disconnected</string>
     <string name="ssh_connection_failed">Connection failed</string>
-    <string name="ssh_host_not_found">Host %1$s not found</string>
-    <string name="ssh_connection_refused">Connection refused (%1$s:%2$s)</string>
-    <string name="ssh_network_unreachable">Network unreachable</string>
-    <string name="ssh_connection_timed_out">Connection timed out</string>
+    <string name="ssh_host_not_found">Host %1$s not found. Check the address for typos, and that the network and DNS are working.</string>
+    <string name="ssh_connection_refused">Connection refused (%1$s:%2$s). Check the port, and that the SSH service is running on the other side.</string>
+    <string name="ssh_network_unreachable">Network unreachable. Check this device\'s network connection or VPN.</string>
+    <string name="ssh_connection_timed_out">Connection timed out. Check the network, firewall or proxy settings.</string>
     <string name="ssh_invalid_private_key">Invalid private key</string>
-    <string name="ssh_authentication_failed_wrong_username_passwor">Authentication failed (wrong username, password or key)</string>
+    <string name="ssh_authentication_failed_wrong_username_passwor">Authentication failed (wrong username, password or key). Fix it under "Edit" and connect again.</string>
     <string name="ssh_opening_tunnel">Opening tunnel → %1$s:%2$s</string>
     <string name="ssh_failed_to_open_the_tunnel">Failed to open the tunnel: %1$s</string>
     <string name="ssh_remote_command_timed_out">Remote command timed out: %1$s</string>

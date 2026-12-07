@@ -68,6 +68,8 @@ fun HostEditorScreen(
     keys: List<SshKeyEntry>,
     /** 所有已保存的主机：VNC / RDP 的「经 SSH 隧道」从里面选。 */
     hosts: List<HostProfile>,
+    /** 设置页的「RDP 默认画质」：RDP 连接选「跟随设置」时用它（这里只用来显示当前是哪一档）。 */
+    rdpDefaultQuality: String,
     gate: BiometricGate,
     onSave: (HostProfile) -> Unit,
     onDelete: (HostProfile) -> Unit,
@@ -132,7 +134,9 @@ fun HostEditorScreen(
             keyId = keyId.takeIf { protocol == Protocol.Ssh && auth == AuthMethod.PublicKey },
             remote = if (protocol == Protocol.Ssh) RemoteOptions() else RemoteOptions(
                 viaHostId = viaHostId?.takeIf { id -> hosts.any { it.id == id && it.protocol == Protocol.Ssh } },
-                quality = r0.copy(quality = quality).effectiveQuality(protocol), domain = domain.trim(), width = resolution.first, height = resolution.second,
+                // RDP：没明确选过高 / 低就存空串 = 跟随设置页的默认画质
+                quality = if (protocol == Protocol.Rdp) quality.takeIf { it == "High" || it == "Low" }.orEmpty() else r0.copy(quality = quality).effectiveQuality(protocol),
+                domain = domain.trim(), width = resolution.first, height = resolution.second,
                 scalePercent = scale, security = security,
             ),
         )
@@ -250,7 +254,9 @@ fun HostEditorScreen(
                 protocol = protocol,
                 sshHosts = hosts.filter { it.protocol == Protocol.Ssh && it.id != initial?.id },
                 viaHostId = viaHostId, onVia = { viaHostId = it },
-                quality = RemoteOptions(quality = quality).effectiveQuality(protocol), onQuality = { quality = it },
+                quality = if (protocol == Protocol.Rdp) quality.takeIf { it == "High" || it == "Low" }.orEmpty() else RemoteOptions(quality = quality).effectiveQuality(protocol),
+                onQuality = { quality = it },
+                rdpDefaultQuality = rdpDefaultQuality,
                 resolution = resolution, onResolution = { resolution = it },
                 scale = scale, onScale = { scale = it },
                 security = security, onSecurity = { security = it },
@@ -342,6 +348,7 @@ private fun RemoteOptionsEditor(
     sshHosts: List<HostProfile>,
     viaHostId: String?, onVia: (String?) -> Unit,
     quality: String, onQuality: (String) -> Unit,
+    rdpDefaultQuality: String,
     resolution: Pair<Int, Int>, onResolution: (Pair<Int, Int>) -> Unit,
     scale: Int, onScale: (Int) -> Unit,
     security: String, onSecurity: (String) -> Unit,
@@ -367,8 +374,17 @@ private fun RemoteOptionsEditor(
     if (protocol == Protocol.Vnc) {
         Choices(tx(R.string.quality), listOf("Lossless" to tx(R.string.quality_lossless), "High" to tx(R.string.quality_high), "Medium" to tx(R.string.quality_medium), "Low" to tx(R.string.quality_low)), quality, onQuality)
     } else {
-        Choices(tx(R.string.quality), listOf("Low" to tx(R.string.low_16_bit_colour_default), "High" to tx(R.string.high_32_bit_colour_graphics_pipeline)), quality, onQuality)
-        if (quality == "High") {
+        val followed = if (rdpDefaultQuality == "High") tx(R.string.quality_high) else tx(R.string.quality_low)
+        Choices(
+            tx(R.string.quality),
+            listOf(
+                "" to tx(R.string.quality_follow_settings, followed),
+                "Low" to tx(R.string.low_16_bit_colour_default),
+                "High" to tx(R.string.high_32_bit_colour_graphics_pipeline),
+            ),
+            quality, onQuality,
+        )
+        if (quality == "High" || (quality.isEmpty() && rdpDefaultQuality == "High")) {
             Text(
                 tx(R.string.high_quality_gives_a_higher_frame),
                 style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error,

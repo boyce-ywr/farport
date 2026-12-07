@@ -7,12 +7,12 @@
     <string name="ssh_waiting_for_host_fingerprint_confirmation">等待确认主机指纹</string>
     <string name="ssh_the_host_fingerprint_wasn_t_trusted">主机指纹未被信任，已断开</string>
     <string name="ssh_connection_failed">连接失败</string>
-    <string name="ssh_host_not_found">找不到主机 %1$s</string>
-    <string name="ssh_connection_refused">连接被拒绝（%1$s:%2$s）</string>
-    <string name="ssh_network_unreachable">网络不可达</string>
-    <string name="ssh_connection_timed_out">连接超时</string>
+    <string name="ssh_host_not_found">找不到主机 %1$s，请检查地址有没有写错、网络和 DNS 是否正常</string>
+    <string name="ssh_connection_refused">连接被拒绝（%1$s:%2$s），请确认端口对不对、对面的 SSH 服务有没有在运行</string>
+    <string name="ssh_network_unreachable">网络不可达，请检查本机的网络连接或 VPN</string>
+    <string name="ssh_connection_timed_out">连接超时，请检查网络、防火墙或代理设置</string>
     <string name="ssh_invalid_private_key">私钥无效</string>
-    <string name="ssh_authentication_failed_wrong_username_passwor">认证失败（用户名、密码或密钥不对）</string>
+    <string name="ssh_authentication_failed_wrong_username_passwor">认证失败（用户名、密码或密钥不对），可以在「编辑」里改好再连</string>
     <string name="ssh_opening_tunnel">建立隧道 → %1$s:%2$s</string>
     <string name="ssh_failed_to_open_the_tunnel">隧道建立失败：%1$s</string>
     <string name="ssh_remote_command_timed_out">远端命令超时：%1$s</string>

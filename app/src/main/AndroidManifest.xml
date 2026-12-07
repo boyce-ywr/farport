@@ -6,6 +6,9 @@
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <!-- 首次启动引导里的「电池优化白名单」：熄屏后 SSH / 远控会话不被 Doze 掐断。
+         侧载分发（D2），可以直接弹系统确认框；用户不同意也只是功能降级。 -->
+    <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />
 
     <!-- 文件管理（D2：自用侧载，不上 Play，所以可以要这两项）：
          - MANAGE_EXTERNAL_STORAGE：Android 11+ 的「所有文件访问权限」，全盘直读（LocalBackend）
@@ -35,9 +38,12 @@
         android:supportsRtl="true"
         android:theme="@style/Theme.Waypoint">
 
+        <!-- 启动时先用 Starting 主题（启动画面），installSplashScreen() 之后换成 Theme.Waypoint。
+             configChanges：横竖屏 / 分屏 / 深浅色切换都不重建 Activity（会话界面的状态不丢）。 -->
         <activity
             android:name=".MainActivity"
             android:exported="true"
+            android:theme="@style/Theme.Waypoint.Starting"
             android:launchMode="singleTop"
             android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboard|keyboardHidden|navigation|density|uiMode"
             android:windowSoftInputMode="adjustResize">

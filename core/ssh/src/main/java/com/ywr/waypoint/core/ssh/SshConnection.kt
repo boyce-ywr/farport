@@ -1,7 +1,12 @@
 package com.ywr.waypoint.core.ssh
 
 import com.ywr.waypoint.core.base.tx
+import com.ywr.waypoint.core.base.NetLink
+import com.ywr.waypoint.core.base.NetRoute
+import com.ywr.waypoint.core.base.ProxyException
+import com.ywr.waypoint.core.base.WpLog
 import org.apache.sshd.client.channel.ClientChannelEvent
+import org.apache.sshd.common.kex.KexProposalOption
 import org.apache.sshd.client.keyverifier.ServerKeyVerifier
 import org.apache.sshd.client.session.ClientSession
 import org.apache.sshd.common.AttributeRepository
@@ -36,8 +41,10 @@ class SshConnection(
     private val interaction: SshInteraction,
     private val authProvider: () -> SshAuth,
     private val connectTimeout: Duration = Duration.ofSeconds(15),
+    /** 实际去连哪里：直连，或经代理的本机转发端口（设置页的代理）。主机指纹始终按 [target] 记，不受它影响。 */
+    private val route: NetRoute = NetRoute.DIRECT,
 ) {
-    private class Holder(val session: ClientSession) {
+    private class Holder(val session: ClientSession, val link: NetLink) {
         var users = 0
     }
 
@@ -79,16 +86,20 @@ class SshConnection(
             this.onStep = onStep
             hostKeyRejected = false
             var session: ClientSession? = null
+            var link: NetLink? = null
+            val timer = WpLog.timer()
             try {
                 onStep(tx(R.string.ssh_connecting_to, target.host, target.port))
+                link = route.open(target.host, target.port)
                 val verifier = ServerKeyVerifier { _, _, key -> verifyHostKey(key) }
                 session = SshEnvironment.client()
                     .connect(
-                        target.username, target.host, target.port,
+                        target.username, link.host, link.port,
                         AttributeRepository.ofKeyValuePair(SshEnvironment.SESSION_VERIFIER, verifier),
                     )
                     .verify(connectTimeout)
                     .session
+                val tcpMs = timer.ms()
 
                 onStep(tx(R.string.ssh_authenticating, target.username))
                 val auth = authProvider()
@@ -103,13 +114,32 @@ class SshConnection(
                 }
                 session.auth().verify(Duration.ofSeconds(30))
                 if (closed) throw SshConnectException(tx(R.string.ssh_the_connection_is_closed))
-                val holder = Holder(session).apply { users = 1 }
+                val holder = Holder(session, link).apply { users = 1 }
                 synchronized(stateLock) { current = holder }
+                WpLog.event(
+                    "ssh", "connect",
+                    "host" to target.host, "port" to target.port, "user" to target.username,
+                    "via" to if (link.host == target.host) "direct" else "proxy",
+                    "ms" to timer.ms(), "tcp_kex_ms" to tcpMs,
+                    "auth" to if (auth is SshAuth.Password) "password" else "publickey",
+                    "kex" to session.getNegotiatedKexParameter(KexProposalOption.ALGORITHMS),
+                    "hostkey" to session.getNegotiatedKexParameter(KexProposalOption.SERVERKEYS),
+                    "cipher" to session.getNegotiatedKexParameter(KexProposalOption.C2SENC),
+                    "mac" to session.getNegotiatedKexParameter(KexProposalOption.C2SMAC),
+                    "server" to session.serverVersion,
+                )
                 return Lease(holder, session)
             } catch (e: Exception) {
                 runCatching { session?.close(true) }
+                runCatching { link?.close() }
+                val reason = if (e is SshConnectException) e.message.orEmpty() else describe(e, hostKeyRejected)
+                WpLog.event(
+                    "ssh", "connect.failed",
+                    "host" to target.host, "port" to target.port, "user" to target.username, "ms" to timer.ms(),
+                    "error" to generateSequence<Throwable>(e) { it.cause }.last().javaClass.simpleName, "reason" to reason,
+                )
                 if (e is SshConnectException) throw e
-                throw SshConnectException(describe(e, hostKeyRejected), e)
+                throw SshConnectException(reason, e)
             } finally {
                 this.onStep = {}
             }
@@ -121,16 +151,19 @@ class SshConnection(
             holder.users--
             if (holder.users > 0) return
             if (current === holder) current = null
-            holder.session
+            holder
         }
-        runCatching { toClose.close(true) }
+        runCatching { toClose.session.close(true) }
+        runCatching { toClose.link.close() }
+        WpLog.event("ssh", "disconnect", "host" to target.host, "port" to target.port)
     }
 
     /** 彻底关闭：断开当前连接，之后 [acquire] 一律失败。 */
     fun close() {
         closed = true
-        val s = synchronized(stateLock) { current?.session.also { current = null } }
-        runCatching { s?.close(true) }
+        val h = synchronized(stateLock) { current.also { current = null } }
+        runCatching { h?.session?.close(true) }
+        runCatching { h?.link?.close() }
     }
 
     private fun verifyHostKey(key: PublicKey): Boolean {
@@ -160,6 +193,8 @@ class SshConnection(
     private fun describe(e: Throwable, hostKeyRejected: Boolean): String {
         if (hostKeyRejected) return tx(R.string.ssh_the_host_fingerprint_wasn_t_trusted)
         if (e is SshConnectException) return e.message ?: tx(R.string.ssh_connection_failed)
+        // 代理那一段的失败（代理连不上 / 代理拒绝）有自己的说法，别被下面按根因归成「连接被拒绝（目标主机）」
+        generateSequence(e) { it.cause }.firstOrNull { it is ProxyException }?.message?.let { return it }
         val root = generateSequence(e) { it.cause }.last()
         return when {
             root is UnknownHostException -> tx(R.string.ssh_host_not_found, target.host)

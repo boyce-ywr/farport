@@ -1,5 +1,9 @@
 package com.ywr.waypoint.feature.files
 
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.Role
+import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.awaitEachGesture
@@ -32,40 +36,59 @@ internal fun ChromeAction(
     modifier: Modifier = Modifier,
     emphasized: Boolean = false,
     enabled: Boolean = true,
+    /** 给读屏用：「‹」「＋」这类符号按钮要说人话。 */
+    description: String? = null,
     onClick: () -> Unit,
 ) {
     val scheme = MaterialTheme.colorScheme
-    Text(
-        text,
-        modifier = modifier
+    // 可点范围不小于 48dp（M4 无障碍）；文字本身还是原来的大小
+    Box(
+        modifier
+            .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
             .clip(RoundedCornerShape(6.dp))
-            .clickable(enabled = enabled, onClick = onClick)
-            .padding(horizontal = 8.dp, vertical = 8.dp),
-        style = MaterialTheme.typography.bodyMedium,
-        color = when {
-            !enabled -> scheme.onSurfaceVariant.copy(alpha = 0.5f)
-            emphasized -> scheme.primary
-            else -> scheme.onSurface
-        },
-        maxLines = 1,
-    )
+            .clickable(enabled = enabled, role = Role.Button, onClick = onClick)
+            .then(if (description != null) Modifier.semantics { contentDescription = description } else Modifier)
+            .padding(horizontal = 8.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(
+            text,
+            style = MaterialTheme.typography.bodyMedium,
+            color = when {
+                !enabled -> scheme.onSurfaceVariant.copy(alpha = 0.5f)
+                emphasized -> scheme.primary
+                else -> scheme.onSurface
+            },
+            maxLines = 1,
+        )
+    }
 }
 
 /** 小标签（编码、语言、只读等）。 */
 @Composable
 internal fun Tag(text: String, modifier: Modifier = Modifier, color: Color = MaterialTheme.colorScheme.onSurfaceVariant, onClick: (() -> Unit)? = null) {
-    Text(
-        text,
-        modifier = modifier
-            .clip(RoundedCornerShape(5.dp))
-            .background(MaterialTheme.colorScheme.surfaceVariant)
-            .then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier)
-            .padding(horizontal = 6.dp, vertical = 2.dp),
-        style = MaterialTheme.typography.bodySmall.copy(fontFamily = LocalFilesStyle.current.mono),
-        color = color,
-        maxLines = 1,
-        overflow = TextOverflow.Ellipsis,
-    )
+    val label = @Composable { m: Modifier ->
+        Text(
+            text,
+            modifier = m
+                .clip(RoundedCornerShape(5.dp))
+                .background(MaterialTheme.colorScheme.surfaceVariant)
+                .padding(horizontal = 6.dp, vertical = 2.dp),
+            style = MaterialTheme.typography.bodySmall.copy(fontFamily = LocalFilesStyle.current.mono),
+            color = color,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
+    }
+    if (onClick == null) {
+        label(modifier)
+    } else {
+        // 能点的标签：看上去还是小标签，可点范围撑到 48dp
+        Box(
+            modifier.defaultMinSize(minWidth = 48.dp, minHeight = 48.dp).clickable(role = Role.Button, onClick = onClick),
+            contentAlignment = Alignment.Center,
+        ) { label(Modifier) }
+    }
 }
 
 /** 空态 / 错误态 / 加载态的居中说明。 */
@@ -76,10 +99,13 @@ internal fun CenterMessage(
     detail: String? = null,
     isError: Boolean = false,
     action: String? = null,
+    /** 空态 / 错误态的小插画；加载中这类一闪而过的状态不带。 */
+    art: FilesArt? = null,
     onAction: () -> Unit = {},
 ) {
     Box(modifier.fillMaxSize().padding(24.dp), contentAlignment = Alignment.Center) {
         Column(horizontalAlignment = Alignment.CenterHorizontally) {
+            if (art != null) FilesIllustration(art, isError, Modifier.padding(bottom = 6.dp))
             Text(
                 title,
                 style = MaterialTheme.typography.bodyLarge,

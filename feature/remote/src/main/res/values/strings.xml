@@ -53,4 +53,16 @@
     <string name="remote_hint_mac_low">" (16-bit colour ZRLE)"</string>
     <string name="remote_hint_mac_same_as_lossless">" (Mac doesn\'t support Tight; in practice the same as Lossless)"</string>
     <string name="remote_clipboard_mac_unsupported">macOS Screen Sharing doesn\'t support the VNC clipboard (the Mac never sends what you copy, and sending text to it clears the Mac\'s clipboard), so nothing is synced. To get text from this device across, use \"Type it out\".</string>
+    <string name="remote_disconnected_title">The remote desktop was disconnected</string>
+    <string name="remote_disconnected_hint">Reconnect to try again. If it keeps failing, check the address, port and credentials under \"Edit connection\".</string>
+    <string name="remote_hint_missing_component">RDP needs its native component. Import a component pack to continue.</string>
+    <string name="remote_edit_connection">Edit connection</string>
+    <string name="remote_a11y_back">Back</string>
+    <string name="remote_a11y_show_toolbar">Show toolbar</string>
+    <string name="remote_a11y_left">Left arrow</string>
+    <string name="remote_a11y_up">Up arrow</string>
+    <string name="remote_a11y_down">Down arrow</string>
+    <string name="remote_a11y_right">Right arrow</string>
+    <string name="remote_a11y_sticky_on">held</string>
+    <string name="remote_a11y_sticky_off">not held</string>
 </resources>

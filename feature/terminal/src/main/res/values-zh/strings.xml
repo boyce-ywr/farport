@@ -16,4 +16,25 @@
     <string name="term_close">关闭</string>
     <string name="term_paste">粘贴</string>
     <string name="term_reconnecting">重新连接…</string>
+    <string name="term_a11y_back">返回</string>
+    <string name="term_a11y_font_smaller">减小字号</string>
+    <string name="term_a11y_font_larger">增大字号</string>
+    <string name="term_a11y_close_session">关闭这个会话</string>
+    <string name="term_a11y_keyboard">显示键盘</string>
+    <string name="term_a11y_left">左方向键</string>
+    <string name="term_a11y_up">上方向键</string>
+    <string name="term_a11y_down">下方向键</string>
+    <string name="term_a11y_right">右方向键</string>
+    <string name="term_a11y_page_up">上翻页</string>
+    <string name="term_a11y_page_down">下翻页</string>
+    <string name="term_a11y_key_bar">终端快捷键条</string>
+    <string name="term_a11y_sticky_on">已按下，作用于下一个按键</string>
+    <string name="term_a11y_sticky_off">未按下</string>
+    <string name="term_disconnected_title">会话断开了</string>
+    <string name="term_ended_title">会话已结束</string>
+    <string name="term_ended_detail">shell 正常退出了。</string>
+    <string name="term_disconnected_hint">屏幕上的内容都还在。可以重连接着用，或者关闭这个会话。</string>
+    <string name="term_edit_connection">编辑连接</string>
+    <string name="term_close_session">关闭会话</string>
+    <string name="term_view_output">看输出</string>
 </resources>

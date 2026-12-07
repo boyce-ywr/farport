@@ -65,6 +65,7 @@ fun HomeScreen(
     onStorageGranted: () -> Unit,
     onTreePicked: (Uri) -> Unit,
     onDismissStoragePrompt: () -> Unit,
+    localShell: String,
 ) {
     val scheme = MaterialTheme.colorScheme
     LazyColumn(
@@ -108,7 +109,7 @@ fun HomeScreen(
                                 overflow = TextOverflow.Ellipsis,
                             )
                         }
-                        TextAction(tx(R.string.close), onClick = onCloseFiles)
+                        TextAction(tx(R.string.close), description = tx(R.string.a11y_close_files), onClick = onCloseFiles)
                     }
                 }
             }
@@ -125,13 +126,13 @@ fun HomeScreen(
             }
         }
         items(trees, key = { "tree:" + it.uri }) { t ->
-            ListCard(onClick = { onOpenTree(t) }) {
+            ListCard(onClick = { onOpenTree(t) }, clickLabel = tx(R.string.a11y_open)) {
                 ProtocolBadge(tx(R.string.badge_dir))
                 Column(Modifier.weight(1f)) {
                     Text(t.label, style = MaterialTheme.typography.bodyMedium, color = scheme.onSurface, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     Text(tx(R.string.granted_folder_saf), style = MaterialTheme.typography.bodySmall, color = scheme.onSurfaceVariant)
                 }
-                TextAction(tx(R.string.remove)) { onForgetTree(t) }
+                TextAction(tx(R.string.remove), description = tx(R.string.a11y_remove_folder, t.label)) { onForgetTree(t) }
             }
         }
         item {
@@ -139,14 +140,24 @@ fun HomeScreen(
                 ProtocolBadge(tx(R.string.badge_term))
                 Column(Modifier.weight(1f)) {
                     Text(tx(R.string.local_shell), style = MaterialTheme.typography.bodyMedium, color = scheme.onSurface)
-                    Text("/system/bin/sh", style = MaterialTheme.typography.bodySmall.copy(fontFamily = MonoFamily), color = scheme.onSurfaceVariant)
+                    Text(localShell, style = MaterialTheme.typography.bodySmall.copy(fontFamily = MonoFamily), color = scheme.onSurfaceVariant)
                 }
             }
         }
 
-        item { SectionTitle(tx(R.string.connect)) }
+        item { SectionTitle(tx(R.string.section_connections)) }
+        if (hosts.isEmpty()) {
+            item(key = "no-hosts") {
+                EmptyState(
+                    Art.Connections,
+                    title = tx(R.string.home_no_connections_title),
+                    detail = tx(R.string.home_no_connections_detail),
+                )
+            }
+        }
         items(hosts, key = { it.id }) { h ->
-            ListCard(onClick = { onConnect(h) }) {
+            val hostName = h.name.ifBlank { h.host }
+            ListCard(onClick = { onConnect(h) }, clickLabel = tx(R.string.connect)) {
                 ProtocolBadge(h.protocol.label)
                 Column(Modifier.weight(1f)) {
                     Text(h.name.ifBlank { h.host }, style = MaterialTheme.typography.bodyMedium, color = scheme.onSurface, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -163,8 +174,8 @@ fun HomeScreen(
                         overflow = TextOverflow.Ellipsis,
                     )
                 }
-                if (h.protocol == Protocol.Ssh) TextAction(tx(R.string.badge_files)) { onSftp(h) }
-                TextAction(tx(R.string.edit)) { onEditHost(h) }
+                if (h.protocol == Protocol.Ssh) TextAction(tx(R.string.badge_files), description = tx(R.string.a11y_host_files, hostName)) { onSftp(h) }
+                TextAction(tx(R.string.edit), description = tx(R.string.a11y_edit_host, hostName)) { onEditHost(h) }
             }
         }
         item {
@@ -197,7 +208,7 @@ private fun ProtocolBadge(text: String, dimmed: Boolean = false) {
 @Composable
 private fun SessionRow(s: ActiveSession, onOpen: () -> Unit, onClose: () -> Unit) {
     val (dot, label) = sessionStatus(s)
-    ListCard(onClick = onOpen) {
+    ListCard(onClick = onOpen, clickLabel = tx(R.string.a11y_open)) {
         StatusDot(dot)
         Spacer(Modifier.width(10.dp))
         Column(Modifier.weight(1f)) {
@@ -210,6 +221,6 @@ private fun SessionRow(s: ActiveSession, onOpen: () -> Unit, onClose: () -> Unit
                 overflow = TextOverflow.Ellipsis,
             )
         }
-        TextAction(tx(R.string.close), onClick = onClose)
+        TextAction(tx(R.string.close), description = tx(R.string.a11y_close_session, s.displayName), onClick = onClose)
     }
 }

@@ -220,4 +220,10 @@
     <string name="fm_reading_2">正在读取…</string>
     <string name="fm_go_to_which_line">跳到第几行</string>
     <string name="fm_goto_confirm">跳转</string>
+    <string name="fm_a11y_back">返回</string>
+    <string name="fm_a11y_close_tab">关闭位置 %1$s</string>
+    <string name="fm_a11y_add_location">打开新的位置</string>
+    <string name="fm_a11y_open">打开</string>
+    <string name="fm_a11y_select">选中</string>
+    <string name="fm_empty_folder_detail">这里还什么都没有。可以用「新建」建一个文件夹，或者把文件粘贴进来。</string>
 </resources>

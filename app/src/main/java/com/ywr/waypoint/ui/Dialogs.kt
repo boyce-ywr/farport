@@ -7,29 +7,23 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.DialogProperties
 import com.ywr.waypoint.core.ssh.HostKeyDecision
-import com.ywr.waypoint.data.Settings
 import com.ywr.waypoint.session.UiInteraction
 import com.ywr.waypoint.ui.theme.MonoFamily
 
@@ -157,44 +151,5 @@ private fun CertificateDialog(p: UiInteraction.Prompt.Certificate) {
         },
         confirmButton = { TextButton({ p.result.complete(true) }) { Text(if (changed) tx(R.string.replace_and_trust) else tx(R.string.trust_and_remember)) } },
         dismissButton = { TextButton({ p.result.complete(false) }) { Text(tx(R.string.reject)) } },
-    )
-}
-
-@Composable
-fun SettingsDialog(settings: Settings, onRdpComponent: () -> Unit, onDismiss: () -> Unit) {
-    var rows by remember { mutableIntStateOf(settings.scrollbackRows) }
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text(tx(R.string.settings)) },
-        text = {
-            Column {
-                Text(tx(R.string.scrollback_lines_applies_to_new_sessions), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                Settings.SCROLLBACK_CHOICES.forEach { n ->
-                    Row(
-                        Modifier.fillMaxWidth().selectable(rows == n, role = Role.RadioButton) { rows = n },
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        RadioButton(rows == n, onClick = null, modifier = Modifier.padding(10.dp))
-                        Text(
-                            tx(R.string.scrollback_lines_fmt).format(n) + if (n == 50_000) tx(R.string.default_suffix) else "",
-                            color = MaterialTheme.colorScheme.onSurface,
-                        )
-                    }
-                }
-                Text(
-                    tx(R.string.each_line_takes_about_10_bytes),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-                TextButton(onClick = onRdpComponent) { Text(tx(R.string.rdp_component_version_import_override_pack)) }
-            }
-        },
-        confirmButton = {
-            TextButton({
-                settings.scrollbackRows = rows
-                onDismiss()
-            }) { Text(tx(R.string.save)) }
-        },
-        dismissButton = { TextButton(onDismiss) { Text(tx(R.string.cancel)) } },
     )
 }

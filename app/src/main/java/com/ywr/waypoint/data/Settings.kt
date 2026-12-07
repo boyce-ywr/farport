@@ -1,0 +1,128 @@
+package com.ywr.waypoint.data
+
+import android.content.SharedPreferences
+import androidx.compose.runtime.mutableStateOf
+import com.ywr.waypoint.core.base.ProxyConfig
+import com.ywr.waypoint.core.base.ProxyType
+import kotlin.reflect.KProperty
+
+/** 设置的落盘接口：真机上是 SharedPreferences（[PrefsStore]），单测里是内存表。 */
+interface KeyValueStore {
+    fun getString(key: String): String?
+    fun putString(key: String, value: String?)
+}
+
+class PrefsStore(private val prefs: SharedPreferences) : KeyValueStore {
+    /** M1–M3 把字号存成 float、行数存成 int、开关存成 boolean；这里统一按字符串读写，旧值照样认。 */
+    override fun getString(key: String): String? = prefs.all[key]?.toString()
+
+    override fun putString(key: String, value: String?) {
+        // 旧版本可能用别的类型存过同一个键：先 remove 再 put，避免类型冲突
+        prefs.edit().remove(key).apply { if (value != null) putString(key, value) }.apply()
+    }
+}
+
+class MemoryStore(val map: MutableMap<String, String> = HashMap()) : KeyValueStore {
+    override fun getString(key: String): String? = map[key]
+    override fun putString(key: String, value: String?) {
+        if (value == null) map.remove(key) else map[key] = value
+    }
+}
+
+enum class ThemeMode { System, Dark, Light }
+
+/** 等宽字体（终端、代码、地址共用，见 Theme.kt 的 MonoFamily）。 */
+enum class MonoFont { System, Serif, Custom }
+
+/**
+ * 全局设置（M4）。每一项都是「内存里的 Compose 状态 + 立刻写盘」：界面读它会自动重组，
+ * 进程重启后从 [store] 读回来。非法的存量值（手改、旧版本）一律回落到默认值，不抛异常。
+ */
+class Settings(private val store: KeyValueStore) {
+
+    private inner class Pref<T>(private val key: String, private val parse: (String?) -> T, private val format: (T) -> String?) {
+        private val state = mutableStateOf(parse(store.getString(key)))
+        operator fun getValue(thisRef: Any?, property: KProperty<*>): T = state.value
+        operator fun setValue(thisRef: Any?, property: KProperty<*>, value: T) {
+            // 写进去的值也过一遍 parse：越界的会被钳到合法范围
+            val clean = parse(format(value))
+            state.value = clean
+            store.putString(key, format(clean))
+        }
+    }
+
+    private fun bool(key: String, default: Boolean) =
+        Pref(key, { it?.toBooleanStrictOrNull() ?: default }, { it.toString() })
+
+    private inline fun <reified E : Enum<E>> enumPref(key: String, default: E) =
+        Pref(key, { v -> enumValues<E>().firstOrNull { it.name == v } ?: default }, { it.name })
+
+    // ── 外观 ──
+    var theme: ThemeMode by enumPref("theme", ThemeMode.System)
+
+    /** `system` / `zh` / `en`（见 AppLocale）。 */
+    var language: String by Pref("language", { if (it in LANGUAGES) it!! else LANGUAGE_SYSTEM }, { it })
+
+    // ── 终端 ──
+    var monoFont: MonoFont by enumPref("mono_font", MonoFont.System)
+
+    /** 导入的字体文件原来的名字（只用于显示；文件本体在 filesDir/fonts 下）。 */
+    var customFontName: String by Pref("mono_font_name", { it.orEmpty() }, { it })
+
+    var fontSizeSp: Float by Pref(
+        "font_size",
+        { (it?.toFloatOrNull() ?: DEFAULT_FONT_SP).coerceIn(MIN_FONT_SP, MAX_FONT_SP) },
+        { it.toString() },
+    )
+
+    /** scrollback 行数上限（新会话生效）。只接受 [SCROLLBACK_CHOICES] 里的值。 */
+    var scrollbackRows: Int by Pref(
+        "scrollback",
+        { v -> v?.toIntOrNull()?.takeIf { it in SCROLLBACK_CHOICES } ?: DEFAULT_SCROLLBACK },
+        { it.toString() },
+    )
+
+    /** 本地 shell 的可执行文件（绝对路径）。 */
+    var localShell: String by Pref(
+        "local_shell",
+        { v -> v?.trim()?.takeIf { it.startsWith("/") && it.length > 1 } ?: DEFAULT_SHELL },
+        { it },
+    )
+
+    // ── 远程桌面 ──
+    /** RDP 默认画质：`Low`（出厂，D14）或 `High`。连接没有单独选过画质时用它。 */
+    var rdpDefaultQuality: String by Pref("rdp_quality", { if (it == "High") "High" else "Low" }, { it })
+
+    // ── 网络 ──
+    var proxyType: ProxyType by enumPref("proxy_type", ProxyType.None)
+    var proxyHost: String by Pref("proxy_host", { it?.trim().orEmpty() }, { it })
+    var proxyPort: Int by Pref("proxy_port", { v -> v?.toIntOrNull()?.takeIf { it in 1..65535 } ?: 0 }, { it.toString() })
+    var proxyBypassLocal: Boolean by bool("proxy_bypass_lan", true)
+
+    /** 当前的代理配置（SSH 与远程桌面每次连接时现取）。 */
+    val proxy: ProxyConfig get() = ProxyConfig(proxyType, proxyHost, proxyPort, proxyBypassLocal)
+
+    // ── 其它 ──
+    /** 凭据是否挂了生物识别锁（存储层的 protectNewSecrets 跟着它走）。 */
+    var biometricLock: Boolean by bool("biometric_lock", false)
+
+    /** 用户在首页点过「以后再说」，不再主动弹存储授权引导。 */
+    var storagePromptDismissed: Boolean by bool("storage_prompt_dismissed", false)
+
+    /** 首次启动引导走完（或跳过）了。 */
+    var onboardingDone: Boolean by bool("onboarding_done", false)
+
+    companion object {
+        const val LANGUAGE_SYSTEM = "system"
+        val LANGUAGES = listOf(LANGUAGE_SYSTEM, "zh", "en")
+
+        const val MIN_FONT_SP = 8f
+        const val MAX_FONT_SP = 28f
+        const val DEFAULT_FONT_SP = 13f
+
+        val SCROLLBACK_CHOICES = listOf(10_000, 50_000, 100_000, 200_000)
+        const val DEFAULT_SCROLLBACK = 50_000
+
+        const val DEFAULT_SHELL = "/system/bin/sh"
+    }
+}

@@ -33,6 +33,8 @@ import com.ywr.waypoint.feature.remote.RemoteRoute
 import com.ywr.waypoint.feature.remote.VncRemote
 import com.ywr.waypoint.feature.remote.VncSecrets
 import android.os.Build
+import com.ywr.waypoint.core.base.NetRoute
+import com.ywr.waypoint.core.base.WpLog
 import java.io.File
 import java.util.UUID
 
@@ -78,9 +80,17 @@ class SessionManager(
     /** RDP 组件（libwaypoint-rdp.so）：APK 内置或按需安装的组件包。 */
     val rdpLibrary = RdpLibrary(File(app.filesDir, "rdp"), Build.SUPPORTED_ABIS.firstOrNull() ?: "arm64-v8a")
 
-    /** 经 [via] 这台 SSH 主机的隧道；[via] 为 null 时直连。 */
+    /** 设置页的代理：每次连接时现取当前配置（改了设置不用重启应用）。SSH 与远程桌面共用。 */
+    private val proxyRoute = NetRoute.viaProxy { settings.proxy }
+
+    /** 经 [via] 这台 SSH 主机的隧道；[via] 为 null 时直连（开了代理就经代理）。 */
     private fun routeFor(via: HostProfile?): RemoteRoute {
-        if (via == null) return RemoteRoute.DIRECT
+        if (via == null) {
+            return RemoteRoute { host, port, _ ->
+                val link = proxyRoute.open(host, port)
+                RemoteLink(link.host, link.port) { link.close() }
+            }
+        }
         val conn = connectionFor(via)
         return RemoteRoute { host, port, onStep ->
             val t = conn.openTunnel(host, port, onStep)
@@ -105,6 +115,7 @@ class SessionManager(
             port = host.port,
             ardUser = host.username.ifBlank { null },
             initialQuality = runCatching { RemoteQuality.valueOf(host.remote.effectiveQuality(host.protocol)) }.getOrDefault(RemoteQuality.High),
+            // 经 SSH 隧道时代理用在 SSH 那一段上，隧道里面不再套代理
             route = routeFor(via),
             tunnelled = via != null,
             secrets = object : VncSecrets {
@@ -126,7 +137,7 @@ class SessionManager(
             width = w, height = h, scalePercent = r.scalePercent,
             security = runCatching { RdpSecurity.valueOf(r.security) }.getOrDefault(RdpSecurity.Auto),
             // D14：RDP 默认「低」（16 位色、不开 GFX）；只有明确选了「高」才 32 位 + GFX
-            colorDepth = if (r.effectiveQuality(Protocol.Rdp) == RemoteQuality.High.name) 32 else 16,
+            colorDepth = if (r.effectiveQuality(Protocol.Rdp, settings.rdpDefaultQuality) == RemoteQuality.High.name) 32 else 16,
         )
         val desktop = RdpRemote(
             displayName = host.name.ifBlank { host.address },
@@ -145,6 +156,7 @@ class SessionManager(
 
     private fun addRemote(hostId: String, desktop: RemoteDesktop): ActiveSession {
         val s = ActiveSession.Remote(UUID.randomUUID().toString(), hostId, desktop)
+        WpLog.event("session", "open", "kind" to desktop.protocolLabel, "sessions" to sessions.size + 1)
         sessions += s
         updateService()
         desktop.start()
@@ -152,7 +164,7 @@ class SessionManager(
     }
 
     fun openLocal(): ActiveSession {
-        val shell = LocalShellSession(File(app.filesDir, "home"))
+        val shell = LocalShellSession(File(app.filesDir, "home"), shell = settings.localShell)
         return add(null, TerminalController(shell, settings.scrollbackRows))
     }
 
@@ -171,7 +183,7 @@ class SessionManager(
             conn.close()
         }
         val target = SshTarget(host.host, host.port, host.username)
-        val conn = SshConnection(target, knownHosts, interaction, authProvider = { authFor(host, target) })
+        val conn = SshConnection(target, knownHosts, interaction, authProvider = { authFor(host, target) }, route = proxyRoute)
         connections[host.id] = host to conn
         return conn
     }
@@ -217,6 +229,7 @@ class SessionManager(
 
     private fun add(hostId: String?, controller: TerminalController): ActiveSession {
         val s = ActiveSession.Terminal(UUID.randomUUID().toString(), hostId, controller)
+        WpLog.event("session", "open", "kind" to if (hostId == null) "local" else "ssh", "sessions" to sessions.size + 1)
         sessions += s
         updateService()
         return s
@@ -225,6 +238,7 @@ class SessionManager(
     fun close(id: String) {
         val s = get(id) ?: return
         sessions.remove(s)
+        WpLog.event("session", "close", "sessions" to sessions.size)
         when (s) {
             is ActiveSession.Terminal -> s.controller.close()
             // 远程桌面的关闭要等原生线程退出，不放在主线程
