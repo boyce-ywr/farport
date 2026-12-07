@@ -159,11 +159,11 @@ private fun CertificateDialog(p: UiInteraction.Prompt.Certificate) {
 }
 
 @Composable
-fun SettingsDialog(settings: Settings, onDismiss: () -> Unit) {
+fun SettingsDialog(settings: Settings, onRdpComponent: () -> Unit, onDismiss: () -> Unit) {
     var rows by remember { mutableIntStateOf(settings.scrollbackRows) }
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("终端设置") },
+        title = { Text("设置") },
         text = {
             Column {
                 Text("回滚行数（scrollback，新会话生效）", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -184,6 +184,7 @@ fun SettingsDialog(settings: Settings, onDismiss: () -> Unit) {
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
+                TextButton(onClick = onRdpComponent) { Text("RDP 组件（版本 / 导入覆盖包）…") }
             }
         },
         confirmButton = {

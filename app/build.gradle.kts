@@ -62,13 +62,16 @@ android {
         targetCompatibility = JavaVersion.VERSION_17
     }
 
-    // RDP 组件（libwaypoint-rdp.so）默认不进 APK（D7/D10）。联调或量「含 RDP」体积时：
-    //   third_party/freerdp/build.sh && ./gradlew :app:assembleDebug -Pwaypoint.rdp.bundle=true
-    if (providers.gradleProperty("waypoint.rdp.bundle").orNull == "true") {
-        sourceSets.getByName("main").jniLibs.directories += "../third_party/freerdp/out/jniLibs"
-        // 压缩存放（安装时解出）：6 MB 的 so 在 APK 里只占约 2.4 MB；代价是安装时多占一份解压后的空间
-        packaging.jniLibs.useLegacyPackaging = true
-    }
+    // RDP 的 libwaypoint-rdp.so（D14）：release 默认打进 APK（abiFilters 只留 arm64-v8a），
+    // debug 只有加 -Pwaypoint.rdp.bundle=true 才带（arm64 + x86_64，给 redroid 联调）。
+    // so 由 third_party/freerdp/build.sh 产出到 out/jniLibs（不进仓库）；缺了 release 直接失败，避免悄悄打出没有 RDP 的包。
+    // 确实要打不含 RDP 的 release（量体积）时：-Pwaypoint.rdp.bundle=false
+    val rdpJniLibs = "../third_party/freerdp/out/jniLibs"
+    val rdpBundle = providers.gradleProperty("waypoint.rdp.bundle").orNull
+    if (rdpBundle != "false") sourceSets.getByName("release").jniLibs.directories += rdpJniLibs
+    if (rdpBundle == "true") sourceSets.getByName("debug").jniLibs.directories += rdpJniLibs
+    // 压缩存放（安装时解出）：6 MB 的 so 在 APK 里只占约 2.4 MB
+    packaging.jniLibs.useLegacyPackaging = true
 
     packaging {
         resources.excludes += setOf(
@@ -103,4 +106,15 @@ dependencies {
     implementation("androidx.biometric:biometric:1.4.0")
 
     debugImplementation("androidx.compose.ui:ui-tooling")
+}
+// release 要带 RDP 时，先确认 so 已经编好（否则 R8/打包都会成功，但装上去 RDP 用不了）
+if (providers.gradleProperty("waypoint.rdp.bundle").orNull != "false") {
+    val rdpSo = rootProject.file("third_party/freerdp/out/jniLibs/arm64-v8a/libwaypoint-rdp.so")
+    tasks.matching { it.name == "preReleaseBuild" }.configureEach {
+        doFirst {
+            check(rdpSo.isFile) {
+                "缺少 ${rdpSo.path}：先运行 third_party/freerdp/build.sh arm64-v8a（或加 -Pwaypoint.rdp.bundle=false 打不含 RDP 的包）"
+            }
+        }
+    }
 }

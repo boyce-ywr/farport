@@ -1,6 +1,15 @@
 # M3：远程桌面（VNC + RDP）
 
-分支 `feat/m3-remote`（从 `feat/m2-files` 尖端切出）。`DECISIONS.md` 没有改动。
+分支 `feat/m3-remote`（从 `feat/m2-files` 尖端切出）。本分支没有改 `DECISIONS.md`；M3 的追加决策是 owner 在 master 上写的 D14（RDP so 默认打包、RDP 画质默认低、内存口径），本文按 D14 执行。
+
+## D10 红线在 M3 的口径（D14）
+
+| 红线 | 口径 | 现状 |
+| --- | --- | --- |
+| release APK ≤ 15 MB | **默认就含 arm64 的 RDP so**（压缩存放）一起算 | 5,126,670 B ✅ |
+| 远控内存峰值 ≤ 300 MB（1080p） | **只管 VNC 与 RDP 画质「低」**（RDP 默认就是「低」） | VNC 211 MB（release）、RDP 低 211–218 MB（debug）✅ |
+| RDP 画质「高」（32 位 + RDPGFX） | **放宽到 ≤ 350 MB，且必须真机复核**；用户选它时界面给出内存 / 流量提示 | 326–330 MB（debug、x86_64 宿主 32 核，见下）⚠️ 待真机 |
+| 远控 1080p@30fps | 靶机 15 Hz 测不了，只给「每秒更新数 + 单帧耗时」 | 需真机 |
 
 ## 模块
 
@@ -78,12 +87,14 @@
 构建、编进去了什么、组件包怎么来：见 [`third_party/freerdp/README.md`](../third_party/freerdp/README.md)。要点：
 
 - 一个 `libwaypoint-rdp.so`（arm64 6.0 MB，组件包 2.4 MB），只依赖系统库
-- **主 APK 不带**：首次连接 RDP 时提示「安装 RDP 组件」——从文件导入 `rdp-pack-<abi>.zip`，或从可配置的地址下载；整包 sha256 必须在白名单里
+- **release 默认打进 APK**（D14；arm64-v8a，压缩存放，APK 里约 2.4 MB），装完就能用 RDP，没有额外步骤；so 缺失时 `assembleRelease` 直接失败并提示先跑 `build.sh`
+- 组件包导入只是**覆盖路径**（设置 → RDP 组件 → 导入组件包）：不重装 APK 就换 so；导入的包优先于 APK 自带的，整包 sha256 必须在白名单里；可以一键移除覆盖包
+- debug 包默认不带 so；加 `-Pwaypoint.rdp.bundle=true` 时带 arm64 + x86_64（redroid 联调）
 - 参数用 FreeRDP 自己的命令行解析（`RdpArgs.build`，有单测），密码不进参数表：以 UTF-8 字节单独传入 native、设置后清零
 - 证书：FreeRDP 回调 → `RemotePrompts.confirmCertificate`，按主机配置 id 记指纹（经 SSH 隧道时本地端口每次不同，不能用 FreeRDP 自己按 host:port 的记录）
 - 键盘：可打印字符发 Unicode 键盘事件；按着 Ctrl/Alt/Win 时 ASCII 改发 US 布局扫描码（否则 Ctrl+C 之类快捷键在 Windows 上不生效）；
   服务端不收 Unicode 事件时（FreeRDP shadow 就不收）全部按扫描码发
-- 画质：高 = 32 位色 + RDPGFX（`/gfx:small-cache`）；低 = 16 位色、不开图形管线
+- 画质：**默认「低」** = 16 位色、不开图形管线；「高」= 32 位色 + RDPGFX（`/gfx:small-cache`），编辑器与会话里选它时都有内存 / 流量提示
 
 ### 联调时才发现、已经修掉的问题
 
@@ -135,8 +146,8 @@ SSH 隧道联调用 M1 的 sshd（`/usr/sbin/sshd -f ~/.cache/waypoint-rig/sshd_
 ./gradlew :core:vnc:testDebugUnitTest :core:rdp:testDebugUnitTest :feature:remote:testDebugUnitTest :core:ssh:testDebugUnitTest
 third_party/freerdp/build.sh                                        # 产出 so 与组件包
 ./gradlew :app:assembleDebug -Pwaypoint.rdp.bundle=true             # 联调包（含 x86_64 的 RDP so）
-./gradlew :app:assembleRelease                                      # 体积：不含 RDP
-./gradlew :app:assembleRelease -Pwaypoint.rdp.bundle=true           # 体积：含 RDP
+./gradlew :app:assembleRelease                                      # 默认含 arm64 RDP so
+./gradlew :app:assembleRelease -Pwaypoint.rdp.bundle=false          # 只为量「不含 RDP」的体积
 ```
 
 ### 单测（全部离线）
@@ -152,24 +163,25 @@ third_party/freerdp/build.sh                                        # 产出 so 
 
 | 项目 | 结果 | 红线 / 说明 |
 | --- | --- | --- |
-| release APK（arm64，不含 RDP） | **2,750,564 B**（M2 2,685,028，+65,536） | ≤ 15 MB |
-| release APK（含 RDP so，压缩存放） | **5,124,818 B**（+2,374,254） | RDP 增量 ≤ 6 MB ✅ |
-| 同上，so 不压缩存放（AGP 默认） | 8,778,090 B（+6,027,526，≈ 5.75 MiB） | 已改为打包 RDP 时压缩存放 |
-| RDP 组件包 | arm64 2,406,702 B / x86_64 2,641,928 B | 按需安装 |
+| **release APK（默认，含 arm64 RDP so）** | **5,126,670 B** | ≤ 15 MB ✅ |
+| release APK（`-Pwaypoint.rdp.bundle=false`，不含 RDP） | 2,720,064 B（M2 2,685,028） | 只用于对比 |
+| 对比：so 不压缩存放（AGP 默认） | 8,778,090 B | 已改为压缩存放 |
+| RDP 组件包（覆盖用） | arm64 2,406,702 B / x86_64 2,641,928 B | 可选 |
 | 冷启动（release，`am start -W`，5 次） | 281–293 ms | ≤ 700 ms |
 | VNC 画面 / 键盘 / 鼠标 | TigerVNC 1.15，1920×1080，VNC 密码：画面正确；软键盘 → xterm 回显；轻点 = 左键、长按 = 右键、拖动 = 左键拖动（xev 核对 `button 1/3`、拖动时 `state 0x100`）；适应 ↔ 1:1 | |
 | VNC 经 SSH 隧道 | 经 172.17.0.1:2232 的 sshd 转发到 5921：连上、画面正常 | |
 | RDP 画面 / 键盘 / 鼠标 | FreeRDP shadow 3.33.1（共享同一个 X 桌面），NLA：证书确认 → 登录框 → 画面；`echo rdp-input-ok $((6*7))` 正确回显（扫描码路径，含 Shift 字符）；长按右键 / 轻点左键（xev 核对） | 不是真 Windows |
-| RDP 组件包「从文件导入」 | 系统文件选择器选 `rdp-pack-x86_64.zip` → 校验 → `System.load(filesDir/…)` 成功 → 自动接着登录 | 下载路径未验证（见下） |
+| RDP 随 APK 的 so | 没有任何组件包时首次连接直接加载 APK 里的 so（`lib/x86_64/libwaypoint-rdp.so`），不再提示安装 | |
+| RDP 组件包覆盖 | 系统文件选择器选 `rdp-pack-x86_64.zip` → 校验 → `System.load(filesDir/…)` 成功（优先于 APK 自带）；「移除覆盖包」后回到 APK 自带 | |
 | VNC 1080p 内存（**release**） | 静止 PSS 121–130 MB；3 个 `x11perf -putimage500` + 换背景色压测时峰值 **211 MB** | ≤ 300 MB ✅ |
-| RDP 1080p 内存（debug，x86_64），画质「低」 | 压测峰值 **218 MB**（Native heap ≈ 110 MB） | ✅ |
-| RDP 1080p 内存（debug，x86_64），画质「高」（GFX） | 压测峰值 **326–330 MB**（Native heap 243–297 MB）；关掉 FreeRDP 的编解码线程池时 298 MB | **超线，见「需要 owner 裁决」** |
+| RDP 1080p 内存（debug，x86_64），画质「低」（默认） | 压测峰值 **211–218 MB**（Native heap ≈ 110 MB） | ≤ 300 MB ✅ |
+| RDP 1080p 内存（debug，x86_64），画质「高」（GFX） | 压测峰值 **326–330 MB**（Native heap 243–297 MB）；试验性关掉 FreeRDP 的编解码线程池时 298 MB | ≤ 350 MB（D14 放宽）✅，**需真机复核** |
 | 每秒画面更新（压测时） | VNC 65–67 次/秒（本机回环）；RDP 高 32 次/秒、低 16 次/秒 | 靶机 15 Hz 刷新，只能看更新数与单帧耗时 |
 | 单帧绘制（`dumpsys gfxinfo`） | VNC（release）309 帧 janky 0%，p50 6 / p90 8 / p99 10 ms；RDP（debug）311 帧 janky 0%，p50 8 / p90 10 / p99 11 ms | 30 fps = 33 ms |
 | 解码吞吐（JVM，宿主 CPU） | 1080p ZRLE 整屏 8.4 ms/帧；1080p Tight JPEG（ImageIO）39.5 ms/帧 | Android 上 JPEG 走 libjpeg-turbo，应更快；**需真机确认** |
 
 截图在 [`m3-shots/`](m3-shots/)：深色 `home-dark` `editor-vnc-dark` `vnc-first`（适应）`vnc-1to1` `vnc-keyboard-dark`（软键盘 + 扩展键）
-`vnc-quality-dark` `vnc-clipboard-dialog` `vnc-via-ssh` `vnc-password-prompt` `rdp-cert-dark` `rdp-first` `rdp-typed` `rdp-not-installed` `rdp-install-dialog`；
+`vnc-quality-dark` `vnc-clipboard-dialog` `vnc-via-ssh` `vnc-password-prompt` `rdp-cert-dark` `rdp-first` `rdp-typed` `rdp-quality-dialog-dark`（默认低画质 + 高画质提示）`rdp-component-dark`（设置 → RDP 组件）；
 浅色 `home-light` `editor-rdp-light` `editor-vnc-tunnel-light` `vnc-session-light` `vnc-clipboard-light` `rdp-login-light` `rdp-session-light`。
 
 ## 未验证项（明确列出，没有假装测过）
@@ -177,24 +189,26 @@ third_party/freerdp/build.sh                                        # 产出 so 
 1. **ARD（macOS 屏幕共享）**：只有离线测试；本机没有 macOS。
 2. **VeNCrypt / Tight 安全类型**：只对假服务端验证过（VeNCrypt 用的是真 TLS 握手）；没有对真实 VeNCrypt X509 服务端（如开了 X509 的 TigerVNC）或 TightVNC 服务端联调。
 3. **真 Windows RDP**：只对 FreeRDP shadow（NLA）联调过；Windows 的 CredSSP/NLA、RemoteFX Progressive、Windows 的剪贴板格式、`DesktopResize` 都没有实机验证。
-4. **arm64 上的 RDP so**：编译、链接、符号导出都检查过，但只在 x86_64 redroid 上跑过；arm64 组件包没有在真机上加载过。
+4. **arm64 上的 RDP so**：编译、链接、符号导出都检查过，release 包里也确实带着它，但只在 x86_64 redroid 上跑过；arm64 的 so 没有在真机上加载过。
 5. **剪贴板端到端**：VNC 的 ServerCutText / ClientCutText 只有协议层单测；在 redroid 上从 xterm 选中文字没有触发 TigerVNC 发 ServerCutText（原因没查清：可能是 TigerVNC 1.15 对不支持扩展剪贴板的客户端只同步 CLIPBOARD 而不是 PRIMARY，靶机里没有能写 CLIPBOARD 的工具）；RDP cliprdr 没有端到端验证。
 6. **双指捏合 / 双指平移 / 滚轮**：`adb shell input` 打不出多点触控，只有视口的单测；外接鼠标 / 外接键盘没有真设备验证；中文输入法组字只看过代码路径。
 7. **1080p@30fps 与真机内存**：靶机只有 15 Hz、且是 32 核 x86 宿主；帧率只有「每秒更新数 + 单帧耗时」的间接数据。RDP 内存是 debug 包的数据。
-8. **组件包下载**：默认地址指向本仓库 release，但仓库是私有的、release 资产也还没上传，所以没有验证下载路径（导入路径验证过）。
+8. **RDP 画质「高」的真机内存**：靶机数据是 debug 包 + 32 核宿主（FreeRDP 线程池按核数开），D14 要求真机复核 ≤ 350 MB。
 
 ## 需要 owner 知道 / 裁决的
 
-- **RDP 画质「高」在靶机上 1080p 峰值 PSS 326–330 MB，超过 300 MB 红线。** 超出的部分是 FreeRDP 的 RDPGFX 解码上下文（Progressive/RemoteFX 每个线程一套瓦片缓冲，线程池按 CPU 核数开，宿主 32 核）
-  与 GFX 表面缓存；关掉线程池能到 298 MB，画质「低」（不开 GFX）是 218 MB。真机一般 8 核，预计会低不少，但没测。可选：
-  (a) 真机复测后再定；(b) 默认画质改成「低」；(c) 固定 FreeRDP 线程数（`FreeRDP_ThreadingFlags` 只能全关，要细调得改 FreeRDP 或加补丁）。目前默认是「高」。
-- **组件包托管**：需要一个手机能直接访问的下载地址（公开 release 或自己的服务器），或者就只用「从文件导入」。地址在设置里可改（`Settings.rdpPackUrl`）。
+- **RDP 画质「高」**：按 D14 已改为默认「低」、高画质放宽到 350 MB 待真机复核。超出 300 MB 的部分是 FreeRDP 的 RDPGFX 解码上下文
+  （Progressive/RemoteFX 每个线程一套瓦片缓冲，线程池按 CPU 核数开，宿主 32 核）与 GFX 表面缓存；真机一般 8 核，预计会低一些。
+  如果真机仍超 350 MB，可选：固定 FreeRDP 线程数（`FreeRDP_ThreadingFlags` 只能全关，要细调得给 FreeRDP 打补丁），或再缩小 GFX 缓存。
+- 组件包下载已删除（D14：私有仓库下载地址不成立）；只保留从文件导入的覆盖路径。
 - **`rdpdr` + `rdpsnd`(fake) 编进了 so**（原因见上），没有任何设备或声音被转发。
 - **单指拖动 = 鼠标拖动**，1:1 / 放大后平移要用双指。这是「直接点按」模式的常见做法；如果更想要「触控板模式」（单指移动指针、点按点击），可以加一个开关。
 - RDP 会话里把输入的密码留在内存里直到会话关闭（重连不再问）；认证失败时立即清掉。
 
 ## 已知限制
 
+0. **RDP 画质「高」**（32 位 + RDPGFX）1080p 内存峰值约 330 MB（靶机），超过 300 MB 的通用红线，按 D14 放宽到 350 MB 并待真机复核；
+   流量约为「低」的两倍。默认是「低」（约 220 MB），编辑器与会话里选「高」时都会提示。
 1. VNC 剪贴板只有标准 RFB（Latin-1），非 Latin-1 字符发过去变成「?」；没做 TigerVNC 的扩展剪贴板（UTF-8）。RDP 剪贴板是 UTF-16，没有这个问题。
 2. 不支持：VNC 的 ContinuousUpdates / Fence、SetDesktopSize（不会让远端改分辨率）、QEMU 扩展键事件、匿名 TLS 的 VeNCrypt、RA2 等 RealVNC 私有认证；
    RDP 的 H.264/AVC（没编 FFmpeg/OpenH264）、声音 / 麦克风、驱动器 / 打印机 / 智能卡重定向、RemoteApp、网关（RD Gateway）、Kerberos、多显示器、动态分辨率。

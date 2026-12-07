@@ -7,14 +7,14 @@ import java.security.MessageDigest
 import java.util.zip.ZipInputStream
 
 /**
- * libwaypoint-rdp.so 的来源与加载。主 APK 不带它（D7/D10：体积），三种来源按顺序找：
+ * libwaypoint-rdp.so 的来源与加载（D14：release 默认把 arm64 的 so 打进 APK）。按顺序找：
  *
- * 1. APK 里自带（调试包可以用 `-Pwaypoint.rdp.bundle=true` 打进去，或将来做成独立 ABI 包）→ `System.loadLibrary`
- * 2. 应用私有目录里已安装的「RDP 组件包」→ `System.load`
- * 3. 都没有：界面引导用户「下载」或「从文件导入」组件包（[install]）
+ * 1. 应用私有目录里导入过的「RDP 组件包」→ `System.load`：不重装 APK 就换 so 的覆盖路径
+ * 2. APK 自带（release 默认；debug 用 `-Pwaypoint.rdp.bundle=true`）→ `System.loadLibrary`
+ * 3. 都没有（打包时显式关掉了 RDP）：报「RDP 组件没有安装」，界面给出导入入口
  *
  * 组件包 = 只含 `libwaypoint-rdp.so` 的 zip，由 `third_party/freerdp/build.sh` 产出。
- * 安装时校验整包 SHA-256 必须在 [KNOWN_PACKS] 里（构建是可复现的，见 third_party/freerdp/README.md），
+ * 导入时校验整包 SHA-256 必须在 [KNOWN_PACKS] 里（构建是可复现的，见 third_party/freerdp/README.md），
  * 不认识的包一律拒绝——这是会被 dlopen 进进程的原生代码。
  */
 class RdpLibrary(
@@ -37,24 +37,26 @@ class RdpLibrary(
 
     val isInstalled: Boolean get() = installed.isFile
 
-    /** 尝试加载；已加载过直接返回。不抛异常。 */
+    /** 尝试加载；已加载过直接返回。不抛异常。同一进程只能加载一次（so 卸不掉），换包要重启应用。 */
     @Synchronized
     fun load(): Status {
         (status as? Status.Ready)?.let { return it }
+        var packError: String? = null
+        if (installed.isFile) {
+            try {
+                System.load(installed.absolutePath)
+                status = Status.Ready(RdpNative.nativeVersion(), SOURCE_PACK)
+                return status
+            } catch (e: UnsatisfiedLinkError) {
+                // 导入的包坏了 / 不兼容：退回 APK 自带的
+                packError = e.message
+            }
+        }
         status = try {
             System.loadLibrary(LIB_NAME)
-            Status.Ready(RdpNative.nativeVersion(), "APK 内置")
+            Status.Ready(RdpNative.nativeVersion(), SOURCE_APK)
         } catch (_: UnsatisfiedLinkError) {
-            if (!installed.isFile) {
-                Status.NotInstalled
-            } else {
-                try {
-                    System.load(installed.absolutePath)
-                    Status.Ready(RdpNative.nativeVersion(), "组件包")
-                } catch (e: UnsatisfiedLinkError) {
-                    Status.Failed("RDP 组件加载失败：${e.message}")
-                }
-            }
+            if (packError != null) Status.Failed("RDP 组件加载失败：$packError") else Status.NotInstalled
         }
         return status
     }
@@ -129,8 +131,8 @@ class RdpLibrary(
             Pack("x86_64", "811aafd9c929ce543b2983ee4107aac579c0f6c1dfa5c46693ba975cca665c12", FREERDP_VERSION, 2_641_928),
         )
 
-        /** 组件包的默认下载地址模板（`{abi}` 会被替换）；设置里可以改成自己的镜像。 */
-        const val DEFAULT_URL = "https://github.com/boyce-ywr/waypoint/releases/download/rdp-$FREERDP_VERSION/rdp-pack-{abi}.zip"
+        const val SOURCE_APK = "APK 内置"
+        const val SOURCE_PACK = "导入的组件包"
 
         fun packFileName(abi: String) = "rdp-pack-$abi.zip"
     }

@@ -12,6 +12,7 @@ import com.ywr.waypoint.core.ssh.SshShellSession
 import com.ywr.waypoint.core.ssh.SshTarget
 import com.ywr.waypoint.data.AuthMethod
 import com.ywr.waypoint.data.HostProfile
+import com.ywr.waypoint.data.Protocol
 import com.ywr.waypoint.data.KeyRepository
 import com.ywr.waypoint.data.Settings
 import com.ywr.waypoint.feature.terminal.LocalShellSession
@@ -101,7 +102,7 @@ class SessionManager(
             host = host.host,
             port = host.port,
             ardUser = host.username.ifBlank { null },
-            initialQuality = runCatching { RemoteQuality.valueOf(host.remote.quality) }.getOrDefault(RemoteQuality.High),
+            initialQuality = runCatching { RemoteQuality.valueOf(host.remote.effectiveQuality(host.protocol)) }.getOrDefault(RemoteQuality.High),
             route = routeFor(via),
             tunnelled = via != null,
             secrets = object : VncSecrets {
@@ -122,7 +123,8 @@ class SessionManager(
             host = host.host, port = host.port, username = host.username, domain = r.domain,
             width = w, height = h, scalePercent = r.scalePercent,
             security = runCatching { RdpSecurity.valueOf(r.security) }.getOrDefault(RdpSecurity.Auto),
-            colorDepth = if (r.quality == RemoteQuality.Low.name) 16 else 32,
+            // D14：RDP 默认「低」（16 位色、不开 GFX）；只有明确选了「高」才 32 位 + GFX
+            colorDepth = if (r.effectiveQuality(Protocol.Rdp) == RemoteQuality.High.name) 32 else 16,
         )
         val desktop = RdpRemote(
             displayName = host.name.ifBlank { host.address },

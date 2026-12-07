@@ -130,7 +130,7 @@ fun HostEditorScreen(
             keyId = keyId.takeIf { protocol == Protocol.Ssh && auth == AuthMethod.PublicKey },
             remote = if (protocol == Protocol.Ssh) RemoteOptions() else RemoteOptions(
                 viaHostId = viaHostId?.takeIf { id -> hosts.any { it.id == id && it.protocol == Protocol.Ssh } },
-                quality = quality, domain = domain.trim(), width = resolution.first, height = resolution.second,
+                quality = r0.copy(quality = quality).effectiveQuality(protocol), domain = domain.trim(), width = resolution.first, height = resolution.second,
                 scalePercent = scale, security = security,
             ),
         )
@@ -248,7 +248,7 @@ fun HostEditorScreen(
                 protocol = protocol,
                 sshHosts = hosts.filter { it.protocol == Protocol.Ssh && it.id != initial?.id },
                 viaHostId = viaHostId, onVia = { viaHostId = it },
-                quality = quality, onQuality = { quality = it },
+                quality = RemoteOptions(quality = quality).effectiveQuality(protocol), onQuality = { quality = it },
                 resolution = resolution, onResolution = { resolution = it },
                 scale = scale, onScale = { scale = it },
                 security = security, onSecurity = { security = it },
@@ -365,7 +365,13 @@ private fun RemoteOptionsEditor(
     if (protocol == Protocol.Vnc) {
         Choices("画质", listOf("Lossless" to "无损", "High" to "高", "Medium" to "中", "Low" to "低"), quality, onQuality)
     } else {
-        Choices("画质", listOf("High" to "高（32 位色 + 图形管线）", "Low" to "低（16 位色，省内存）"), quality, onQuality)
+        Choices("画质", listOf("Low" to "低（16 位色，默认）", "High" to "高（32 位色 + 图形管线）"), quality, onQuality)
+        if (quality == "High") {
+            Text(
+                "高画质帧率更高，但 1080p 时内存峰值约 330 MB（低画质约 220 MB），流量也大一倍。手机内存紧张时会被系统回收，建议只在需要看清细节时用。",
+                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error,
+            )
+        }
         Choices(
             "分辨率",
             listOf(0 to 0 to "跟随屏幕", 1920 to 1080 to "1920×1080", 2560 to 1440 to "2560×1440", 1600 to 900 to "1600×900", 1280 to 720 to "1280×720"),

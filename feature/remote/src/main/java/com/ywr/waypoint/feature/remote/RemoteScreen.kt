@@ -159,7 +159,7 @@ fun RemoteScreen(
                     Text(s.reason, color = MaterialTheme.colorScheme.onSurface, style = MaterialTheme.typography.bodyMedium)
                     Row {
                         if (s.reason == RdpRemote.NOT_INSTALLED && onInstallRdp != null) {
-                            Action("安装 RDP 组件", emphasized = true, onClick = onInstallRdp)
+                            Action("导入 RDP 组件", emphasized = true, onClick = onInstallRdp)
                         }
                         Action("重连", emphasized = s.reason != RdpRemote.NOT_INSTALLED) { desktop.reconnect() }
                         Action("关闭会话", onClick = onClose)
@@ -268,6 +268,12 @@ fun RemoteScreen(
                             color = MaterialTheme.colorScheme.onSurface,
                         )
                     }
+                    if (desktop.protocolLabel == "RDP") {
+                        Text(
+                            "高画质帧率更高，但内存与流量大约多一倍；手机内存紧张时应用可能被系统回收。",
+                            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error,
+                        )
+                    }
                     Text("切换画质会重新连接一次。", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             },
@@ -281,8 +287,8 @@ private fun qualityHint(d: RemoteDesktop, q: RemoteQuality): String = when (d.pr
     "VNC" to RemoteQuality.High -> "（Tight + JPEG 质量 8）"
     "VNC" to RemoteQuality.Medium -> "（Tight + JPEG 质量 6）"
     "VNC" to RemoteQuality.Low -> "（16 位色 + 最高压缩）"
-    "RDP" to RemoteQuality.High -> "（32 位色 + 图形管线，帧率高）"
-    "RDP" to RemoteQuality.Low -> "（16 位色、不用图形管线：省带宽，内存少约 100 MB）"
+    "RDP" to RemoteQuality.High -> "（32 位色 + 图形管线；1080p 内存约 330 MB）"
+    "RDP" to RemoteQuality.Low -> "（默认：16 位色、不开图形管线，内存约 220 MB）"
     else -> ""
 }
 

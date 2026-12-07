@@ -361,7 +361,6 @@ private fun WaypointRoot(app: WaypointApp) {
         )
         is RootDialog.RdpInstall -> RdpInstallDialog(
             library = sessions.rdpLibrary,
-            settings = app.settings,
             onInstalled = {
                 dialog = null
                 d.sessionId?.let(sessions::get)?.let { (it as? ActiveSession.Remote)?.desktop?.reconnect() }
@@ -371,7 +370,15 @@ private fun WaypointRoot(app: WaypointApp) {
     }
 
     InteractionPrompts(sessions.interaction)
-    if (showSettings) SettingsDialog(app.settings) { showSettings = false }
+    if (showSettings) {
+        SettingsDialog(
+            app.settings,
+            onRdpComponent = {
+                showSettings = false
+                dialog = RootDialog.RdpInstall(null)
+            },
+        ) { showSettings = false }
+    }
 }
 
 @Composable

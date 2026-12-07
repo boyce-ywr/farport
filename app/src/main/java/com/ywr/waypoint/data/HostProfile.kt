@@ -25,15 +25,23 @@ enum class Protocol(val label: String, val defaultPort: Int, val available: Bool
 data class RemoteOptions(
     /** 经哪台已保存的 SSH 主机做端口转发；null = 直连。 */
     val viaHostId: String? = null,
-    /** VNC 画质 / RDP 色深档位（RemoteQuality 的名字）。 */
-    val quality: String = "High",
+    /**
+     * 画质档位（RemoteQuality 的名字）；空 = 协议默认：VNC「高」，RDP「低」（D14：RDP 高画质 1080p 内存超 300 MB）。
+     */
+    val quality: String = "",
     val domain: String = "",
     val width: Int = 0,
     val height: Int = 0,
     val scalePercent: Int = 100,
     /** RdpSecurity 的名字。 */
     val security: String = "Auto",
-)
+) {
+    /** 实际生效的画质：没选过就用协议默认；RDP 只有「高 / 低」两档。 */
+    fun effectiveQuality(protocol: Protocol): String = when (protocol) {
+        Protocol.Rdp -> if (quality == "High") "High" else "Low"
+        else -> quality.ifEmpty { "High" }
+    }
+}
 
 /** 一台保存的主机。只存「怎么连」，不存任何秘密——秘密在 CredentialStore 里按 [credentialId] 取。 */
 data class HostProfile(
@@ -94,7 +102,7 @@ class HostRepository(context: Context) {
                     remote = o.optJSONObject("remote")?.let { r ->
                         RemoteOptions(
                             viaHostId = r.optString("via").takeIf { it.isNotEmpty() },
-                            quality = r.optString("quality", "High"),
+                            quality = r.optString("quality", ""),
                             domain = r.optString("domain"),
                             width = r.optInt("width"),
                             height = r.optInt("height"),
@@ -149,11 +157,6 @@ class Settings(context: Context) {
     var biometricLock: Boolean
         get() = prefs.getBoolean("biometric_lock", false)
         set(v) = prefs.edit().putBoolean("biometric_lock", v).apply()
-
-    /** RDP 组件包的下载地址模板（`{abi}` 会被替换）。 */
-    var rdpPackUrl: String
-        get() = prefs.getString("rdp_pack_url", null) ?: com.ywr.waypoint.core.rdp.RdpLibrary.DEFAULT_URL
-        set(v) = prefs.edit().putString("rdp_pack_url", v).apply()
 
     /** 用户在首页点过「以后再说」，不再主动弹存储授权引导。 */
     var storagePromptDismissed: Boolean

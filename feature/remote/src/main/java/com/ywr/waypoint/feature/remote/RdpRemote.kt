@@ -38,7 +38,7 @@ class RdpRemote(
     override val drawsLocalPointer = true
     override var quality = if (baseConfig.colorDepth <= 16) RemoteQuality.Low else RemoteQuality.High
         private set
-    override val qualityChoices = listOf(RemoteQuality.High, RemoteQuality.Low)
+    override val qualityChoices = listOf(RemoteQuality.Low, RemoteQuality.High)
 
     @Volatile private var session: RdpSession? = null
     @Volatile private var link: RemoteLink? = null
@@ -192,6 +192,6 @@ class RdpRemote(
     }
 
     companion object {
-        const val NOT_INSTALLED = "RDP 组件没有安装"
+        const val NOT_INSTALLED = "这个安装包没有带 RDP 组件"
     }
 }

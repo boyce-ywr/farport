@@ -47,15 +47,18 @@ v1 的能力范围与对应开关（`build.sh` 里的 cmake 参数）：
 
 ## 怎么进 APK
 
-**默认不进**（D7/D10：主 APK 体积）。应用里由 `RdpLibrary` 按顺序找：
+**release 默认打进去**（D14）：`:app` 的 release 源集把 `out/jniLibs` 作为 jniLibs，`abiFilters` 只留 `arm64-v8a`，
+so 压缩存放（`useLegacyPackaging`，APK 里约 2.4 MB；整包 5,126,670 B）。`out/` 里没有 so 时 `assembleRelease` 会直接失败并提示先跑本脚本；
+只为量「不含 RDP」的体积可以加 `-Pwaypoint.rdp.bundle=false`。
 
-1. APK 自带：`./gradlew :app:assembleDebug -Pwaypoint.rdp.bundle=true` 会把 `out/jniLibs` 作为 `:app` 的 jniLibs 打进去
-   （联调与「含 RDP」体积测量用；release 同理）。
-2. 已安装的组件包：`filesDir/rdp/<abi>/libwaypoint-rdp.so`，`System.load` 加载。
-3. 都没有：RDP 连接界面提示安装组件包——「下载」（地址可在设置里改，默认指向本仓库 release 资产）或「从文件导入」
-   （把 `rdp-pack-<abi>.zip` 拷到手机上选它）。安装时校验整包 sha256 必须在 `KNOWN_PACKS` 里。
+debug 默认不带；`./gradlew :app:assembleDebug -Pwaypoint.rdp.bundle=true` 带 arm64 + x86_64（redroid 联调）。
 
-> 注意：仓库是私有的，默认下载地址在没有公开 release 之前是下不到的；目前请用「从文件导入」。
+应用里由 `RdpLibrary` 按顺序找：
+
+1. 导入过的组件包：`filesDir/rdp/<abi>/libwaypoint-rdp.so`，`System.load`——「不重装 APK 就换 so」的覆盖路径（设置 → RDP 组件 → 导入组件包，
+   把 `rdp-pack-<abi>.zip` 拷到手机上选它；整包 sha256 必须在 `KNOWN_PACKS` 里；可以一键移除）
+2. APK 自带：`System.loadLibrary`
+3. 都没有（打包时显式关掉了 RDP）：连接时报「这个安装包没有带 RDP 组件」，给导入入口
 
 ## JNI 接口
 
