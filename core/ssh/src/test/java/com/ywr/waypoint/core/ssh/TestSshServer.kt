@@ -37,6 +37,8 @@ class TestSshServer(
         shellFactory = ShellFactory { EchoShell() }
         // exec 通道：把命令原样写回 stdout；命令是 `fail` 时以 code 3 退出
         setCommandFactory { _, command -> EchoCommand(command) }
+        // 允许本地端口转发（direct-tcpip），供隧道测试
+        forwardingFilter = org.apache.sshd.server.forward.AcceptAllForwardingFilter.INSTANCE
         start()
     }
 

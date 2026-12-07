@@ -188,4 +188,40 @@ class SshConnectionTest {
         assertEquals("'it'\\''s'", SshConnection.shellQuote("it's"))
         assertEquals("'\$(rm -rf /)'", SshConnection.shellQuote("\$(rm -rf /)"))
     }
+
+    /** 本地端口转发：经 SSH 连到「内网」里的一个回显服务，隧道和终端共用一条连接。 */
+    @Test fun tunnelForwardsToRemoteServiceAndSharesConnection() {
+        val srv = TestSshServer().also { servers += it }
+        val echo = java.net.ServerSocket(0, 5, java.net.InetAddress.getLoopbackAddress())
+        closers += { echo.close() }
+        Thread {
+            runCatching {
+                echo.accept().use { s ->
+                    val b = ByteArray(5)
+                    s.getInputStream().read(b)
+                    s.getOutputStream().write(b.reversedArray())
+                    s.getOutputStream().flush()
+                }
+            }
+        }.apply { isDaemon = true }.start()
+        val auths = AtomicInteger()
+        val conn = connection(srv, auths = auths)
+        val lease = conn.acquire()
+        val tunnel = conn.openTunnel("127.0.0.1", echo.localPort)
+        assertTrue(tunnel.localPort > 0)
+        java.net.Socket(java.net.InetAddress.getLoopbackAddress(), tunnel.localPort).use { s ->
+            s.getOutputStream().write("hello".toByteArray())
+            s.getOutputStream().flush()
+            val back = ByteArray(5)
+            var n = 0
+            while (n < 5) n += s.getInputStream().read(back, n, 5 - n)
+            assertEquals("olleh", String(back))
+        }
+        assertEquals(1, auths.get()) // 隧道复用了已有连接
+        tunnel.close()
+        tunnel.close() // 幂等
+        assertTrue(conn.isConnected) // 终端那份使用权还在
+        lease.close()
+        assertFalse(conn.isConnected)
+    }
 }
