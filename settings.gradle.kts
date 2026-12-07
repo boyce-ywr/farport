@@ -21,3 +21,8 @@ dependencyResolutionManagement {
 
 rootProject.name = "waypoint"
 include(":app")
+include(":core:session")
+include(":core:ssh")
+include(":core:creds")
+include(":feature:terminal")
+include(":third_party:termux-terminal")
