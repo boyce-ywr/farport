@@ -12,8 +12,8 @@ android {
         applicationId = "com.ywr.waypoint"
         minSdk = 26
         targetSdk = 36
-        versionCode = 3
-        versionName = "0.3.0-m2"
+        versionCode = 4
+        versionName = "0.4.0-m3"
 
         ndk {
             abiFilters += "arm64-v8a"   // 体积预算：只出 arm64
@@ -62,6 +62,17 @@ android {
         targetCompatibility = JavaVersion.VERSION_17
     }
 
+    // RDP 的 libwaypoint-rdp.so（D14）：release 默认打进 APK（abiFilters 只留 arm64-v8a），
+    // debug 只有加 -Pwaypoint.rdp.bundle=true 才带（arm64 + x86_64，给 redroid 联调）。
+    // so 由 third_party/freerdp/build.sh 产出到 out/jniLibs（不进仓库）；缺了 release 直接失败，避免悄悄打出没有 RDP 的包。
+    // 确实要打不含 RDP 的 release（量体积）时：-Pwaypoint.rdp.bundle=false
+    val rdpJniLibs = "../third_party/freerdp/out/jniLibs"
+    val rdpBundle = providers.gradleProperty("waypoint.rdp.bundle").orNull
+    if (rdpBundle != "false") sourceSets.getByName("release").jniLibs.directories += rdpJniLibs
+    if (rdpBundle == "true") sourceSets.getByName("debug").jniLibs.directories += rdpJniLibs
+    // 压缩存放（安装时解出）：6 MB 的 so 在 APK 里只占约 2.4 MB
+    packaging.jniLibs.useLegacyPackaging = true
+
     packaging {
         resources.excludes += setOf(
             "/META-INF/{AL2.0,LGPL2.1}",
@@ -78,6 +89,7 @@ dependencies {
     implementation(project(":core:files"))
     implementation(project(":feature:terminal"))
     implementation(project(":feature:files"))
+    implementation(project(":feature:remote"))
 
     val composeBom = platform("androidx.compose:compose-bom:2026.09.00")
     implementation(composeBom)
@@ -94,4 +106,15 @@ dependencies {
     implementation("androidx.biometric:biometric:1.4.0")
 
     debugImplementation("androidx.compose.ui:ui-tooling")
+}
+// release 要带 RDP 时，先确认 so 已经编好（否则 R8/打包都会成功，但装上去 RDP 用不了）
+if (providers.gradleProperty("waypoint.rdp.bundle").orNull != "false") {
+    val rdpSo = rootProject.file("third_party/freerdp/out/jniLibs/arm64-v8a/libwaypoint-rdp.so")
+    tasks.matching { it.name == "preReleaseBuild" }.configureEach {
+        doFirst {
+            check(rdpSo.isFile) {
+                "缺少 ${rdpSo.path}：先运行 third_party/freerdp/build.sh arm64-v8a（或加 -Pwaypoint.rdp.bundle=false 打不含 RDP 的包）"
+            }
+        }
+    }
 }

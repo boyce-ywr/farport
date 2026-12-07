@@ -1,0 +1,250 @@
+package com.ywr.waypoint.feature.remote
+
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import com.ywr.waypoint.core.vnc.CertificateInfo
+import com.ywr.waypoint.core.vnc.Framebuffer
+import com.ywr.waypoint.core.vnc.ImageDecoder
+import com.ywr.waypoint.core.vnc.Rect
+import com.ywr.waypoint.core.vnc.RemoteCursor
+import com.ywr.waypoint.core.vnc.RfbConfig
+import com.ywr.waypoint.core.vnc.RfbCredentials
+import com.ywr.waypoint.core.vnc.RfbListener
+import com.ywr.waypoint.core.vnc.RfbQuality
+import com.ywr.waypoint.core.vnc.SecurityType
+import com.ywr.waypoint.core.vnc.VncSession
+import com.ywr.waypoint.core.vnc.VncState
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import java.io.Closeable
+
+/** 连到哪里：直连就是原地址；经 SSH 隧道则是 `127.0.0.1:本地端口`。[close] 拆掉隧道。 */
+class RemoteLink(val host: String, val port: Int, private val onClose: () -> Unit = {}) : Closeable {
+    override fun close() = onClose()
+}
+
+/** 每次（重）连都开一条新链路。直连实现见 [DIRECT]；SSH 隧道由 App 用 SshConnection.openTunnel 实现。 */
+fun interface RemoteRoute {
+    /** 阻塞；失败抛异常（消息给用户看）。 */
+    fun open(host: String, port: Int, onStep: (String) -> Unit): RemoteLink
+
+    companion object {
+        val DIRECT = RemoteRoute { host, port, _ -> RemoteLink(host, port) }
+    }
+}
+
+/** VNC 会话需要的凭据来源（App 从凭据库取，取不到就经 [RemotePrompts] 现场问）。 */
+interface VncSecrets {
+    /** 已保存的密码；没有返回 null（会转而询问用户）。 */
+    fun savedPassword(): CharArray?
+}
+
+/**
+ * VNC 远程桌面：[VncSession]（:core:vnc）+ 位图。解码线程每处理完一次 FramebufferUpdate，
+ * 把脏矩形 `setPixels` 进 [RemoteFrame.bitmap]，再通知画布重绘。
+ */
+class VncRemote(
+    override val displayName: String,
+    private val host: String,
+    private val port: Int,
+    /** ARD（macOS）用户名；空 = 只用 VNC 密码。 */
+    private val ardUser: String?,
+    initialQuality: RemoteQuality,
+    private val route: RemoteRoute,
+    private val tunnelled: Boolean,
+    private val secrets: VncSecrets,
+    private val prompts: RemotePrompts,
+    /** 证书信任记录的键（一般是主机配置 id）。 */
+    private val trustKey: String,
+) : RemoteDesktop {
+    override val protocolLabel = "VNC"
+    private val _state = MutableStateFlow<RemoteState>(RemoteState.Connecting("准备连接"))
+    override val state: StateFlow<RemoteState> = _state
+    override val frame = RemoteFrame()
+    override var onRemoteClipboard: ((String) -> Unit)? = null
+    @Volatile override var drawsLocalPointer = true
+        private set
+    override var quality = initialQuality
+        private set
+    override val qualityChoices = RemoteQuality.entries
+
+    private var session: VncSession? = null
+    @Volatile private var link: RemoteLink? = null
+    @Volatile private var closed = false
+    /** 用户这次会话里输入过的密码：重连时不用再问（内存里，关闭会话时清零）。 */
+    private var typedPassword: CharArray? = null
+
+    private val images = ImageDecoder { data, len, w, h, out ->
+        val opts = BitmapFactory.Options().apply { inPreferredConfig = Bitmap.Config.ARGB_8888 }
+        val b = BitmapFactory.decodeByteArray(data, 0, len, opts) ?: return@ImageDecoder false
+        try {
+            if (b.width != w || b.height != h) return@ImageDecoder false
+            b.getPixels(out, 0, w, 0, 0, w, h)
+            true
+        } finally {
+            b.recycle()
+        }
+    }
+
+    private val credentials = object : RfbCredentials {
+        override fun password(kind: Int): CharArray? {
+            typedPassword?.let { return it.copyOf() }
+            secrets.savedPassword()?.let { return it }
+            val what = if (kind == SecurityType.ARD) "$ardUser 的 macOS 密码" else "VNC 密码"
+            val pw = prompts.password("连接 $displayName", what) ?: return null
+            typedPassword = pw.copyOf()
+            return pw
+        }
+
+        override fun username(): String? = ardUser?.takeIf { it.isNotBlank() }
+
+        override fun confirmCertificate(info: CertificateInfo): Boolean = prompts.confirmCertificate(
+            trustKey, "VNC 服务器证书", info.sha256, null,
+            "${info.host}:${info.port}\n主题：${info.subject}\n颁发者：${info.issuer}" + if (info.selfSigned) "\n（自签名）" else "",
+        )
+    }
+
+    private val listener = object : RfbListener {
+        override fun onResize(fb: Framebuffer) {
+            synchronized(fb.lock) {
+                val old = frame.bitmap
+                if (old == null || old.width != fb.width || old.height != fb.height) {
+                    frame.bitmap = Bitmap.createBitmap(fb.width, fb.height, Bitmap.Config.ARGB_8888).apply { setHasAlpha(false) }
+                    frame.generation++
+                }
+                frame.bitmap?.setPixels(fb.pixels, 0, fb.width, 0, 0, fb.width, fb.height)
+            }
+            frame.invalidate()
+        }
+
+        override fun onUpdate(fb: Framebuffer, dirty: List<Rect>) {
+            val b = frame.bitmap ?: return
+            if (b.width != fb.width || b.height != fb.height) {
+                onResize(fb)
+                return
+            }
+            for (r in dirty) b.setPixels(fb.pixels, r.y * fb.width + r.x, fb.width, r.x, r.y, r.w, r.h)
+            frame.invalidate()
+        }
+
+        override fun onCursor(cursor: RemoteCursor?) {
+            drawsLocalPointer = false
+            frame.cursor = cursor?.let {
+                CursorImage(Bitmap.createBitmap(it.argb, it.width, it.height, Bitmap.Config.ARGB_8888), it.hotX, it.hotY)
+            }
+            frame.invalidate()
+        }
+
+        override fun onClipboard(text: String) {
+            onRemoteClipboard?.invoke(text)
+        }
+    }
+
+    private fun rfbQuality(q: RemoteQuality) = when (q) {
+        RemoteQuality.Lossless -> RfbQuality.Lossless
+        RemoteQuality.High -> RfbQuality.High
+        RemoteQuality.Medium -> RfbQuality.Medium
+        RemoteQuality.Low -> RfbQuality.Low
+    }
+
+    @Synchronized
+    override fun start() {
+        if (closed) return
+        session?.let {
+            it.start()
+            return
+        }
+        val s = VncSession(
+            RfbConfig(host, port, rfbQuality(quality), tunnelled = tunnelled),
+            credentials,
+            listener,
+            images,
+            transport = { onStep ->
+                link?.close()
+                val l = route.open(host, port, onStep)
+                link = l
+                VncSession.tcp(l.host, l.port)
+            },
+            onState = ::onVncState,
+        )
+        session = s
+        s.start()
+    }
+
+    private fun onVncState(s: VncState) {
+        _state.value = when (s) {
+            is VncState.Connecting -> RemoteState.Connecting(if (s.attempt > 0) "${s.step}（第 ${s.attempt} 次重连）" else s.step)
+            is VncState.Connected -> {
+                val i = s.info
+                RemoteState.Connected(i.width, i.height, "RFB ${i.version} · ${SecurityType.name(i.securityType)}")
+            }
+            is VncState.Disconnected -> {
+                if (s.authFailed) typedPassword?.fill('\u0000')
+                if (s.authFailed) typedPassword = null
+                RemoteState.Disconnected(s.reason, canRetry = !s.authFailed)
+            }
+            VncState.Closed -> RemoteState.Closed
+        }
+    }
+
+    override fun reconnect() {
+        Thread({ session?.reconnect() ?: start() }, "vnc-reconnect").apply { isDaemon = true }.start()
+    }
+
+    override fun close() {
+        closed = true
+        session?.close()
+        link?.close()
+        typedPassword?.fill('\u0000')
+        typedPassword = null
+    }
+
+    override fun setQuality(q: RemoteQuality) {
+        if (q == quality) return
+        quality = q
+        // 像素格式与编码在握手时协商：换画质 = 用新配置重连
+        val old = synchronized(this) { session.also { session = null } }
+        Thread({
+            old?.close()
+            link?.close()
+            if (!closed) start()
+        }, "vnc-quality").apply { isDaemon = true }.start()
+    }
+
+    override fun stats(): RemoteStats? {
+        val c = session?.client ?: return null
+        if (_state.value !is RemoteState.Connected) return null
+        return RemoteStats(c.latencyMs, c.updatesPerSecond, c.kilobytesPerSecond)
+    }
+
+    override fun pointer(x: Int, y: Int, buttons: Int) {
+        session?.client?.pointer(x, y, buttons)
+    }
+
+    override fun wheel(x: Int, y: Int, notches: Int, horizontal: Boolean) {
+        val c = session?.client ?: return
+        // RFB 的滚轮 = 按钮 4/5（横向 6/7）按下再抬起，一格一对
+        val bit = when {
+            horizontal && notches > 0 -> 1 shl 5
+            horizontal -> 1 shl 6
+            notches > 0 -> 1 shl 3
+            else -> 1 shl 4
+        }
+        repeat(kotlin.math.abs(notches)) {
+            c.pointer(x, y, bit)
+            c.pointer(x, y, 0)
+        }
+    }
+
+    override fun key(keysym: Int, down: Boolean) {
+        session?.client?.key(keysym, down)
+    }
+
+    override fun sendClipboard(text: String) {
+        session?.client?.clipboard(text)
+    }
+
+    override fun refresh() {
+        session?.client?.refresh()
+    }
+}

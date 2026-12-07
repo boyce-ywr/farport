@@ -72,7 +72,7 @@ fun HomeScreen(
             Row(Modifier.fillMaxWidth().padding(top = 16.dp), verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
                     Text("Waypoint 航点", style = MaterialTheme.typography.bodyLarge, color = scheme.onBackground)
-                    Text("终端 · 文件 · 密钥", style = MaterialTheme.typography.bodySmall, color = scheme.onSurfaceVariant)
+                    Text("终端 · 远程桌面 · 文件 · 密钥", style = MaterialTheme.typography.bodySmall, color = scheme.onSurfaceVariant)
                 }
                 TextAction("密钥", onClick = onKeys)
                 TextAction("设置", onClick = onSettings)
@@ -145,12 +145,13 @@ fun HomeScreen(
         item { SectionTitle("连接") }
         items(hosts, key = { it.id }) { h ->
             ListCard(onClick = { onConnect(h) }) {
-                ProtocolBadge(h.protocol.label, dimmed = !h.protocol.available)
+                ProtocolBadge(h.protocol.label)
                 Column(Modifier.weight(1f)) {
                     Text(h.name.ifBlank { h.host }, style = MaterialTheme.typography.bodyMedium, color = scheme.onSurface, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     Text(
                         h.address + when {
-                            h.protocol != Protocol.Ssh -> "  · M3 提供"
+                            h.protocol != Protocol.Ssh && h.remote.viaHostId != null -> "  · 经 SSH 隧道"
+                            h.protocol != Protocol.Ssh -> ""
                             h.auth == AuthMethod.PublicKey -> "  · 密钥"
                             else -> "  · 密码"
                         },
@@ -193,27 +194,14 @@ private fun ProtocolBadge(text: String, dimmed: Boolean = false) {
 
 @Composable
 private fun SessionRow(s: ActiveSession, onOpen: () -> Unit, onClose: () -> Unit) {
-    val state by s.controller.session.state.collectAsState()
-    val chrome = WpTheme.extras.chrome
+    val (dot, label) = sessionStatus(s)
     ListCard(onClick = onOpen) {
-        StatusDot(
-            when (state) {
-                SessionState.Connected -> chrome.ok
-                is SessionState.Connecting, SessionState.Idle -> chrome.busy
-                else -> chrome.error
-            },
-        )
+        StatusDot(dot)
         Spacer(Modifier.width(10.dp))
         Column(Modifier.weight(1f)) {
-            Text(s.controller.session.displayName, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurface)
+            Text(s.displayName, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurface)
             Text(
-                when (val st = state) {
-                    SessionState.Connected -> "已连接"
-                    is SessionState.Connecting -> st.step
-                    is SessionState.Disconnected -> st.reason ?: "已结束"
-                    SessionState.Idle -> "准备中"
-                    SessionState.Closed -> "已关闭"
-                },
+                label,
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 maxLines = 1,

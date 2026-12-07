@@ -6,6 +6,7 @@ import org.apache.sshd.client.session.ClientSession
 import org.apache.sshd.common.AttributeRepository
 import org.apache.sshd.common.SshException
 import org.apache.sshd.common.config.keys.KeyUtils
+import org.apache.sshd.common.util.net.SshdSocketAddress
 import java.io.ByteArrayOutputStream
 import java.io.Closeable
 import java.io.IOException
@@ -171,6 +172,29 @@ class SshConnection(
         }
     }
 
+    /**
+     * 本地端口转发（`ssh -L 127.0.0.1:随机端口:[remoteHost]:[remotePort]`）：VNC / RDP 经这台 SSH 主机进内网用。
+     * 返回的 [SshTunnel] 持有一个使用权；关闭隧道即归还（最后一个使用方归还时连接才断）。
+     * 只绑定回环地址，本机其它应用也看不到外网。
+     */
+    fun openTunnel(remoteHost: String, remotePort: Int, onStep: (String) -> Unit = {}): SshTunnel {
+        val lease = acquire(onStep)
+        try {
+            onStep("建立隧道 → $remoteHost:$remotePort")
+            val local = lease.session.startLocalPortForwarding(
+                SshdSocketAddress("127.0.0.1", 0),
+                SshdSocketAddress(remoteHost, remotePort),
+            )
+            return SshTunnel(local.port, remoteHost, remotePort) {
+                runCatching { lease.session.stopLocalPortForwarding(local) }
+                lease.close()
+            }
+        } catch (e: Exception) {
+            lease.close()
+            throw SshConnectException("隧道建立失败：${e.message ?: e.javaClass.simpleName}", e)
+        }
+    }
+
     class ExecResult(val exitCode: Int?, val stdout: ByteArray, val stderr: ByteArray) {
         val ok: Boolean get() = exitCode == 0
         fun stdoutText(): String = String(stdout, Charsets.UTF_8)
@@ -219,6 +243,19 @@ class SshConnection(
     companion object {
         /** 把任意字符串变成 POSIX shell 里的一个安全参数（单引号包裹）。 */
         fun shellQuote(s: String): String = "'" + s.replace("'", "'\\''") + "'"
+    }
+}
+
+/** 一条本地端口转发。连到 `127.0.0.1:[localPort]` 就等于连到远端的 [remoteHost]:[remotePort]。[close] 幂等。 */
+class SshTunnel internal constructor(
+    val localPort: Int,
+    val remoteHost: String,
+    val remotePort: Int,
+    private val onClose: () -> Unit,
+) : Closeable {
+    private val closed = AtomicBoolean()
+    override fun close() {
+        if (closed.compareAndSet(false, true)) onClose()
     }
 }
 

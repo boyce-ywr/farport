@@ -1,0 +1,128 @@
+package com.ywr.waypoint.core.vnc
+
+import java.io.IOException
+import java.net.ConnectException
+import java.net.InetSocketAddress
+import java.net.NoRouteToHostException
+import java.net.Socket
+import java.net.SocketTimeoutException
+import java.net.UnknownHostException
+import java.util.concurrent.atomic.AtomicInteger
+
+sealed interface VncState {
+    data class Connecting(val step: String, val attempt: Int = 0) : VncState
+    data class Connected(val info: RfbServerInfo) : VncState
+
+    /** [authFailed] 时不会自动重连（密码错再试只会被锁）。 */
+    data class Disconnected(val reason: String, val authFailed: Boolean = false) : VncState
+    data object Closed : VncState
+}
+
+/**
+ * 一个 VNC 会话：自己的连接线程 + 断线自动重连（连上过、且不是认证失败时，退避 1/2/4/8 秒最多 4 次）。
+ * 每次（重）连都向 [transport] 要一个新的 Socket——直连，或 SSH 隧道的本地端口。
+ */
+class VncSession(
+    private val config: RfbConfig,
+    private val creds: RfbCredentials,
+    private val listener: RfbListener,
+    private val images: ImageDecoder?,
+    private val transport: (onStep: (String) -> Unit) -> Socket,
+    private val onState: (VncState) -> Unit,
+) {
+    @Volatile var client: RfbClient? = null
+        private set
+    @Volatile private var closed = false
+    private val generation = AtomicInteger()
+    private var thread: Thread? = null
+
+    @Synchronized
+    fun start() {
+        if (closed) return
+        thread?.takeIf { it.isAlive }?.let { return }
+        val gen = generation.incrementAndGet()
+        thread = Thread({ run(gen) }, "vnc-${config.host}").apply { isDaemon = true; start() }
+    }
+
+    /** 手动重连（断开状态下点「重连」）。 */
+    fun reconnect() {
+        client?.close()
+        thread?.join(2000)
+        start()
+    }
+
+    fun close() {
+        closed = true
+        generation.incrementAndGet()
+        client?.close()
+        thread?.interrupt()
+        onState(VncState.Closed)
+    }
+
+    private fun run(gen: Int) {
+        var attempt = 0
+        var everConnected = false
+        while (!closed && gen == generation.get()) {
+            val c = RfbClient(config, creds, listener, images)
+            try {
+                onState(VncState.Connecting("连接 ${config.host}:${config.port}", attempt))
+                val socket = transport { onState(VncState.Connecting(it, attempt)) }
+                socket.soTimeout = 0
+                client = c
+                onState(VncState.Connecting("握手", attempt))
+                val info = c.handshake(socket)
+                listener.onResize(c.framebuffer)
+                everConnected = true
+                attempt = 0
+                onState(VncState.Connected(info))
+                c.runLoop()
+                if (closed) return
+                onState(VncState.Disconnected("连接已断开"))
+            } catch (e: RfbAuthException) {
+                c.close()
+                if (!closed) onState(VncState.Disconnected(e.message ?: "认证失败", authFailed = true))
+                return
+            } catch (e: Exception) {
+                c.close()
+                if (closed) return
+                val reason = describe(e)
+                if (!everConnected || attempt >= MAX_RETRIES) {
+                    onState(VncState.Disconnected(reason))
+                    return
+                }
+                onState(VncState.Disconnected(reason))
+            }
+            if (!everConnected) return
+            attempt++
+            if (attempt > MAX_RETRIES) return
+            try {
+                Thread.sleep(1000L shl (attempt - 1))
+            } catch (_: InterruptedException) {
+                return
+            }
+        }
+    }
+
+    companion object {
+        const val MAX_RETRIES = 4
+
+        fun tcp(host: String, port: Int, timeoutMs: Int = 10_000): Socket {
+            // 注意别写成 Socket().apply { connect(…port…) }：apply 里的 port 会解析成 Socket.getPort()（未连接时是 0）
+            val address = InetSocketAddress(host, port)
+            return Socket().also { it.connect(address, timeoutMs) }
+        }
+
+        fun describe(e: Throwable): String {
+            val root = generateSequence(e) { it.cause }.last()
+            return when {
+                e is RfbProtocolException -> e.message ?: "协议错误"
+                root is UnknownHostException -> "找不到主机"
+                root is ConnectException -> "连接被拒绝"
+                root is NoRouteToHostException -> "网络不可达"
+                root is SocketTimeoutException -> "连接超时"
+                e is IOException -> e.message ?: "连接断开"
+                else -> e.message ?: e.javaClass.simpleName
+            }
+        }
+    }
+}

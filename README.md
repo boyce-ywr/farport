@@ -49,5 +49,6 @@ cd ~/dev/waypoint
 
 M1 终端的模块结构、验收方法与实测数据见 [docs/m1-terminal.md](docs/m1-terminal.md)；
 M2 文件管理、预览矩阵与密钥库见 [docs/m2-files.md](docs/m2-files.md)。
+M3 远程桌面（VNC / RDP）见 [docs/m3-remote.md](docs/m3-remote.md)，FreeRDP 的构建见 [third_party/freerdp/README.md](third_party/freerdp/README.md)。
 
 工程约定、代理与依赖获取方式见 [AGENTS.md](AGENTS.md)；技术决策见 [DECISIONS.md](DECISIONS.md)；第三方代码见 [THIRD_PARTY.md](THIRD_PARTY.md)。
