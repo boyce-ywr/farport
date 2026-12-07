@@ -1,7 +1,6 @@
 package com.ywr.waypoint.feature.files.preview
 
 import android.annotation.SuppressLint
-import android.graphics.Bitmap
 import android.webkit.WebResourceRequest
 import android.webkit.WebResourceResponse
 import android.webkit.WebSettings
@@ -80,9 +79,20 @@ internal object HtmlSandbox {
 private const val MAX_SUBRESOURCE_BYTES = 32L * 1024 * 1024
 private const val MAX_HTML_BYTES = 8 * 1024 * 1024
 
+/**
+ * 主文档的响应头：再加一层 CSP。即使拦截器有疏漏，引擎自己也不会去加载虚拟源之外的任何东西，
+ * 表单也提交不出去。
+ */
+private val PAGE_HEADERS = mapOf(
+    "Content-Security-Policy" to "default-src 'self' 'unsafe-inline' data: blob:; form-action 'none'; base-uri 'self'",
+    "Cache-Control" to "no-store",
+)
+
 private class SandboxClient(
     private val backend: FileBackend,
     private val baseDir: String,
+    private val pageUrl: String,
+    private val pageBytes: ByteArray,
     private val onBlocked: () -> Unit,
 ) : WebViewClient() {
 
@@ -93,11 +103,20 @@ private class SandboxClient(
     }
 
     /**
-     * 所有子资源请求都在这里截住，**永远返回非 null**——要么是同目录下的本地文件，要么是一个空的 403，
-     * 所以没有任何请求会真的走到网络栈（另有 `blockNetworkLoads = true` 兜底）。
+     * 所有请求都在这里截住并**就地答复**：主文档来自已经读进内存的 HTML，子资源只能是同目录下的本地文件，
+     * 其余一律给一个空的 403——没有任何请求会真的走到网络栈（另有 `blockNetworkLoads = true` 和 CSP 兜底）。
+     * 只有 `data:` / `blob:` / `about:` 这类不出进程的内联地址交还给 WebView 自己处理（返回 null）。
      */
-    override fun shouldInterceptRequest(view: WebView, request: WebResourceRequest): WebResourceResponse {
-        val path = if (request.method.equals("GET", true)) HtmlSandbox.resolve(request.url.toString(), baseDir) else null
+    override fun shouldInterceptRequest(view: WebView, request: WebResourceRequest): WebResourceResponse? {
+        val url = request.url.toString()
+        when (request.url.scheme?.lowercase()) {
+            "data", "blob", "about" -> return null
+        }
+        val get = request.method.equals("GET", true)
+        if (get && url.substringBefore('#') == pageUrl) {
+            return WebResourceResponse("text/html", "utf-8", 200, "OK", PAGE_HEADERS, ByteArrayInputStream(pageBytes))
+        }
+        val path = if (get) HtmlSandbox.resolve(url, baseDir) else null
         if (path != null) {
             try {
                 val entry = backend.stat(path)
@@ -115,8 +134,6 @@ private class SandboxClient(
 
     private fun empty(code: Int, reason: String) =
         WebResourceResponse("text/plain", "utf-8", code, reason, emptyMap(), ByteArrayInputStream(ByteArray(0)))
-
-    override fun onPageStarted(view: WebView, url: String?, favicon: Bitmap?) {}
 }
 
 /**
@@ -125,10 +142,11 @@ private class SandboxClient(
  * 1. **JavaScript 默认关闭**；用户可以手动打开看动态页面，打开后仍受 2–7 约束
  * 2. **没有 JS 桥**：从不调用 `addJavascriptInterface`
  * 3. **禁用文件系统访问**：`allowFileAccess / allowContentAccess / allowFileAccessFromFileURLs /
- *    allowUniversalAccessFromFileURLs` 全部 false；页面不是用 `file://` 加载的，而是把内容直接喂给
- *    WebView 并挂在虚拟源 `https://waypoint-preview.invalid/` 下
- * 4. **不联网**：`blockNetworkLoads = true`，且所有请求在 `shouldInterceptRequest` 里就被答复
- *    （同目录的本地资源或 403），外链图片/脚本/样式/追踪像素都加载不了
+ *    allowUniversalAccessFromFileURLs` 全部 false；页面不是用 `file://` 加载的，而是挂在虚拟源
+ *    `https://waypoint-preview.invalid/` 下，内容由拦截器从文件后端喂给 WebView
+ * 4. **不联网**：`blockNetworkLoads = true`；所有请求在 `shouldInterceptRequest` 里就被答复
+ *    （主文档、同目录的本地资源，或 403）；主文档再带一条 CSP 响应头（`default-src 'self' …`）。
+ *    外链图片/脚本/样式/追踪像素都加载不了
  * 5. **不能跳转**：`shouldOverrideUrlLoading` 一律拦下；不支持多窗口、不自动弹窗
  * 6. **不留痕**：DOM storage / 数据库 / 表单保存 / 缓存全关，定位关
  * 7. **不下载、不调起别的应用**：不设置 DownloadListener，链接不会变成 Intent
@@ -144,6 +162,7 @@ internal fun HtmlPreview(request: PreviewRequest) {
     var blocked by remember { mutableIntStateOf(0) }
     var webView by remember { mutableStateOf<WebView?>(null) }
     val baseDir = remember(request) { PosixPath.parent(request.entry.path) ?: PosixPath.ROOT }
+    val pageUrl = remember(request) { HtmlSandbox.pageUrl(request.entry.name) }
 
     LaunchedEffect(request) {
         try {
@@ -229,7 +248,9 @@ internal fun HtmlPreview(request: PreviewRequest) {
                                 builtInZoomControls = true
                                 displayZoomControls = false
                             }
-                            webViewClient = SandboxClient(request.backend, baseDir) { post { blocked++ } }
+                            webViewClient = SandboxClient(
+                                request.backend, baseDir, pageUrl, loaded.text.toByteArray(Charsets.UTF_8),
+                            ) { post { blocked++ } }
                             webView = this
                         }
                     },
@@ -239,7 +260,9 @@ internal fun HtmlPreview(request: PreviewRequest) {
                         if (view.tag != tag) {
                             view.tag = tag
                             view.settings.javaScriptEnabled = scripts
-                            view.loadDataWithBaseURL(HtmlSandbox.pageUrl(request.entry.name), loaded.text, "text/html", "UTF-8", null)
+                            // 不用 loadDataWithBaseURL（它在内部把主文档变成 data: 地址，相对路径和同源判断都会变味）：
+                            // 直接加载虚拟源上的地址，主文档由 SandboxClient 答复
+                            view.loadUrl(pageUrl)
                         }
                     },
                 )

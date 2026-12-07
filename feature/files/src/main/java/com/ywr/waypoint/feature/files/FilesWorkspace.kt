@@ -1,5 +1,6 @@
 package com.ywr.waypoint.feature.files
 
+import android.os.Build
 import android.os.SystemClock
 import android.util.Log
 import androidx.compose.foundation.lazy.LazyListState
@@ -74,6 +75,17 @@ class FilesWorkspace(
     init {
         // 上次留下的预览缓存整个清掉（只是远程文件的临时副本）
         scope.launch(Dispatchers.IO) { previewCacheDir.deleteRecursively() }
+        useOwnZipPathValidation()
+    }
+
+    /**
+     * targetSdk ≥ 34 时，平台的 `ZipFile` 一遇到带 `..` 或绝对路径的条目就抛异常——整个压缩包都打不开，
+     * 用户连「里面有什么、哪里不对」都看不到。进程里唯一用 ZipFile 的是 [ZipArchive]，它自己逐条校验：
+     * 不安全的条目直接丢弃并计数（界面上会提示），解压永远不会写到目标目录之外（有单测）。
+     * 所以这里把平台的一刀切回调清掉，改由我们更细的校验负责。
+     */
+    private fun useOwnZipPathValidation() {
+        if (Build.VERSION.SDK_INT >= 34) runCatching { dalvik.system.ZipPathValidator.clearCallback() }
     }
 
     fun toast(text: String) {
@@ -431,7 +443,7 @@ class FileTab internal constructor(val backend: FileBackend, private val workspa
         probe = null
         val totalMs = (SystemClock.elapsedRealtimeNanos() - p.startNs) / 1_000_000
         Log.i("WpFiles", "list ${backend.kind} n=${p.count} list=${p.listMs}ms sort=${p.sortMs}ms firstFrame=${totalMs}ms path=${p.path}")
-        val text = "${p.count} 项 · ${totalMs} ms"
+        val text = "$totalMs ms"
         scope.launch { lastLoad = text }
     }
 

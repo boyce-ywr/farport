@@ -76,6 +76,10 @@ class SftpRigTest {
                     assertArrayEquals(data.copyOfRange(1_234_567, 1_304_567), buf)
                 }
 
+                // 修改时间能设上（上传/下载保留 mtime 靠它；OpenSSH 是 SFTP v3，atime/mtime 必须一起给）
+                b.setModified("$dir/up.bin", 1_600_000_000_000L)
+                assertEquals(1_600_000_000_000L, b.stat("$dir/up.bin").modifiedMillis)
+
                 // 改名、建目录、符号链接、权限位
                 assertEquals("$dir/renamed 文件.bin", b.rename("$dir/up.bin", "renamed 文件.bin"))
                 val sub = b.createDirectory(dir, "sub dir")

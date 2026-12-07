@@ -2,5 +2,5 @@
 <resources>
     <string name="app_name">Waypoint</string>
     <string name="channel_sessions">活动会话</string>
-    <string name="notif_sessions">%1$d 个终端会话运行中</string>
+    <string name="notif_sessions">%1$d 个会话运行中</string>
 </resources>

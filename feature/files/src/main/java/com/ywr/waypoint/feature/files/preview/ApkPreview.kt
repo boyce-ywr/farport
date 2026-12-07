@@ -91,7 +91,10 @@ internal object ApkInspector {
         val pm = context.packageManager
         val flags = PackageManager.GET_PERMISSIONS or
             (if (Build.VERSION.SDK_INT >= 28) PackageManager.GET_SIGNING_CERTIFICATES else PackageManager.GET_SIGNATURES)
+        // 带签名标志的解析会让系统去校验签名；校验本身失败（比如旁边有 .idsig 而存储不支持 fs-verity）时
+        // 整个调用返回 null。这时退一步：不要签名再解析一次，至少把清单信息显示出来。
         val info: PackageInfo = pm.getPackageArchiveInfo(file.path, flags)
+            ?: pm.getPackageArchiveInfo(file.path, PackageManager.GET_PERMISSIONS)
             ?: throw IllegalArgumentException("不是有效的 APK（系统解析不了它的清单）")
         val app = info.applicationInfo ?: throw IllegalArgumentException("APK 里没有 application 信息")
         // 图标和名字在 APK 自己的资源里：告诉系统去这个文件里找
@@ -121,7 +124,8 @@ internal object ApkInspector {
             icon = icon,
             installedVersion = installed?.versionName,
             installedVersionCode = installed?.let { if (Build.VERSION.SDK_INT >= 28) it.longVersionCode else it.versionCode.toLong() },
-            signatureMatches = installedSigners?.let { it.isNotEmpty() && it.toSet() == signers.toSet() },
+            // 这个 APK 的签名没读到时不下结论（null），免得把「读不到」说成「不一致」
+            signatureMatches = installedSigners?.takeIf { signers.isNotEmpty() && it.isNotEmpty() }?.let { it.toSet() == signers.toSet() },
         )
     }
 
@@ -330,7 +334,7 @@ internal fun ApkPreview(workspace: FilesWorkspace, request: PreviewRequest, file
                     PropertyRow("文件大小", Formats.size(request.entry.size))
                     Text("签名证书 SHA-256", modifier = Modifier.padding(top = 8.dp), style = MaterialTheme.typography.bodySmall, color = scheme.onSurfaceVariant)
                     if (apk.signers.isEmpty()) {
-                        Text("没有读到签名（未签名的包装不上）", style = MaterialTheme.typography.bodySmall, color = colors.error)
+                        Text("没有读到签名：安装包未签名，或系统在这个位置校验不了它的签名", style = MaterialTheme.typography.bodySmall, color = colors.error)
                     }
                     for (s in apk.signers) {
                         Text(s, style = MaterialTheme.typography.bodySmall.copy(fontFamily = LocalFilesStyle.current.mono), color = scheme.onSurface)

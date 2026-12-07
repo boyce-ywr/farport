@@ -321,7 +321,7 @@ internal fun TextPreview(backend: FileBackend, entry: FileEntry, language: CodeL
                                 )
                                 Text(
                                     page.lines[i],
-                                    modifier = if (wrap) Modifier.weight(1f) else Modifier,
+                                    modifier = if (wrap) Modifier.weight(1f).padding(end = 8.dp) else Modifier,
                                     style = textStyle,
                                     softWrap = wrap,
                                     maxLines = if (wrap) Int.MAX_VALUE else 1,

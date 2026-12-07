@@ -309,7 +309,9 @@ class SftpBackend(
 
     override fun setModified(path: String, millis: Long) {
         op(path) { c ->
-            c.setStat(PosixPath.normalize(path), SftpClient.Attributes().modifyTime(FileTime.fromMillis(millis)))
+            // SFTP v3（OpenSSH）里访问时间和修改时间是同一个标志位（ACMODTIME），只给一个的话 MINA 什么都不发
+            val t = FileTime.fromMillis(millis)
+            c.setStat(PosixPath.normalize(path), SftpClient.Attributes().accessTime(t).modifyTime(t))
         }
     }
 

@@ -252,14 +252,18 @@ internal fun PropertyRow(label: String, value: String) {
 }
 
 /**
- * 应用内的本机文件选择器（上传到 SFTP 时用）：一个只带勾选的迷你文件列表，
+ * 应用内的本机文件选择器（上传到 SFTP、导入私钥文件时用）：一个只带勾选的迷你文件列表，
  * 不调用系统的文档选择器，也不跳别的应用。
+ *
+ * @param singleFile true 时只能选一个文件（点一下就是它），不能选文件夹
  */
 @Composable
-internal fun LocalPickerDialog(
+fun LocalPickerDialog(
     workspace: FilesWorkspace,
     title: String,
     onDismiss: () -> Unit,
+    confirmLabel: String = "上传",
+    singleFile: Boolean = false,
     onPick: (FileBackend, List<FileEntry>) -> Unit,
 ) {
     val tab = remember { FileTab(LocalBackend(workspace.localHome), workspace).also { it.start(null) } }
@@ -297,8 +301,17 @@ internal fun LocalPickerDialog(
                             showParent = false,
                             previewingPath = null,
                             // 点文件夹是进去，点文件是勾选；长按可以勾选整个文件夹
-                            onOpen = { if (it.isDirectory) tab.navigate(it.path) else tab.toggle(it) },
-                            onLongPress = { tab.toggle(it) },
+                            onOpen = {
+                                when {
+                                    it.isDirectory -> tab.navigate(it.path)
+                                    singleFile -> {
+                                        tab.clearSelection()
+                                        tab.toggle(it)
+                                    }
+                                    else -> tab.toggle(it)
+                                }
+                            },
+                            onLongPress = { if (!singleFile) tab.toggle(it) },
                             alwaysSelecting = true,
                         )
                     }
@@ -306,13 +319,17 @@ internal fun LocalPickerDialog(
                 HorizontalDivider(color = scheme.outline)
                 Row(Modifier.fillMaxWidth().background(scheme.surface).padding(horizontal = 6.dp), verticalAlignment = Alignment.CenterVertically) {
                     Text(
-                        if (tab.selection.isEmpty()) "点文件勾选，长按可选整个文件夹" else "已选 ${tab.selection.size} 项",
+                        when {
+                            tab.selection.isNotEmpty() -> "已选 ${tab.selection.size} 项"
+                            singleFile -> "点一个文件选中它"
+                            else -> "点文件勾选，长按可选整个文件夹"
+                        },
                         modifier = Modifier.weight(1f).padding(start = 8.dp),
                         style = MaterialTheme.typography.bodySmall,
                         color = scheme.onSurfaceVariant,
                     )
                     ChromeAction("取消", onClick = onDismiss)
-                    ChromeAction("上传", emphasized = true, enabled = tab.selection.isNotEmpty()) {
+                    ChromeAction(confirmLabel, emphasized = true, enabled = tab.selection.isNotEmpty()) {
                         onPick(LocalBackend(workspace.localHome), tab.selectedEntries())
                     }
                 }

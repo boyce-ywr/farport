@@ -148,14 +148,23 @@ class ZipArchive private constructor(
         /**
          * 打开一个本地 zip。文件名先按 UTF-8 解；老的 Windows 中文压缩包不带 UTF-8 标志、
          * 文件名是 GBK，UTF-8 解不开时换 GBK 再开一次。
+         *
+         * 「解不开」有两种表现：桌面 JVM 直接抛异常；Android 不抛，而是把坏字节换成替换符 U+FFFD。
+         * 两种都要认。
          */
         fun open(file: File): ZipArchive {
-            try {
-                return ZipArchive(ZipFile(file, Charsets.UTF_8), Charsets.UTF_8)
+            val utf8 = try {
+                ZipFile(file, Charsets.UTF_8)
             } catch (e: ZipException) {
                 if (!isBadName(e)) throw FileBackendException.Failed("不是有效的 zip 文件：${e.message}", e)
+                null
             } catch (e: IllegalArgumentException) {
-                // 部分实现用它报「文件名不是合法 UTF-8」
+                null // 部分实现用它报「文件名不是合法 UTF-8」
+            }
+            if (utf8 != null) {
+                val garbled = utf8.entries().asSequence().any { '\uFFFD' in it.name }
+                if (!garbled) return ZipArchive(utf8, Charsets.UTF_8)
+                utf8.close()
             }
             val gbk = Charset.forName("GBK")
             return try {

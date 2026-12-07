@@ -40,6 +40,7 @@ internal fun FilesColors.tint(kind: FileKind): Color = when (kind) {
 internal fun FileIcon(entry: FileEntry, kind: FileKind, modifier: Modifier = Modifier) {
     val style = LocalFilesStyle.current
     val tint = style.colors.tint(kind)
+    val badge = if (kind == FileKind.Folder) "" else FileKinds.badge(entry)
     Box(
         modifier
             .size(32.dp)
@@ -70,10 +71,10 @@ internal fun FileIcon(entry: FileEntry, kind: FileKind, modifier: Modifier = Mod
                 } else {
                     val r = size.width * 0.2f
                     drawRoundRect(tint.copy(alpha = 0.16f), cornerRadius = CornerRadius(r, r))
-                    // 左侧一道类型色的竖条，没有扩展名标签时也能分辨类型
-                    drawRoundRect(
+                    // 没有扩展名标签时画一道类型色的竖条，照样能分辨类型
+                    if (badge.isEmpty()) drawRoundRect(
                         tint,
-                        topLeft = Offset(size.width * 0.14f, size.height * 0.26f),
+                        topLeft = Offset(size.width * 0.465f, size.height * 0.26f),
                         size = Size(size.width * 0.07f, size.height * 0.48f),
                         cornerRadius = CornerRadius(size.width * 0.035f, size.width * 0.035f),
                     )
@@ -82,7 +83,6 @@ internal fun FileIcon(entry: FileEntry, kind: FileKind, modifier: Modifier = Mod
         contentAlignment = Alignment.Center,
     ) {
         if (kind != FileKind.Folder) {
-            val badge = FileKinds.badge(entry)
             if (badge.isNotEmpty()) {
                 Text(
                     badge,

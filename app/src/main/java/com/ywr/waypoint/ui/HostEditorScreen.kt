@@ -2,6 +2,7 @@ package com.ywr.waypoint.ui
 
 import android.content.ClipData
 import android.content.ClipboardManager
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -42,30 +43,41 @@ import com.ywr.waypoint.core.creds.putString
 import com.ywr.waypoint.core.ssh.SshKeys
 import com.ywr.waypoint.data.AuthMethod
 import com.ywr.waypoint.data.HostProfile
+import com.ywr.waypoint.data.Protocol
+import com.ywr.waypoint.data.SshKeyEntry
+import com.ywr.waypoint.session.BiometricGate
 import com.ywr.waypoint.ui.theme.MonoFamily
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 /**
- * 新建/编辑 SSH 主机。秘密（密码、私钥、私钥口令）只经过内存进 CredentialStore，不进 hosts.json。
+ * 新建/编辑连接。秘密（密码、私钥、私钥口令）只经过内存进 CredentialStore，不进 hosts.json。
  * 密码留空 = 不保存，连接时再问。
+ *
+ * 公钥认证有两种来源：从**密钥库**里选一把（多台主机可以共用），或者给这台主机单独生成/粘贴一把（M1 的做法）。
+ * VNC / RDP 目前只保存连接信息，会话在 M3 提供。
  */
 @Composable
 fun HostEditorScreen(
     initial: HostProfile?,
     creds: CredentialStore,
+    keys: List<SshKeyEntry>,
+    gate: BiometricGate,
     onSave: (HostProfile) -> Unit,
     onDelete: (HostProfile) -> Unit,
     onCancel: () -> Unit,
+    onManageKeys: () -> Unit,
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
+    var protocol by remember { mutableStateOf(initial?.protocol ?: Protocol.Ssh) }
     var name by remember { mutableStateOf(initial?.name.orEmpty()) }
     var host by remember { mutableStateOf(initial?.host.orEmpty()) }
     var port by remember { mutableStateOf((initial?.port ?: 22).toString()) }
     var user by remember { mutableStateOf(initial?.username.orEmpty()) }
     var auth by remember { mutableStateOf(initial?.auth ?: AuthMethod.Password) }
+    var keyId by remember { mutableStateOf(initial?.keyId?.takeIf { id -> keys.any { it.id == id } }) }
     var password by remember { mutableStateOf("") }
     var hasSavedPassword by remember { mutableStateOf(false) }
     var keyText by remember { mutableStateOf("") }
@@ -78,33 +90,46 @@ fun HostEditorScreen(
 
     LaunchedEffect(initial?.id) {
         val h = initial ?: return@LaunchedEffect
+        if (h.protocol != Protocol.Ssh) return@LaunchedEffect
         withContext(Dispatchers.IO) {
             hasSavedPassword = creds.contains(h.passwordCredId)
-            val key = creds.get(h.keyCredId) ?: return@withContext
+            if (h.keyId != null || !creds.contains(h.keyCredId)) return@withContext
+            // 这台主机自带的私钥：解出来只为了显示公钥。凭据上着锁就不强行弹验证，留到连接时再说。
             runCatching {
-                val kp = SshKeys.parsePrivateKey(key, creds.get(h.keyPassphraseCredId)?.let { String(it).toCharArray() })
-                publicLine = SshKeys.publicKeyLine(kp, "waypoint")
-                fingerprint = SshKeys.fingerprint(kp)
+                val key = creds.get(h.keyCredId) ?: return@runCatching
+                try {
+                    val kp = SshKeys.parsePrivateKey(key, creds.get(h.keyPassphraseCredId)?.let { String(it).toCharArray() })
+                    publicLine = SshKeys.publicKeyLine(kp, "waypoint")
+                    fingerprint = SshKeys.fingerprint(kp)
+                } finally {
+                    key.fill(0)
+                }
             }
-            key.fill(0)
         }
     }
 
     fun save() {
         val p = port.toIntOrNull()
-        if (host.isBlank() || user.isBlank() || p == null || p !in 1..65535) {
-            errorText = "主机、用户名、端口（1-65535）必填"
+        val needUser = protocol == Protocol.Ssh
+        if (host.isBlank() || (needUser && user.isBlank()) || p == null || p !in 1..65535) {
+            errorText = if (needUser) "主机、用户名、端口（1-65535）必填" else "主机、端口（1-65535）必填"
             return
         }
-        val profile = (initial ?: HostProfile(name = "", host = "", username = ""))
-            .copy(name = name.trim(), host = host.trim(), port = p, username = user.trim(), auth = auth)
+        val profile = (initial ?: HostProfile(name = "", host = "", username = "")).copy(
+            name = name.trim(), host = host.trim(), port = p, username = user.trim(), auth = auth, protocol = protocol,
+            keyId = keyId.takeIf { protocol == Protocol.Ssh && auth == AuthMethod.PublicKey },
+        )
+        if (protocol != Protocol.Ssh) {
+            onSave(profile)
+            return
+        }
         busy = true
         scope.launch {
-            val err = withContext(Dispatchers.IO) {
-                runCatching {
+            val err = runCatching {
+                gate.unlockingAsync("保存凭据到加密存储") {
                     when (auth) {
                         AuthMethod.Password -> if (password.isNotEmpty()) creds.putString(profile.passwordCredId, password)
-                        AuthMethod.PublicKey -> {
+                        AuthMethod.PublicKey -> if (profile.keyId == null) {
                             val newKey = generatedKey ?: keyText.trim().takeIf { it.isNotEmpty() }?.toByteArray()
                             if (newKey != null) {
                                 // 先校验能解析（含口令），再落库
@@ -113,12 +138,12 @@ fun HostEditorScreen(
                                 if (passphrase.isNotEmpty()) creds.putString(profile.keyPassphraseCredId, passphrase)
                                 else creds.delete(profile.keyPassphraseCredId)
                             } else if (!creds.contains(profile.keyCredId)) {
-                                throw IllegalStateException("请生成或粘贴一把私钥")
+                                throw IllegalStateException("请从密钥库选一把密钥，或者生成/粘贴一把私钥")
                             }
                         }
                     }
-                }.exceptionOrNull()?.message
-            }
+                }
+            }.exceptionOrNull()?.message
             busy = false
             if (err != null) errorText = err else onSave(profile)
         }
@@ -134,7 +159,32 @@ fun HostEditorScreen(
             if (initial != null) TextAction("删除") { onDelete(initial) }
             TextAction(if (busy) "保存中…" else "保存", emphasized = true) { if (!busy) save() }
         }
-        Text(if (initial == null) "新建 SSH 主机" else "编辑主机", style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onBackground)
+        Text(if (initial == null) "新建连接" else "编辑连接", style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onBackground)
+
+        Row(Modifier.selectableGroup(), verticalAlignment = Alignment.CenterVertically) {
+            for (p in Protocol.entries) {
+                Row(
+                    Modifier
+                        .selectable(protocol == p, role = Role.RadioButton) {
+                            // 端口还是旧协议的默认值时，跟着换成新协议的默认端口
+                            if (port == protocol.defaultPort.toString() || port.isBlank()) port = p.defaultPort.toString()
+                            protocol = p
+                        }
+                        .padding(end = 12.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    RadioButton(protocol == p, onClick = null, modifier = Modifier.padding(10.dp))
+                    Text(p.label, color = MaterialTheme.colorScheme.onSurface)
+                }
+            }
+        }
+        if (!protocol.available) {
+            Text(
+                "${protocol.label} 会话在 M3 提供。现在可以先把连接信息存下来，到时候直接能用。",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
 
         OutlinedTextField(name, { name = it }, label = { Text("名称（可选）") }, singleLine = true, modifier = Modifier.fillMaxWidth())
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -150,70 +200,81 @@ fun HostEditorScreen(
                 modifier = Modifier.width(96.dp),
             )
         }
-        OutlinedTextField(user, { user = it }, label = { Text("用户名") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+        OutlinedTextField(
+            user, { user = it },
+            label = { Text(if (protocol == Protocol.Ssh) "用户名" else "用户名（可选）") },
+            singleLine = true, modifier = Modifier.fillMaxWidth(),
+        )
 
-        Row(Modifier.selectableGroup(), verticalAlignment = Alignment.CenterVertically) {
-            for ((method, label) in listOf(AuthMethod.Password to "密码", AuthMethod.PublicKey to "公钥")) {
-                Row(
-                    Modifier
-                        .selectable(auth == method, role = Role.RadioButton) { auth = method }
-                        .padding(end = 20.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    RadioButton(auth == method, onClick = null, modifier = Modifier.padding(12.dp))
-                    Text(label, color = MaterialTheme.colorScheme.onSurface)
-                }
-            }
-        }
-
-        if (auth == AuthMethod.Password) {
-            OutlinedTextField(
-                password, { password = it },
-                label = { Text(if (hasSavedPassword) "密码（已保存，留空不改）" else "密码（留空则每次连接时询问）") },
-                singleLine = true,
-                visualTransformation = PasswordVisualTransformation(),
-                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
-                modifier = Modifier.fillMaxWidth(),
-            )
-        } else {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                TextAction("生成 ed25519 密钥", emphasized = true) {
-                    scope.launch {
-                        val g = withContext(Dispatchers.Default) { SshKeys.generateEd25519("waypoint@${user.ifBlank { "android" }}") }
-                        generatedKey = g.privateKeyOpenSsh
-                        keyText = ""
-                        passphrase = ""
-                        publicLine = g.publicKeyLine
-                        fingerprint = g.fingerprint
+        if (protocol == Protocol.Ssh) {
+            Row(Modifier.selectableGroup(), verticalAlignment = Alignment.CenterVertically) {
+                for ((method, label) in listOf(AuthMethod.Password to "密码", AuthMethod.PublicKey to "公钥")) {
+                    Row(
+                        Modifier
+                            .selectable(auth == method, role = Role.RadioButton) { auth = method }
+                            .padding(end = 20.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        RadioButton(auth == method, onClick = null, modifier = Modifier.padding(12.dp))
+                        Text(label, color = MaterialTheme.colorScheme.onSurface)
                     }
                 }
-                if (generatedKey != null) Text("已生成，保存后生效", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
-            OutlinedTextField(
-                keyText, { keyText = it; generatedKey = null },
-                label = { Text("或粘贴私钥（OpenSSH / PEM）") },
-                textStyle = MaterialTheme.typography.bodySmall.copy(fontFamily = MonoFamily),
-                minLines = 3, maxLines = 6,
-                modifier = Modifier.fillMaxWidth(),
-            )
-            OutlinedTextField(
-                passphrase, { passphrase = it }, label = { Text("私钥口令（没有就留空）") }, singleLine = true,
-                visualTransformation = PasswordVisualTransformation(),
-                modifier = Modifier.fillMaxWidth(),
-            )
-            publicLine?.let { line ->
-                Surface(shape = RoundedCornerShape(10.dp), color = MaterialTheme.colorScheme.surfaceVariant) {
-                    Column(Modifier.fillMaxWidth().padding(12.dp)) {
-                        Text("公钥（追加到服务器 ~/.ssh/authorized_keys）", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        Spacer(Modifier.height(6.dp))
-                        SelectionContainer {
-                            Text(line, style = MaterialTheme.typography.bodySmall.copy(fontFamily = MonoFamily), color = MaterialTheme.colorScheme.onSurface)
+
+            if (auth == AuthMethod.Password) {
+                OutlinedTextField(
+                    password, { password = it },
+                    label = { Text(if (hasSavedPassword) "密码（已保存，留空不改）" else "密码（留空则每次连接时询问）") },
+                    singleLine = true,
+                    visualTransformation = PasswordVisualTransformation(),
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            } else {
+                // ── 密钥来源：密钥库里的某一把，或这台主机单独的 ──
+                Row(Modifier.horizontalScroll(rememberScrollState()), verticalAlignment = Alignment.CenterVertically) {
+                    for (k in keys) {
+                        TextAction((if (keyId == k.id) "● " else "○ ") + k.name, emphasized = keyId == k.id) { keyId = k.id }
+                    }
+                    TextAction((if (keyId == null) "● " else "○ ") + "单独配置", emphasized = keyId == null) { keyId = null }
+                    TextAction("密钥库…", onClick = onManageKeys)
+                }
+                val chosen = keys.firstOrNull { it.id == keyId }
+                if (chosen != null) {
+                    PublicKeyCard(
+                        chosen.publicKeyLine,
+                        chosen.typeLabel + (if (chosen.encrypted) " · 有口令" else "") + " · " + chosen.fingerprint,
+                    ) {
+                        context.getSystemService(ClipboardManager::class.java)?.setPrimaryClip(ClipData.newPlainText("ssh public key", chosen.publicKeyLine))
+                    }
+                } else {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        TextAction("生成 ed25519 密钥", emphasized = true) {
+                            scope.launch {
+                                val g = withContext(Dispatchers.Default) { SshKeys.generateEd25519("waypoint@${user.ifBlank { "android" }}") }
+                                generatedKey = g.privateKeyOpenSsh
+                                keyText = ""
+                                passphrase = ""
+                                publicLine = g.publicKeyLine
+                                fingerprint = g.fingerprint
+                            }
                         }
-                        fingerprint?.let {
-                            Spacer(Modifier.height(6.dp))
-                            Text(it, style = MaterialTheme.typography.bodySmall.copy(fontFamily = MonoFamily), color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        }
-                        TextAction("复制公钥", emphasized = true) {
+                        if (generatedKey != null) Text("已生成，保存后生效", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                    OutlinedTextField(
+                        keyText, { keyText = it; generatedKey = null },
+                        label = { Text("或粘贴私钥（OpenSSH / PEM）") },
+                        textStyle = MaterialTheme.typography.bodySmall.copy(fontFamily = MonoFamily),
+                        minLines = 3, maxLines = 6,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                    OutlinedTextField(
+                        passphrase, { passphrase = it }, label = { Text("私钥口令（没有就留空）") }, singleLine = true,
+                        visualTransformation = PasswordVisualTransformation(),
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                    publicLine?.let { line ->
+                        PublicKeyCard(line, fingerprint) {
                             context.getSystemService(ClipboardManager::class.java)?.setPrimaryClip(ClipData.newPlainText("ssh public key", line))
                         }
                     }
@@ -221,5 +282,23 @@ fun HostEditorScreen(
             }
         }
         errorText?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodyMedium) }
+    }
+}
+
+@Composable
+private fun PublicKeyCard(line: String, detail: String?, onCopy: () -> Unit) {
+    Surface(shape = RoundedCornerShape(10.dp), color = MaterialTheme.colorScheme.surfaceVariant) {
+        Column(Modifier.fillMaxWidth().padding(12.dp)) {
+            Text("公钥（追加到服务器 ~/.ssh/authorized_keys）", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Spacer(Modifier.height(6.dp))
+            SelectionContainer {
+                Text(line, style = MaterialTheme.typography.bodySmall.copy(fontFamily = MonoFamily), color = MaterialTheme.colorScheme.onSurface)
+            }
+            detail?.let {
+                Spacer(Modifier.height(6.dp))
+                Text(it, style = MaterialTheme.typography.bodySmall.copy(fontFamily = MonoFamily), color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+            TextAction("复制公钥", emphasized = true, onClick = onCopy)
+        }
     }
 }
