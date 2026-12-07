@@ -3,7 +3,8 @@ package com.termux.terminal;
 /**
  * Native methods for creating and managing pseudoterminal subprocesses. C code is in jni/termux.c.
  */
-final class JNI {
+// Waypoint fork: made public so the local PTY session in :feature:terminal can use it.
+public final class JNI {
 
     static {
         System.loadLibrary("termux");

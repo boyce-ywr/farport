@@ -226,7 +226,8 @@ public final class TerminalEmulator {
 
     /** The number of terminal transcript rows that can be scrolled back to. */
     public static final int TERMINAL_TRANSCRIPT_ROWS_MIN = 100;
-    public static final int TERMINAL_TRANSCRIPT_ROWS_MAX = 50000;
+    // Waypoint fork: raised from 50000 so scrollback can go up to 200k rows (see FORK.md).
+    public static final int TERMINAL_TRANSCRIPT_ROWS_MAX = 200000;
     public static final int DEFAULT_TERMINAL_TRANSCRIPT_ROWS = 2000;
 
 

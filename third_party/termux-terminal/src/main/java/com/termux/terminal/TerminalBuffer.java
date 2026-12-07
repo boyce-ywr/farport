@@ -246,7 +246,8 @@ public final class TerminalBuffer {
     }
 
     public void setLineWrap(int row) {
-        mLines[externalToInternalRow(row)].mLineWrap = true;
+        // Waypoint fork: rows may be lazily allocated (see resize()).
+        allocateFullLineIfNecessary(externalToInternalRow(row)).mLineWrap = true;
     }
 
     public boolean getLineWrap(int row) {
@@ -299,7 +300,10 @@ public final class TerminalBuffer {
             // Copy away old state and update new:
             TerminalRow[] oldLines = mLines;
             mLines = new TerminalRow[newTotalRows];
-            for (int i = 0; i < newTotalRows; i++)
+            // Waypoint fork: only allocate the screen rows eagerly. Upstream allocated all newTotalRows rows here,
+            // which is ~10 bytes/cell * transcript size (hundreds of MB at 200k rows). Transcript rows are
+            // allocated lazily by scrollDownOneLine()/allocateFullLineIfNecessary() as they come into use.
+            for (int i = 0; i < newRows; i++)
                 mLines[i] = new TerminalRow(newColumns, currentStyle);
 
             final int oldActiveTranscriptRows = mActiveTranscriptRows;
