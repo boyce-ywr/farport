@@ -12,7 +12,8 @@
 | AndroidX Biometric | 生物识别 / 锁屏密码验证（凭据的生物识别锁、导出私钥前的验证） | `androidx.biometric:biometric:1.4.0`（传递带入 `androidx.appcompat:appcompat:1.2.0`、`androidx.fragment:fragment:1.6.2`，R8 后只留用到的部分） | Apache-2.0 | 直接依赖（`:app`） |
 | AndroidX Lifecycle runtime-compose | 预览器里感知前后台（切到后台暂停播放） | `androidx.lifecycle:lifecycle-runtime-compose:2.9.4`（`:app` 在 M1 已依赖，M2 起 `:feature:files` 也用） | Apache-2.0 | 直接依赖 |
 | SLF4J API / jcl-over-slf4j | MINA 的日志门面（无绑定，运行时为 NOP） | `org.slf4j:slf4j-api:1.7.36`、`jcl-over-slf4j:1.7.36`（随 MINA 传递） | MIT / Apache-2.0 | 传递依赖 |
-| FreeRDP | RDP 协议栈（JNI） | 3.x | Apache-2.0 | M3 再引入，产物按需下载 |
+| FreeRDP | RDP 协议栈（`libwaypoint-rdp.so` 的主体） | 3.34.2（GitHub tag 源码包，sha256 `257b0a89…d187`） | Apache-2.0 | `third_party/freerdp/build.sh` 交叉编译、静态链进 JNI so；**不进主 APK**，作为组件包按需安装（见 `third_party/freerdp/README.md`） |
+| OpenSSL | FreeRDP 的 TLS / NLA（含 legacy provider 里的 MD4/RC4，NTLM 要用） | 3.5.10 LTS（sha256 `809c7302…ca03`） | Apache-2.0 | 同上，只编静态 libssl/libcrypto，裁掉用不到的算法 |
 | JetBrains Mono | 终端等宽字体 | 待引入 | OFL-1.1 | 子集化后打包，保留许可证 |
 | Haven（`sh.haven.app`） | **仅行为参考** | 5.94.92 反编译研究 | 未确认 | **不复制任何代码进仓库**，仅在 docs/ 里记录行为结论 |
 
@@ -20,6 +21,11 @@
 其中包含 `:core:files`、`:feature:files` 的全部自有代码与上表四项依赖；没有引入任何 Markdown / 图片加载 / 播放器 / PDF / 压缩库
 （Markdown、语法高亮、图标都是自写的；图片、音视频、PDF、zip、APK 解析全部用平台 API）。
 评估过但**没有引入**的：Media3(ExoPlayer) —— 实测会再加 904,501 B（+0.86 MB），理由见 `docs/m2-files.md`。
+
+**M3 体积影响**（release，arm64，R8 + 资源压缩，未签名）：M2 2,685,028 B → M3 **2,750,564 B**，+65,536 B。
+包含 `:core:vnc`（自写 RFB、DES、ARD）、`:core:rdp`（Kotlin 侧）、`:feature:remote` 与 App 接入；**没有新增任何 Java/Kotlin 依赖**。
+RDP 原生库不在主 APK 里：组件包 arm64 2,406,702 B（so 解压后 6,020,296 B）。
+用 `-Pwaypoint.rdp.bundle=true` 打进 APK（so 压缩存放）时为 5,124,818 B（+2,374,254 B）。
 
 ## 记录：Haven 观察到的行为（不涉及代码）
 
