@@ -11,6 +11,7 @@ import com.ywr.waypoint.data.Settings
 import com.ywr.waypoint.feature.files.FilesWorkspace
 import com.ywr.waypoint.session.BiometricGate
 import com.ywr.waypoint.session.SessionManager
+import com.ywr.waypoint.session.RemoteTrust
 import com.ywr.waypoint.session.UiInteraction
 import java.io.File
 
@@ -51,6 +52,6 @@ class WaypointApp : Application() {
         hosts = HostRepository(this)
         keys = KeyRepository(this)
         gate = BiometricGate(this)
-        sessions = SessionManager(this, creds, settings, keys, UiInteraction(), gate)
+        sessions = SessionManager(this, creds, settings, keys, UiInteraction(RemoteTrust(this)), gate).also { it.hostLookup = hosts::get }
     }
 }

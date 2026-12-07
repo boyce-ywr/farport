@@ -37,6 +37,8 @@ fun InteractionPrompts(interaction: UiInteraction) {
     when (val p = interaction.prompts.firstOrNull()) {
         is UiInteraction.Prompt.HostKey -> HostKeyDialog(p)
         is UiInteraction.Prompt.Password -> PasswordDialog(p)
+        is UiInteraction.Prompt.Credentials -> CredentialsDialog(p)
+        is UiInteraction.Prompt.Certificate -> CertificateDialog(p)
         null -> {}
     }
 }
@@ -85,7 +87,7 @@ private fun PasswordDialog(p: UiInteraction.Prompt.Password) {
     var pw by remember { mutableStateOf("") }
     AlertDialog(
         onDismissRequest = { p.result.complete(null) },
-        title = { Text("输入密码") },
+        title = { Text(p.title) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text(p.prompt, fontFamily = MonoFamily, style = MaterialTheme.typography.bodySmall)
@@ -99,6 +101,60 @@ private fun PasswordDialog(p: UiInteraction.Prompt.Password) {
         },
         confirmButton = { TextButton({ p.result.complete(pw.toCharArray()) }) { Text("连接") } },
         dismissButton = { TextButton({ p.result.complete(null) }) { Text("取消") } },
+    )
+}
+
+@Composable
+private fun CredentialsDialog(p: UiInteraction.Prompt.Credentials) {
+    var user by remember { mutableStateOf(p.user.orEmpty()) }
+    var domain by remember { mutableStateOf(p.domain.orEmpty()) }
+    var pw by remember { mutableStateOf("") }
+    AlertDialog(
+        onDismissRequest = { p.result.complete(null) },
+        properties = DialogProperties(dismissOnClickOutside = false),
+        title = { Text(p.title) },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedTextField(user, { user = it }, label = { Text("用户名") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                OutlinedTextField(domain, { domain = it }, label = { Text("域（可选）") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                OutlinedTextField(
+                    pw, { pw = it }, label = { Text("密码") }, singleLine = true,
+                    visualTransformation = PasswordVisualTransformation(),
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            }
+        },
+        confirmButton = { TextButton({ p.result.complete(Triple(user.trim(), domain.trim(), pw.toCharArray())) }) { Text("登录") } },
+        dismissButton = { TextButton({ p.result.complete(null) }) { Text("取消") } },
+    )
+}
+
+@Composable
+private fun CertificateDialog(p: UiInteraction.Prompt.Certificate) {
+    val changed = p.previous != null
+    AlertDialog(
+        onDismissRequest = { p.result.complete(false) },
+        properties = DialogProperties(dismissOnClickOutside = false),
+        title = { Text(if (changed) "⚠ ${p.title}变了" else "确认${p.title}") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                if (changed) {
+                    Text(
+                        "和上次记住的证书不一致。可能是服务器重装或换了证书，也可能有人在中间截获连接。不确定就拒绝。",
+                        color = MaterialTheme.colorScheme.error,
+                        style = MaterialTheme.typography.bodyMedium,
+                    )
+                    Text("原指纹", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text(p.previous.orEmpty(), fontFamily = MonoFamily, style = MaterialTheme.typography.bodySmall)
+                }
+                Text(p.detail, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurface)
+                Text("指纹", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text(p.fingerprint, fontFamily = MonoFamily, style = MaterialTheme.typography.bodySmall)
+            }
+        },
+        confirmButton = { TextButton({ p.result.complete(true) }) { Text(if (changed) "替换并信任" else "信任并记住") } },
+        dismissButton = { TextButton({ p.result.complete(false) }) { Text("拒绝") } },
     )
 }
 

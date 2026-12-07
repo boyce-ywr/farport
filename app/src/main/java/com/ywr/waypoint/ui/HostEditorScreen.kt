@@ -44,6 +44,7 @@ import com.ywr.waypoint.core.ssh.SshKeys
 import com.ywr.waypoint.data.AuthMethod
 import com.ywr.waypoint.data.HostProfile
 import com.ywr.waypoint.data.Protocol
+import com.ywr.waypoint.data.RemoteOptions
 import com.ywr.waypoint.data.SshKeyEntry
 import com.ywr.waypoint.session.BiometricGate
 import com.ywr.waypoint.ui.theme.MonoFamily
@@ -56,13 +57,15 @@ import kotlinx.coroutines.withContext
  * 密码留空 = 不保存，连接时再问。
  *
  * 公钥认证有两种来源：从**密钥库**里选一把（多台主机可以共用），或者给这台主机单独生成/粘贴一把（M1 的做法）。
- * VNC / RDP 目前只保存连接信息，会话在 M3 提供。
+ * VNC / RDP（M3）：密码同样进 CredentialStore；可以选一台已保存的 SSH 主机做隧道（端口转发进内网）。
  */
 @Composable
 fun HostEditorScreen(
     initial: HostProfile?,
     creds: CredentialStore,
     keys: List<SshKeyEntry>,
+    /** 所有已保存的主机：VNC / RDP 的「经 SSH 隧道」从里面选。 */
+    hosts: List<HostProfile>,
     gate: BiometricGate,
     onSave: (HostProfile) -> Unit,
     onDelete: (HostProfile) -> Unit,
@@ -87,12 +90,19 @@ fun HostEditorScreen(
     var fingerprint by remember { mutableStateOf<String?>(null) }
     var errorText by remember { mutableStateOf<String?>(null) }
     var busy by remember { mutableStateOf(false) }
+    val r0 = initial?.remote ?: RemoteOptions()
+    var viaHostId by remember { mutableStateOf(r0.viaHostId) }
+    var quality by remember { mutableStateOf(r0.quality) }
+    var domain by remember { mutableStateOf(r0.domain) }
+    var resolution by remember { mutableStateOf(r0.width to r0.height) }
+    var scale by remember { mutableStateOf(r0.scalePercent) }
+    var security by remember { mutableStateOf(r0.security) }
 
     LaunchedEffect(initial?.id) {
         val h = initial ?: return@LaunchedEffect
-        if (h.protocol != Protocol.Ssh) return@LaunchedEffect
         withContext(Dispatchers.IO) {
             hasSavedPassword = creds.contains(h.passwordCredId)
+            if (h.protocol != Protocol.Ssh) return@withContext
             if (h.keyId != null || !creds.contains(h.keyCredId)) return@withContext
             // 这台主机自带的私钥：解出来只为了显示公钥。凭据上着锁就不强行弹验证，留到连接时再说。
             runCatching {
@@ -118,9 +128,25 @@ fun HostEditorScreen(
         val profile = (initial ?: HostProfile(name = "", host = "", username = "")).copy(
             name = name.trim(), host = host.trim(), port = p, username = user.trim(), auth = auth, protocol = protocol,
             keyId = keyId.takeIf { protocol == Protocol.Ssh && auth == AuthMethod.PublicKey },
+            remote = if (protocol == Protocol.Ssh) RemoteOptions() else RemoteOptions(
+                viaHostId = viaHostId?.takeIf { id -> hosts.any { it.id == id && it.protocol == Protocol.Ssh } },
+                quality = quality, domain = domain.trim(), width = resolution.first, height = resolution.second,
+                scalePercent = scale, security = security,
+            ),
         )
         if (protocol != Protocol.Ssh) {
-            onSave(profile)
+            if (password.isEmpty()) {
+                onSave(profile)
+                return
+            }
+            busy = true
+            scope.launch {
+                val err = runCatching {
+                    gate.unlockingAsync("保存凭据到加密存储") { creds.putString(profile.passwordCredId, password) }
+                }.exceptionOrNull()?.message
+                busy = false
+                if (err != null) errorText = err else onSave(profile)
+            }
             return
         }
         busy = true
@@ -178,13 +204,6 @@ fun HostEditorScreen(
                 }
             }
         }
-        if (!protocol.available) {
-            Text(
-                "${protocol.label} 会话在 M3 提供。现在可以先把连接信息存下来，到时候直接能用。",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-        }
 
         OutlinedTextField(name, { name = it }, label = { Text("名称（可选）") }, singleLine = true, modifier = Modifier.fillMaxWidth())
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -202,9 +221,39 @@ fun HostEditorScreen(
         }
         OutlinedTextField(
             user, { user = it },
-            label = { Text(if (protocol == Protocol.Ssh) "用户名" else "用户名（可选）") },
+            label = {
+                Text(
+                    when (protocol) {
+                        Protocol.Ssh -> "用户名"
+                        Protocol.Vnc -> "macOS 用户名（屏幕共享 / ARD 才需要，可选）"
+                        Protocol.Rdp -> "用户名（可选，连接时再问）"
+                    },
+                )
+            },
             singleLine = true, modifier = Modifier.fillMaxWidth(),
         )
+        if (protocol != Protocol.Ssh) {
+            if (protocol == Protocol.Rdp) {
+                OutlinedTextField(domain, { domain = it }, label = { Text("域（可选）") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+            }
+            OutlinedTextField(
+                password, { password = it },
+                label = { Text(if (hasSavedPassword) "密码（已保存，留空不改）" else "密码（留空则每次连接时询问）") },
+                singleLine = true,
+                visualTransformation = PasswordVisualTransformation(),
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
+                modifier = Modifier.fillMaxWidth(),
+            )
+            RemoteOptionsEditor(
+                protocol = protocol,
+                sshHosts = hosts.filter { it.protocol == Protocol.Ssh && it.id != initial?.id },
+                viaHostId = viaHostId, onVia = { viaHostId = it },
+                quality = quality, onQuality = { quality = it },
+                resolution = resolution, onResolution = { resolution = it },
+                scale = scale, onScale = { scale = it },
+                security = security, onSecurity = { security = it },
+            )
+        }
 
         if (protocol == Protocol.Ssh) {
             Row(Modifier.selectableGroup(), verticalAlignment = Alignment.CenterVertically) {
@@ -282,6 +331,48 @@ fun HostEditorScreen(
             }
         }
         errorText?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodyMedium) }
+    }
+}
+
+@Composable
+private fun RemoteOptionsEditor(
+    protocol: Protocol,
+    sshHosts: List<HostProfile>,
+    viaHostId: String?, onVia: (String?) -> Unit,
+    quality: String, onQuality: (String) -> Unit,
+    resolution: Pair<Int, Int>, onResolution: (Pair<Int, Int>) -> Unit,
+    scale: Int, onScale: (Int) -> Unit,
+    security: String, onSecurity: (String) -> Unit,
+) {
+    @Composable
+    fun <T> Choices(title: String, options: List<Pair<T, String>>, selected: T, onPick: (T) -> Unit) {
+        Text(title, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Row(Modifier.horizontalScroll(rememberScrollState()), verticalAlignment = Alignment.CenterVertically) {
+            for ((v, label) in options) TextAction((if (v == selected) "● " else "○ ") + label, emphasized = v == selected) { onPick(v) }
+        }
+    }
+    Choices(
+        "连接方式",
+        listOf<Pair<String?, String>>(null to "直连") + sshHosts.map { it.id to "经 SSH · " + it.name.ifBlank { it.host } },
+        viaHostId, onVia,
+    )
+    if (viaHostId != null) {
+        Text(
+            "主机地址按 SSH 主机那一侧来填（例如内网 IP 或 localhost）。隧道与这台 SSH 主机上的终端、文件管理共用一条连接。",
+            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+    }
+    if (protocol == Protocol.Vnc) {
+        Choices("画质", listOf("Lossless" to "无损", "High" to "高", "Medium" to "中", "Low" to "低"), quality, onQuality)
+    } else {
+        Choices("画质", listOf("High" to "高（32 位色）", "Low" to "低（16 位色）"), quality, onQuality)
+        Choices(
+            "分辨率",
+            listOf(0 to 0 to "跟随屏幕", 1920 to 1080 to "1920×1080", 2560 to 1440 to "2560×1440", 1600 to 900 to "1600×900", 1280 to 720 to "1280×720"),
+            resolution, onResolution,
+        )
+        Choices("远端缩放（Windows 显示缩放）", listOf(100 to "100%", 125 to "125%", 150 to "150%", 200 to "200%"), scale, onScale)
+        Choices("安全层", listOf("Auto" to "自动", "Nla" to "NLA", "Tls" to "TLS", "Rdp" to "RDP"), security, onSecurity)
     }
 }
 

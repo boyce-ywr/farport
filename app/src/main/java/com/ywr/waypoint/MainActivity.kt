@@ -54,6 +54,9 @@ import com.ywr.waypoint.ui.KeysScreen
 import com.ywr.waypoint.ui.ListCard
 import com.ywr.waypoint.ui.SessionTabs
 import com.ywr.waypoint.ui.SettingsDialog
+import com.ywr.waypoint.ui.RdpInstallDialog
+import com.ywr.waypoint.feature.remote.RemoteChrome
+import com.ywr.waypoint.feature.remote.RemoteScreen
 import com.ywr.waypoint.ui.theme.MonoFamily
 import com.ywr.waypoint.ui.theme.WaypointTheme
 import com.ywr.waypoint.ui.theme.WpTheme
@@ -74,7 +77,10 @@ private sealed interface RootDialog {
 
     /** 文件管理里点「＋」：选一个要打开的位置。 */
     data object AddLocation : RootDialog
-    data class NotAvailable(val protocol: Protocol) : RootDialog
+    data class Failed(val message: String) : RootDialog
+
+    /** RDP 组件包的安装（下载 / 从文件导入）；装好后重连 [sessionId] 这个会话。 */
+    data class RdpInstall(val sessionId: String?) : RootDialog
 }
 
 class MainActivity : ComponentActivity() {
@@ -178,7 +184,18 @@ private fun WaypointRoot(app: WaypointApp) {
     }
 
     fun connect(host: HostProfile) {
-        if (host.protocol == Protocol.Ssh) open(sessions.openSsh(host)) else dialog = RootDialog.NotAvailable(host.protocol)
+        try {
+            when (host.protocol) {
+                Protocol.Ssh -> open(sessions.openSsh(host))
+                Protocol.Vnc -> open(sessions.openVnc(host))
+                Protocol.Rdp -> {
+                    val dm = context.resources.displayMetrics
+                    open(sessions.openRdp(host, dm.widthPixels, dm.heightPixels))
+                }
+            }
+        } catch (e: IllegalArgumentException) {
+            dialog = RootDialog.Failed(e.message ?: "无法连接")
+        }
     }
 
     val pickTree = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
@@ -232,6 +249,7 @@ private fun WaypointRoot(app: WaypointApp) {
                 initial = s.hostId?.let(app.hosts::get),
                 creds = app.creds,
                 keys = app.keys.keys,
+                hosts = app.hosts.hosts,
                 gate = app.gate,
                 onSave = { h ->
                     app.hosts.upsert(h)
@@ -267,25 +285,39 @@ private fun WaypointRoot(app: WaypointApp) {
                 val extras = WpTheme.extras
                 Column(inset) {
                     SessionTabs(sessions.sessions, filesOpen = fileTabs.isNotEmpty(), activeSessionId = active.id, onSession = ::open, onFiles = ::showFiles)
-                    TerminalScreen(
-                        controller = active.controller,
-                        input = active.input,
-                        viewState = active.viewState,
-                        palette = extras.terminal,
-                        chrome = extras.chrome,
-                        fontFamily = MonoFamily,
-                        fontSizeSp = fontSize,
-                        onFontSize = {
-                            fontSize = it
-                            app.settings.fontSizeSp = it
-                        },
-                        onBack = { screen = Screen.Home },
-                        onCloseSession = {
-                            sessions.close(active.id)
-                            screen = Screen.Home
-                        },
-                        modifier = Modifier.weight(1f),
-                    )
+                    when (active) {
+                        is ActiveSession.Terminal -> TerminalScreen(
+                            controller = active.controller,
+                            input = active.input,
+                            viewState = active.viewState,
+                            palette = extras.terminal,
+                            chrome = extras.chrome,
+                            fontFamily = MonoFamily,
+                            fontSizeSp = fontSize,
+                            onFontSize = {
+                                fontSize = it
+                                app.settings.fontSizeSp = it
+                            },
+                            onBack = { screen = Screen.Home },
+                            onCloseSession = {
+                                sessions.close(active.id)
+                                screen = Screen.Home
+                            },
+                            modifier = Modifier.weight(1f),
+                        )
+                        is ActiveSession.Remote -> RemoteScreen(
+                            desktop = active.desktop,
+                            chrome = RemoteChrome(extras.chrome.ok, extras.chrome.busy, extras.chrome.error, MaterialTheme.colorScheme.background),
+                            fontFamily = MonoFamily,
+                            onBack = { screen = Screen.Home },
+                            onClose = {
+                                sessions.close(active.id)
+                                screen = Screen.Home
+                            },
+                            onInstallRdp = { dialog = RootDialog.RdpInstall(active.id) },
+                            modifier = Modifier.weight(1f),
+                        )
+                    }
                 }
             }
         }
@@ -321,11 +353,20 @@ private fun WaypointRoot(app: WaypointApp) {
                 }
             },
         )
-        is RootDialog.NotAvailable -> AlertDialog(
+        is RootDialog.Failed -> AlertDialog(
             onDismissRequest = { dialog = null },
-            title = { Text("${d.protocol.label} 还没有实现") },
-            text = { Text("${d.protocol.label} 远程桌面在 M3 提供。这条连接的信息已经保存，到时候可以直接使用。") },
+            title = { Text("无法连接") },
+            text = { Text(d.message) },
             confirmButton = { TextButton({ dialog = null }) { Text("知道了") } },
+        )
+        is RootDialog.RdpInstall -> RdpInstallDialog(
+            library = sessions.rdpLibrary,
+            settings = app.settings,
+            onInstalled = {
+                dialog = null
+                d.sessionId?.let(sessions::get)?.let { (it as? ActiveSession.Remote)?.desktop?.reconnect() }
+            },
+            onDismiss = { dialog = null },
         )
     }
 

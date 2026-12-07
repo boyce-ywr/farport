@@ -12,8 +12,8 @@ android {
         applicationId = "com.ywr.waypoint"
         minSdk = 26
         targetSdk = 36
-        versionCode = 3
-        versionName = "0.3.0-m2"
+        versionCode = 4
+        versionName = "0.4.0-m3"
 
         ndk {
             abiFilters += "arm64-v8a"   // 体积预算：只出 arm64
@@ -62,6 +62,12 @@ android {
         targetCompatibility = JavaVersion.VERSION_17
     }
 
+    // RDP 组件（libwaypoint-rdp.so）默认不进 APK（D7/D10）。联调或量「含 RDP」体积时：
+    //   third_party/freerdp/build.sh && ./gradlew :app:assembleDebug -Pwaypoint.rdp.bundle=true
+    if (providers.gradleProperty("waypoint.rdp.bundle").orNull == "true") {
+        sourceSets.getByName("main").jniLibs.directories += "../third_party/freerdp/out/jniLibs"
+    }
+
     packaging {
         resources.excludes += setOf(
             "/META-INF/{AL2.0,LGPL2.1}",
@@ -78,6 +84,7 @@ dependencies {
     implementation(project(":core:files"))
     implementation(project(":feature:terminal"))
     implementation(project(":feature:files"))
+    implementation(project(":feature:remote"))
 
     val composeBom = platform("androidx.compose:compose-bom:2026.09.00")
     implementation(composeBom)

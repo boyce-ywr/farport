@@ -147,7 +147,10 @@ static BOOL drain_events(wpContext* ctx)
 				ok = freerdp_input_send_keyboard_event_ex(input, ev.flags != 0, FALSE, ev.a);
 				break;
 			case EV_UNICODE:
-				ok = freerdp_input_send_unicode_keyboard_event(input, ev.flags, ev.a);
+				/* 服务端不支持 Unicode 键盘事件时（比如 FreeRDP shadow），发了会被当成错误：直接丢掉，
+				 * Kotlin 侧会先查 nativeUnicodeSupported，改发扫描码 */
+				if (freerdp_settings_get_bool(ctx->common.context.settings, FreeRDP_UnicodeInput))
+					ok = freerdp_input_send_unicode_keyboard_event(input, ev.flags, ev.a);
 				break;
 			case EV_CLIPBOARD:
 				if (ctx->clipboardReady)
@@ -156,8 +159,9 @@ static BOOL drain_events(wpContext* ctx)
 			default:
 				break;
 		}
+		/* 单个输入事件发送失败不断开会话；真断了由 freerdp_check_event_handles 发现 */
 		if (!ok)
-			return FALSE;
+			LOGE("input event %d failed", ev.type);
 	}
 }
 
@@ -670,14 +674,22 @@ JNI(jlong, nativeNew)(JNIEnv* env, jclass cls, jobject callback, jstring configD
 	    !mOnClipboard || !mOnDisconnected)
 		return 0;
 
+	/* Android 进程没有 HOME/TMPDIR：WinPR 的 GetKnownPath 拿不到会让 context_new 失败，这里指向应用私有目录 */
+	const char* dir = (*env)->GetStringUTFChars(env, configDir, NULL);
+	setenv("HOME", dir, 1);
+	if (!getenv("TMPDIR"))
+		setenv("TMPDIR", dir, 1);
 	RDP_CLIENT_ENTRY_POINTS ep;
 	entry(&ep);
 	rdpContext* context = freerdp_client_context_new(&ep);
 	if (!context)
+	{
+		LOGE("freerdp_client_context_new failed (config %s)", dir);
+		(*env)->ReleaseStringUTFChars(env, configDir, dir);
 		return 0;
+	}
 	wpContext* ctx = (wpContext*)context;
 	ctx->callback = (*env)->NewGlobalRef(env, callback);
-	const char* dir = (*env)->GetStringUTFChars(env, configDir, NULL);
 	(void)freerdp_settings_set_string(context->settings, FreeRDP_ConfigPath, dir);
 	(*env)->ReleaseStringUTFChars(env, configDir, dir);
 	return (jlong)(intptr_t)context;
@@ -766,6 +778,15 @@ JNI(void, nativeUnicode)(JNIEnv* env, jclass cls, jlong handle, jint code, jbool
 	(void)cls;
 	push_event((wpContext*)(intptr_t)handle, EV_UNICODE, down ? 0 : KBD_FLAGS_RELEASE,
 	           (UINT16)code, 0);
+}
+
+/* 服务端是否接受 Unicode 键盘事件（连接后才有意义）。 */
+JNI(jboolean, nativeUnicodeSupported)(JNIEnv* env, jclass cls, jlong handle)
+{
+	(void)env;
+	(void)cls;
+	rdpContext* context = (rdpContext*)(intptr_t)handle;
+	return freerdp_settings_get_bool(context->settings, FreeRDP_UnicodeInput) ? JNI_TRUE : JNI_FALSE;
 }
 
 JNI(void, nativeClipboard)(JNIEnv* env, jclass cls, jlong handle, jstring text)

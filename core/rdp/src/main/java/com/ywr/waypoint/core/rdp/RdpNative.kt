@@ -39,6 +39,7 @@ object RdpNative {
     @JvmStatic external fun nativeMouse(handle: Long, flags: Int, x: Int, y: Int)
     @JvmStatic external fun nativeKey(handle: Long, scancode: Int, down: Boolean)
     @JvmStatic external fun nativeUnicode(handle: Long, codepoint: Int, down: Boolean)
+    @JvmStatic external fun nativeUnicodeSupported(handle: Long): Boolean
     @JvmStatic external fun nativeClipboard(handle: Long, text: String?)
     @JvmStatic external fun nativeCopy(handle: Long, bitmap: android.graphics.Bitmap, x: Int, y: Int, w: Int, h: Int): Boolean
 }

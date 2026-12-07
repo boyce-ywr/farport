@@ -125,8 +125,8 @@ class RdpLibrary(
 
         /** 已知的组件包（third_party/freerdp/build.sh 的输出；改了构建要同步更新这里和 README）。 */
         val KNOWN_PACKS = listOf(
-            Pack("arm64-v8a", "36a014f07637a437f4a350911f0000e2eb4ef35b78d2a2feef3197d1f2359af9", FREERDP_VERSION, 2_378_304),
-            Pack("x86_64", "15b94d381f3c8a1662f1a9ae2f770edfae71a5555093571ec0e35b1cc4946e5d", FREERDP_VERSION, 2_612_249),
+            Pack("arm64-v8a", "854aca8f692be41880df9a591e58522afe2babcefa0514dc8dbf7d1227f58342", FREERDP_VERSION, 2_406_702),
+            Pack("x86_64", "811aafd9c929ce543b2983ee4107aac579c0f6c1dfa5c46693ba975cca665c12", FREERDP_VERSION, 2_641_928),
         )
 
         /** 组件包的默认下载地址模板（`{abi}` 会被替换）；设置里可以改成自己的镜像。 */

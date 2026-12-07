@@ -18,16 +18,34 @@ import com.ywr.waypoint.feature.terminal.LocalShellSession
 import com.ywr.waypoint.feature.terminal.TerminalController
 import com.ywr.waypoint.feature.terminal.TerminalInput
 import com.ywr.waypoint.feature.terminal.TerminalViewState
+import com.ywr.waypoint.core.rdp.RdpConfig
+import com.ywr.waypoint.core.rdp.RdpLibrary
+import com.ywr.waypoint.core.rdp.RdpSecurity
+import com.ywr.waypoint.feature.remote.RdpRemote
+import com.ywr.waypoint.feature.remote.RdpSecrets
+import com.ywr.waypoint.feature.remote.RemoteDesktop
+import com.ywr.waypoint.feature.remote.RemoteLink
+import com.ywr.waypoint.feature.remote.RemoteQuality
+import com.ywr.waypoint.feature.remote.RemoteRoute
+import com.ywr.waypoint.feature.remote.VncRemote
+import com.ywr.waypoint.feature.remote.VncSecrets
+import android.os.Build
 import java.io.File
 import java.util.UUID
 
-class ActiveSession(
-    val id: String,
-    val hostId: String?,
-    val controller: TerminalController,
-) {
-    val input = TerminalInput(controller)
-    val viewState = TerminalViewState()
+/** 一个开着的会话：终端，或远程桌面（VNC / RDP）。会话标签条与首页按同一个列表展示。 */
+sealed class ActiveSession(val id: String, val hostId: String?) {
+    abstract val displayName: String
+
+    class Terminal(id: String, hostId: String?, val controller: TerminalController) : ActiveSession(id, hostId) {
+        val input = TerminalInput(controller)
+        val viewState = TerminalViewState()
+        override val displayName: String get() = controller.session.displayName
+    }
+
+    class Remote(id: String, hostId: String?, val desktop: RemoteDesktop) : ActiveSession(id, hostId) {
+        override val displayName: String get() = desktop.protocolLabel + " · " + desktop.displayName
+    }
 }
 
 /**
@@ -53,6 +71,81 @@ class SessionManager(
     private var sftpTabs = 0
 
     fun get(id: String) = sessions.firstOrNull { it.id == id }
+
+    /** RDP 组件（libwaypoint-rdp.so）：APK 内置或按需安装的组件包。 */
+    val rdpLibrary = RdpLibrary(File(app.filesDir, "rdp"), Build.SUPPORTED_ABIS.firstOrNull() ?: "arm64-v8a")
+
+    /** 经 [via] 这台 SSH 主机的隧道；[via] 为 null 时直连。 */
+    private fun routeFor(via: HostProfile?): RemoteRoute {
+        if (via == null) return RemoteRoute.DIRECT
+        val conn = connectionFor(via)
+        return RemoteRoute { host, port, onStep ->
+            val t = conn.openTunnel(host, port, onStep)
+            RemoteLink("127.0.0.1", t.localPort) { t.close() }
+        }
+    }
+
+    private fun via(host: HostProfile): HostProfile? =
+        host.remote.viaHostId?.let { id -> hostLookup(id) ?: throw IllegalArgumentException("隧道用的 SSH 主机已经删除了，请重新编辑这条连接") }
+
+    /** 由 App 注入：按 id 找主机配置（SessionManager 不持有主机列表）。 */
+    var hostLookup: (String) -> HostProfile? = { null }
+
+    private fun savedPassword(host: HostProfile): CharArray? =
+        gate.unlocking("连接 ${host.name.ifBlank { host.host }} 需要用到保存的密码") { creds.getString(host.passwordCredId) }?.toCharArray()
+
+    fun openVnc(host: HostProfile): ActiveSession {
+        val via = via(host)
+        val desktop = VncRemote(
+            displayName = host.name.ifBlank { host.address },
+            host = host.host,
+            port = host.port,
+            ardUser = host.username.ifBlank { null },
+            initialQuality = runCatching { RemoteQuality.valueOf(host.remote.quality) }.getOrDefault(RemoteQuality.High),
+            route = routeFor(via),
+            tunnelled = via != null,
+            secrets = object : VncSecrets {
+                override fun savedPassword(): CharArray? = savedPassword(host)
+            },
+            prompts = interaction,
+            trustKey = "vnc:${host.id}",
+        )
+        return addRemote(host.id, desktop)
+    }
+
+    /** [screenW]×[screenH]：本机屏幕像素，RDP 分辨率设为「跟随屏幕」时用。 */
+    fun openRdp(host: HostProfile, screenW: Int, screenH: Int): ActiveSession {
+        val via = via(host)
+        val r = host.remote
+        val (w, h) = if (r.width > 0 && r.height > 0) r.width to r.height else maxOf(screenW, screenH) to minOf(screenW, screenH)
+        val config = RdpConfig(
+            host = host.host, port = host.port, username = host.username, domain = r.domain,
+            width = w, height = h, scalePercent = r.scalePercent,
+            security = runCatching { RdpSecurity.valueOf(r.security) }.getOrDefault(RdpSecurity.Auto),
+            colorDepth = if (r.quality == RemoteQuality.Low.name) 16 else 32,
+        )
+        val desktop = RdpRemote(
+            displayName = host.name.ifBlank { host.address },
+            library = rdpLibrary,
+            configDir = File(app.filesDir, "rdp/config"),
+            baseConfig = config,
+            route = routeFor(via),
+            secrets = object : RdpSecrets {
+                override fun savedPassword(): CharArray? = savedPassword(host)
+            },
+            prompts = interaction,
+            trustKey = "rdp:${host.id}",
+        )
+        return addRemote(host.id, desktop)
+    }
+
+    private fun addRemote(hostId: String, desktop: RemoteDesktop): ActiveSession {
+        val s = ActiveSession.Remote(UUID.randomUUID().toString(), hostId, desktop)
+        sessions += s
+        updateService()
+        desktop.start()
+        return s
+    }
 
     fun openLocal(): ActiveSession {
         val shell = LocalShellSession(File(app.filesDir, "home"))
@@ -119,7 +212,7 @@ class SessionManager(
     }
 
     private fun add(hostId: String?, controller: TerminalController): ActiveSession {
-        val s = ActiveSession(UUID.randomUUID().toString(), hostId, controller)
+        val s = ActiveSession.Terminal(UUID.randomUUID().toString(), hostId, controller)
         sessions += s
         updateService()
         return s
@@ -128,7 +221,11 @@ class SessionManager(
     fun close(id: String) {
         val s = get(id) ?: return
         sessions.remove(s)
-        s.controller.close()
+        when (s) {
+            is ActiveSession.Terminal -> s.controller.close()
+            // 远程桌面的关闭要等原生线程退出，不放在主线程
+            is ActiveSession.Remote -> Thread({ s.desktop.close() }, "remote-close").start()
+        }
         updateService()
     }
 

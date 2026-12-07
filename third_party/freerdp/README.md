@@ -24,9 +24,9 @@ third_party/freerdp/build.sh                 # 默认两个 ABI；也可以只�
 
 | 文件 | arm64-v8a | x86_64 |
 | --- | --- | --- |
-| `out/jniLibs/<abi>/libwaypoint-rdp.so`（strip 后） | 5,957,816 B | 6,969,360 B |
-| `out/rdp-pack-<abi>.zip`（组件包，deflate -9） | 2,378,304 B | 2,612,249 B |
-| 组件包 sha256 | `36a014f07637a437f4a350911f0000e2eb4ef35b78d2a2feef3197d1f2359af9` | `15b94d381f3c8a1662f1a9ae2f770edfae71a5555093571ec0e35b1cc4946e5d` |
+| `out/jniLibs/<abi>/libwaypoint-rdp.so`（strip 后） | 6,020,296 B | 7,033,536 B |
+| `out/rdp-pack-<abi>.zip`（组件包，deflate -9） | 2,406,702 B | 2,641,928 B |
+| 组件包 sha256 | `854aca8f692be41880df9a591e58522afe2babcefa0514dc8dbf7d1227f58342` | `811aafd9c929ce543b2983ee4107aac579c0f6c1dfa5c46693ba975cca665c12` |
 
 构建是可复现的（同一路径下重编，组件包 sha256 不变——已实测两次）。**改了任何编译选项或版本，必须同步更新
 `core/rdp/.../RdpLibrary.kt` 的 `KNOWN_PACKS` 和上表**，否则应用会拒绝安装新包。
@@ -40,8 +40,8 @@ third_party/freerdp/build.sh                 # 默认两个 ABI；也可以只�
 v1 的能力范围与对应开关（`build.sh` 里的 cmake 参数）：
 
 - **开**：NLA/CredSSP（WinPR 内置 NTLM，MD4/RC4 用 OpenSSL 3 的 legacy provider —— `no-module` 时静态内置）、TLS、
-  `cliprdr`（文本剪贴板）、`drdynvc` + `rdpgfx`（图形管线，RemoteFX Progressive/Planar/ClearCodec 等）、`disp`、SIMD（NEON/SSE）
-- **关**：服务端、shadow、proxy、所有声音/摄像头/USB/驱动器/打印机/智能卡/串口通道、RAIL、FFmpeg/H.264/OpenH264、
+  `cliprdr`（文本剪贴板）、`rdpdr` + `rdpsnd`（只为满足 FreeRDP 的依赖：开了网络自动探测/心跳时它会强制加载这两个通道；不挂任何设备，声音走 fake 后端丢弃）、`drdynvc` + `rdpgfx`（图形管线，RemoteFX Progressive/Planar/ClearCodec 等）、`disp`、SIMD（NEON/SSE）
+- **关**：服务端、shadow、proxy、麦克风/摄像头/USB/驱动器/打印机/智能卡/串口通道、RAIL、FFmpeg/H.264/OpenH264、
   Kerberos、PKCS#11、AAD/WebView、cJSON、ICU、JPEG、Cairo、swscale
 - OpenSSL 关掉了用不到的算法（IDEA/Camellia/SEED/BF/CAST/RC2/RC5/MDC2/Whirlpool/SM*/ARIA/GOST/SRP）与 CMS/TS/OCSP/CT
 

@@ -56,6 +56,8 @@ class RdpSession(
     @Volatile var state: RdpState = RdpState.Disconnected("未连接")
         private set
     private var buttons = 0
+    /** 连上之后第一次按键时查一次（能力交换之后才有意义）；重连会重置。 */
+    @Volatile private var unicodeSupported: Boolean? = null
     private var lastX = -1
     private var lastY = -1
     private val heldModifiers = HashSet<Int>()
@@ -160,6 +162,7 @@ class RdpSession(
             }
             handle = h
             buttons = 0
+            unicodeSupported = null
             heldModifiers.clear()
             val rc = RdpNative.nativeConnect(h, RdpArgs.build(config).toTypedArray(), password)
             if (rc != 0) {
@@ -222,7 +225,9 @@ class RdpSession(
         if (keysym == SHIFT_L || keysym == SHIFT_R) {
             if (down) heldModifiers += keysym else heldModifiers -= keysym
         }
-        when (val k = RdpInput.key(keysym, heldModifiers.any(RdpInput::isShortcutModifier))) {
+        // 服务端不收 Unicode 键盘事件时，ASCII 一律按 US 布局发扫描码（其余字符发不了，丢弃）
+        val unicode = unicodeSupported ?: RdpNative.nativeUnicodeSupported(h).also { unicodeSupported = it }
+        when (val k = RdpInput.key(keysym, !unicode || heldModifiers.any(RdpInput::isShortcutModifier))) {
             null -> {}
             is RdpInput.Key.Scancode -> {
                 val wrapShift = k.needsShift && !shiftHeld && down
@@ -230,7 +235,7 @@ class RdpSession(
                 RdpNative.nativeKey(h, k.code, down)
                 if (wrapShift) RdpNative.nativeKey(h, 0x2A, false)
             }
-            is RdpInput.Key.Unicode -> for (unit in RdpInput.utf16(k.codepoint)) RdpNative.nativeUnicode(h, unit, down)
+            is RdpInput.Key.Unicode -> if (unicode) for (unit in RdpInput.utf16(k.codepoint)) RdpNative.nativeUnicode(h, unit, down)
         }
     }
 

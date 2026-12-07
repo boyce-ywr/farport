@@ -9,12 +9,31 @@ import java.util.UUID
 
 enum class AuthMethod { Password, PublicKey }
 
-/** 连接类型。VNC / RDP 的会话在 M3 实现；M2 先把它们作为连接列表里的一等条目存下来。 */
+/** 连接类型。 */
 enum class Protocol(val label: String, val defaultPort: Int, val available: Boolean) {
     Ssh("SSH", 22, true),
-    Vnc("VNC", 5900, false),
-    Rdp("RDP", 3389, false),
+    Vnc("VNC", 5900, true),
+    Rdp("RDP", 3389, true),
 }
+
+/**
+ * 远程桌面（VNC / RDP）专有的选项。SSH 主机不用（默认值）。
+ *
+ * - VNC：[HostProfile.username] 是 macOS 的 ARD 用户名（可空）；密码存在凭据库的 [HostProfile.passwordCredId]
+ * - RDP：[HostProfile.username] + [domain] + 密码；分辨率 0×0 = 跟随本机屏幕
+ */
+data class RemoteOptions(
+    /** 经哪台已保存的 SSH 主机做端口转发；null = 直连。 */
+    val viaHostId: String? = null,
+    /** VNC 画质 / RDP 色深档位（RemoteQuality 的名字）。 */
+    val quality: String = "High",
+    val domain: String = "",
+    val width: Int = 0,
+    val height: Int = 0,
+    val scalePercent: Int = 100,
+    /** RdpSecurity 的名字。 */
+    val security: String = "Auto",
+)
 
 /** 一台保存的主机。只存「怎么连」，不存任何秘密——秘密在 CredentialStore 里按 [credentialId] 取。 */
 data class HostProfile(
@@ -27,6 +46,7 @@ data class HostProfile(
     val protocol: Protocol = Protocol.Ssh,
     /** 用密钥库里的哪把密钥（[SshKeyEntry.id]）；null 表示用这台主机自带的那把（M1 的做法）。 */
     val keyId: String? = null,
+    val remote: RemoteOptions = RemoteOptions(),
 ) {
     val passwordCredId get() = "host-$id.password"
     val keyCredId get() = "host-$id.key"
@@ -71,6 +91,17 @@ class HostRepository(context: Context) {
                     auth = runCatching { AuthMethod.valueOf(o.optString("auth")) }.getOrDefault(AuthMethod.Password),
                     protocol = runCatching { Protocol.valueOf(o.optString("protocol")) }.getOrDefault(Protocol.Ssh),
                     keyId = o.optString("keyId").takeIf { it.isNotEmpty() },
+                    remote = o.optJSONObject("remote")?.let { r ->
+                        RemoteOptions(
+                            viaHostId = r.optString("via").takeIf { it.isNotEmpty() },
+                            quality = r.optString("quality", "High"),
+                            domain = r.optString("domain"),
+                            width = r.optInt("width"),
+                            height = r.optInt("height"),
+                            scalePercent = r.optInt("scale", 100),
+                            security = r.optString("security", "Auto"),
+                        )
+                    } ?: RemoteOptions(),
                 )
             }
         }.getOrDefault(emptyList())
@@ -83,7 +114,17 @@ class HostRepository(context: Context) {
                 JSONObject()
                     .put("id", h.id).put("name", h.name).put("host", h.host)
                     .put("port", h.port).put("username", h.username).put("auth", h.auth.name)
-                    .put("protocol", h.protocol.name).put("keyId", h.keyId ?: ""),
+                    .put("protocol", h.protocol.name).put("keyId", h.keyId ?: "")
+                    .apply {
+                        if (h.protocol != Protocol.Ssh) {
+                            val r = h.remote
+                            put(
+                                "remote",
+                                JSONObject().put("via", r.viaHostId ?: "").put("quality", r.quality).put("domain", r.domain)
+                                    .put("width", r.width).put("height", r.height).put("scale", r.scalePercent).put("security", r.security),
+                            )
+                        }
+                    },
             )
         }
         val tmp = File(file.path + ".tmp")
@@ -108,6 +149,11 @@ class Settings(context: Context) {
     var biometricLock: Boolean
         get() = prefs.getBoolean("biometric_lock", false)
         set(v) = prefs.edit().putBoolean("biometric_lock", v).apply()
+
+    /** RDP 组件包的下载地址模板（`{abi}` 会被替换）。 */
+    var rdpPackUrl: String
+        get() = prefs.getString("rdp_pack_url", null) ?: com.ywr.waypoint.core.rdp.RdpLibrary.DEFAULT_URL
+        set(v) = prefs.edit().putString("rdp_pack_url", v).apply()
 
     /** 用户在首页点过「以后再说」，不再主动弹存储授权引导。 */
     var storagePromptDismissed: Boolean

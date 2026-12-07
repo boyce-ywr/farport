@@ -22,6 +22,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 import com.ywr.waypoint.core.session.SessionState
 import com.ywr.waypoint.session.ActiveSession
+import com.ywr.waypoint.feature.remote.RemoteState
 import com.ywr.waypoint.ui.theme.WpTheme
 
 /**
@@ -43,17 +44,8 @@ fun SessionTabs(
         verticalAlignment = Alignment.CenterVertically,
     ) {
         for (s in sessions) {
-            val state by s.controller.session.state.collectAsState()
-            val chrome = WpTheme.extras.chrome
-            Chip(
-                label = s.controller.session.displayName,
-                dot = when (state) {
-                    SessionState.Connected -> chrome.ok
-                    is SessionState.Connecting, SessionState.Idle -> chrome.busy
-                    else -> chrome.error
-                },
-                active = s.id == activeSessionId,
-            ) { onSession(s) }
+            val (dot, _) = sessionStatus(s)
+            Chip(label = s.displayName, dot = dot, active = s.id == activeSessionId) { onSession(s) }
         }
         if (filesOpen) Chip(label = "文件", dot = WpTheme.extras.chrome.ok, active = activeSessionId == null, onClick = onFiles)
     }
@@ -79,5 +71,32 @@ private fun Chip(label: String, dot: Color, active: Boolean, onClick: () -> Unit
             color = if (active) scheme.primary else scheme.onSurfaceVariant,
             maxLines = 1,
         )
+    }
+}
+
+/** 会话的状态点颜色 + 一句状态文字（终端与远程桌面统一）。 */
+@Composable
+fun sessionStatus(s: ActiveSession): Pair<Color, String> {
+    val chrome = WpTheme.extras.chrome
+    return when (s) {
+        is ActiveSession.Terminal -> {
+            val state by s.controller.session.state.collectAsState()
+            when (val st = state) {
+                SessionState.Connected -> chrome.ok to "已连接"
+                is SessionState.Connecting -> chrome.busy to st.step
+                SessionState.Idle -> chrome.busy to "准备中"
+                is SessionState.Disconnected -> chrome.error to (st.reason ?: "已结束")
+                SessionState.Closed -> chrome.error to "已关闭"
+            }
+        }
+        is ActiveSession.Remote -> {
+            val state by s.desktop.state.collectAsState()
+            when (val st = state) {
+                is RemoteState.Connected -> chrome.ok to "${st.width}×${st.height} · ${st.detail}"
+                is RemoteState.Connecting -> chrome.busy to st.step
+                is RemoteState.Disconnected -> chrome.error to st.reason
+                RemoteState.Closed -> chrome.error to "已关闭"
+            }
+        }
     }
 }
