@@ -85,3 +85,10 @@
 - **SSH 连接共享**：SFTP 与终端复用同一条 `SshConnection`（M1 的 `SshShellSession` 构造函数与测试未变），不再为 SFTP 单独建连。
 - **SAF 后端用 `DocumentsContract`** 而非 `DocumentFile`（性能原因），`DocumentFile` 只保留兼容路径。
 - 已知待真机复测：真实刷新率下的按键延迟、滚动惯性、远控帧率——redroid 只有 15 Hz。
+
+## D14 M3 追加的决策
+
+- **RDP 的 `libwaypoint-rdp.so` 默认随 release 打包**（arm64-v8a，压缩存放；整包约 5.12 MB）。仓库是 private，「启动时下载组件」这条路不成立，而 15 MB 红线还有大量余量。组件包导入保留为「不重装 APK 就换 so」的覆盖路径，首次连接不再索要安装。
+- **RDP 画质默认「低」**（16 位色、不开 GFX）：1080p 峰值 PSS 218 MB，在红线内；高画质（RDPGFX）实测 326–330 MB，因此 D10 的内存口径改为——VNC 与 RDP 低画质 ≤ 300 MB，RDP 高画质放宽到 350 MB 且必须真机复核，选高画质时给用户提示。
+- VNC 1080p 峰值 PSS 211 MB。
+- 仍未验证（等条件）：ARD（需要真 macOS）、VeNCrypt/Tight 对真实服务端、真实 Windows RDP、arm64 so 在真机上、剪贴板端到端、多点手势、真机 30fps。
