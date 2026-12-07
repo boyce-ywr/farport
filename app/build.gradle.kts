@@ -66,6 +66,8 @@ android {
     //   third_party/freerdp/build.sh && ./gradlew :app:assembleDebug -Pwaypoint.rdp.bundle=true
     if (providers.gradleProperty("waypoint.rdp.bundle").orNull == "true") {
         sourceSets.getByName("main").jniLibs.directories += "../third_party/freerdp/out/jniLibs"
+        // 压缩存放（安装时解出）：6 MB 的 so 在 APK 里只占约 2.4 MB；代价是安装时多占一份解压后的空间
+        packaging.jniLibs.useLegacyPackaging = true
     }
 
     packaging {
