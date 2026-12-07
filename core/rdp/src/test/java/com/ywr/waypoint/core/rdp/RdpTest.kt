@@ -22,7 +22,7 @@ class RdpArgsTest {
         assertTrue("/size:1920x1080" in args)
         assertTrue("/bpp:32" in args)
         assertTrue("+clipboard" in args)
-        assertTrue("/gfx" in args)
+        assertTrue("/gfx:small-cache" in args)
         assertFalse(args.any { it.startsWith("/u:") || it.startsWith("/d:") || it.startsWith("/sec:") || it.startsWith("/scale-desktop") })
         // 参数里永远没有密码
         assertFalse(args.any { it.startsWith("/p:") })
@@ -45,6 +45,8 @@ class RdpArgsTest {
         assertTrue("/bpp:16" in args)
         assertTrue("-clipboard" in args)
         assertTrue("/server-name:win11.lan" in args)
+        assertTrue("/gfx:small-cache" in args)
+        assertFalse(RdpArgs.build(RdpConfig(host = "h", graphicsPipeline = false)).any { it.contains("gfx") })
     }
 
     @Test

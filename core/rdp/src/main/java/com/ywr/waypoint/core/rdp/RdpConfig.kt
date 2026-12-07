@@ -25,6 +25,11 @@ data class RdpConfig(
     /** 32 / 24 / 16 位色。16 位省一半带宽（画质「低」）。 */
     val colorDepth: Int = 32,
     val clipboard: Boolean = true,
+    /**
+     * 图形管线（RDPGFX）：帧率更高，但 FreeRDP 的 GFX 解码上下文与缓存要多占约 100 MB 原生内存
+     * （1080p，见 docs/m3-remote.md）。画质「低」时关掉。
+     */
+    val graphicsPipeline: Boolean = true,
     /** 证书校验用的服务器名（走 SSH 隧道时 [host] 是 127.0.0.1，这里填真实主机名）。 */
     val serverName: String? = null,
 )
@@ -57,8 +62,10 @@ object RdpArgs {
             c.security.arg?.let { add("/sec:$it") }
             add(if (c.clipboard) "+clipboard" else "-clipboard")
             c.serverName?.takeIf { it.isNotBlank() && it != c.host }?.let { add("/server-name:$it") }
-            // 图形管线（RDPGFX）：没有 H.264（体积），走 RemoteFX Progressive / Planar 等无损-有损编码
-            add("/gfx")
+            // 图形管线（RDPGFX）：没有 H.264（体积），走 RemoteFX Progressive / Planar 等编码；
+            // small-cache：缓存槽 25600 → 4096，限制服务端能让我们缓存的瓦片数（内存）；关掉时不写参数
+            // （显式写 -gfx 实测反而多占约 60 MB，原因没查清，见 docs/m3-remote.md）
+            if (c.graphicsPipeline) add("/gfx:small-cache")
             add("/network:auto")
             add("+auto-reconnect")
             add("/auto-reconnect-max-retries:5")

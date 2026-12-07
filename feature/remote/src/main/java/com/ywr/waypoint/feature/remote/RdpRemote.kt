@@ -124,6 +124,7 @@ class RdpRemote(
                 host = l.host, port = l.port,
                 serverName = if (l.host != baseConfig.host) baseConfig.host else null,
                 colorDepth = if (quality == RemoteQuality.Low) 16 else 32,
+                graphicsPipeline = quality != RemoteQuality.Low,
             )
             val s = RdpSession(library, configDir, cfg, listener)
             session = s

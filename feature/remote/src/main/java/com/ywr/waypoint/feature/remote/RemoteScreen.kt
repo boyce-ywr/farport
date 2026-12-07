@@ -281,8 +281,8 @@ private fun qualityHint(d: RemoteDesktop, q: RemoteQuality): String = when (d.pr
     "VNC" to RemoteQuality.High -> "（Tight + JPEG 质量 8）"
     "VNC" to RemoteQuality.Medium -> "（Tight + JPEG 质量 6）"
     "VNC" to RemoteQuality.Low -> "（16 位色 + 最高压缩）"
-    "RDP" to RemoteQuality.High -> "（32 位色）"
-    "RDP" to RemoteQuality.Low -> "（16 位色，省一半带宽）"
+    "RDP" to RemoteQuality.High -> "（32 位色 + 图形管线，帧率高）"
+    "RDP" to RemoteQuality.Low -> "（16 位色、不用图形管线：省带宽，内存少约 100 MB）"
     else -> ""
 }
 

@@ -365,7 +365,7 @@ private fun RemoteOptionsEditor(
     if (protocol == Protocol.Vnc) {
         Choices("画质", listOf("Lossless" to "无损", "High" to "高", "Medium" to "中", "Low" to "低"), quality, onQuality)
     } else {
-        Choices("画质", listOf("High" to "高（32 位色）", "Low" to "低（16 位色）"), quality, onQuality)
+        Choices("画质", listOf("High" to "高（32 位色 + 图形管线）", "Low" to "低（16 位色，省内存）"), quality, onQuality)
         Choices(
             "分辨率",
             listOf(0 to 0 to "跟随屏幕", 1920 to 1080 to "1920×1080", 2560 to 1440 to "2560×1440", 1600 to 900 to "1600×900", 1280 to 720 to "1280×720"),
