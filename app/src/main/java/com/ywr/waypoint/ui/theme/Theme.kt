@@ -14,6 +14,10 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.sp
+import com.ywr.waypoint.feature.files.FilesColors
+import com.ywr.waypoint.feature.files.FilesStyle
+import com.ywr.waypoint.feature.files.LocalFilesStyle
+import com.ywr.waypoint.feature.files.SyntaxColors
 import com.ywr.waypoint.feature.terminal.TerminalChromeColors
 import com.ywr.waypoint.feature.terminal.TerminalPalette
 
@@ -34,6 +38,8 @@ private val WpDark = darkColorScheme(
     onSurfaceVariant = Color(0xFF8B98A5),
     outline = Color(0xFF1E252D),
     error = Color(0xFFE5484D),
+    inverseSurface = Color(0xFFE6EDF3),
+    inverseOnSurface = Color(0xFF12161B),
 )
 
 private val WpLight = lightColorScheme(
@@ -47,6 +53,8 @@ private val WpLight = lightColorScheme(
     onSurfaceVariant = Color(0xFF7C736A),
     outline = Color(0xFFE3DED6),
     error = Color(0xFFB3261E),
+    inverseSurface = Color(0xFF1C1A17),
+    inverseOnSurface = Color(0xFFF6F4F0),
 )
 
 private val WpTypography = Typography(
@@ -89,6 +97,65 @@ private val TermLight = TerminalPalette(
 private val ChromeDark = TerminalChromeColors(ok = Color(0xFF3FB950), busy = Amber, error = Color(0xFFE5484D))
 private val ChromeLight = TerminalChromeColors(ok = Color(0xFF1A7F37), busy = Color(0xFFB4552D), error = Color(0xFFB3261E))
 
+// ── 文件管理 token（深/浅两套）。文件类型色相与终端 ANSI 色同源，保证整个 App 的蓝/绿/紫是同一组；
+//    文件夹用强调色（琥珀 / 赭红），其余类型只在图标的小面积上出现，不抢列表的阅读。 ──
+
+private val FilesDark = FilesColors(
+    folder = Amber,
+    document = Color(0xFFB1BAC4),
+    code = Color(0xFF58A6FF),
+    image = Color(0xFF56D364),
+    media = Color(0xFFBC8CFF),
+    archive = Color(0xFFD29922),
+    pdf = Color(0xFFFF7B72),
+    apk = Color(0xFF39C5CF),
+    unknown = Color(0xFF6E7681),
+    ok = Color(0xFF3FB950),
+    busy = Amber,
+    error = Color(0xFFE5484D),
+    syntax = SyntaxColors(
+        keyword = Color(0xFFFF7B72),
+        string = Color(0xFFA5D6FF),
+        number = Color(0xFF79C0FF),
+        comment = Color(0xFF8B949E),
+        type = Color(0xFFE3B341),
+        annotation = Color(0xFFD2A8FF),
+        tag = Color(0xFF7EE787),
+        attribute = Color(0xFF79C0FF),
+        heading = Amber,
+        link = Color(0xFF58A6FF),
+        punctuation = Color(0xFF8B98A5),
+    ),
+)
+
+private val FilesLight = FilesColors(
+    folder = Color(0xFFB4552D),
+    document = Color(0xFF6E7781),
+    code = Color(0xFF0969DA),
+    image = Color(0xFF1A7F37),
+    media = Color(0xFF8250DF),
+    archive = Color(0xFF7D4E00),
+    pdf = Color(0xFFCF222E),
+    apk = Color(0xFF1B7C83),
+    unknown = Color(0xFF8C959F),
+    ok = Color(0xFF1A7F37),
+    busy = Color(0xFFB4552D),
+    error = Color(0xFFB3261E),
+    syntax = SyntaxColors(
+        keyword = Color(0xFFCF222E),
+        string = Color(0xFF0A3069),
+        number = Color(0xFF0550AE),
+        comment = Color(0xFF6E7781),
+        type = Color(0xFF953800),
+        annotation = Color(0xFF8250DF),
+        tag = Color(0xFF116329),
+        attribute = Color(0xFF0550AE),
+        heading = Color(0xFFB4552D),
+        link = Color(0xFF0969DA),
+        punctuation = Color(0xFF7C736A),
+    ),
+)
+
 @Immutable
 data class WpExtras(
     val terminal: TerminalPalette,
@@ -109,7 +176,8 @@ fun WaypointTheme(
     content: @Composable () -> Unit,
 ) {
     val extras = if (darkTheme) WpExtras(TermDark, ChromeDark, true) else WpExtras(TermLight, ChromeLight, false)
-    CompositionLocalProvider(LocalWpExtras provides extras) {
+    val files = FilesStyle(if (darkTheme) FilesDark else FilesLight, MonoFamily)
+    CompositionLocalProvider(LocalWpExtras provides extras, LocalFilesStyle provides files) {
         MaterialTheme(
             colorScheme = if (darkTheme) WpDark else WpLight,
             typography = WpTypography,

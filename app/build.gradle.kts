@@ -12,8 +12,8 @@ android {
         applicationId = "com.ywr.waypoint"
         minSdk = 26
         targetSdk = 36
-        versionCode = 2
-        versionName = "0.2.0-m1"
+        versionCode = 3
+        versionName = "0.3.0-m2"
 
         ndk {
             abiFilters += "arm64-v8a"   // 体积预算：只出 arm64
@@ -75,7 +75,9 @@ dependencies {
     implementation(project(":core:session"))
     implementation(project(":core:ssh"))
     implementation(project(":core:creds"))
+    implementation(project(":core:files"))
     implementation(project(":feature:terminal"))
+    implementation(project(":feature:files"))
 
     val composeBom = platform("androidx.compose:compose-bom:2026.09.00")
     implementation(composeBom)
@@ -88,6 +90,8 @@ dependencies {
     implementation("androidx.activity:activity-compose:1.13.0")
     implementation("androidx.lifecycle:lifecycle-runtime-compose:2.9.4")
     implementation("androidx.core:core-ktx:1.13.1")
+    // 生物识别锁（D9）。用 1.4.0 的 registerForAuthenticationResult：不需要把 Activity 换成 FragmentActivity
+    implementation("androidx.biometric:biometric:1.4.0")
 
     debugImplementation("androidx.compose.ui:ui-tooling")
 }

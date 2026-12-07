@@ -14,41 +14,40 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import org.apache.sshd.client.channel.ChannelShell
-import org.apache.sshd.client.keyverifier.ServerKeyVerifier
 import org.apache.sshd.client.session.ClientSession
-import org.apache.sshd.common.AttributeRepository
 import org.apache.sshd.common.SshConstants
-import org.apache.sshd.common.SshException
-import org.apache.sshd.common.config.keys.KeyUtils
 import java.io.IOException
-import java.net.ConnectException
-import java.net.NoRouteToHostException
-import java.net.SocketTimeoutException
-import java.net.UnknownHostException
-import java.security.PublicKey
 import java.time.Duration
 import java.util.concurrent.ExecutorService
 import java.util.concurrent.Executors
-import java.util.concurrent.TimeoutException
 import java.util.concurrent.atomic.AtomicInteger
 
 /**
  * 一个 SSH 交互式 shell（带 PTY）会话。
  *
- * - 主机指纹：首次连接交给 [SshInteraction.confirmHostKey]，确认后写进 [KnownHosts]；指纹变化同样弹出（附旧指纹）
- * - 认证材料每次 connect 时通过 [authProvider] 现取，用完即清
+ * - 连接、主机指纹确认、认证都在 [SshConnection] 里（M2 起可与 SFTP 共用一条连接）
  * - 终端尺寸变化通过 SSH `window-change` 发给远端
  * - 每 [pingInterval] 发一次 `keepalive@openssh.com`，顺带测往返延迟
  */
 class SshShellSession(
-    private val target: SshTarget,
-    private val knownHosts: KnownHosts,
-    private val interaction: SshInteraction,
-    private val authProvider: () -> SshAuth,
-    private val connectTimeout: Duration = Duration.ofSeconds(15),
+    private val connection: SshConnection,
     private val pingInterval: Duration = Duration.ofSeconds(5),
     private val termType: String = "xterm-256color",
 ) : ShellSession {
+
+    /** M1 的用法：会话独占一条连接。 */
+    constructor(
+        target: SshTarget,
+        knownHosts: KnownHosts,
+        interaction: SshInteraction,
+        authProvider: () -> SshAuth,
+        connectTimeout: Duration = Duration.ofSeconds(15),
+        pingInterval: Duration = Duration.ofSeconds(5),
+        termType: String = "xterm-256color",
+    ) : this(SshConnection(target, knownHosts, interaction, authProvider, connectTimeout), pingInterval, termType)
+
+    private val target: SshTarget = connection.target
+    private val connectTimeout: Duration = Duration.ofSeconds(15)
 
     override val displayName: String = target.toString()
 
@@ -63,14 +62,15 @@ class SshShellSession(
         Thread(r, "ssh-writer-${target.host}").apply { isDaemon = true }
     }
 
-    private class Connection(val session: ClientSession, @Volatile var channel: ChannelShell? = null)
+    private class Connection(val lease: SshConnection.Lease, @Volatile var channel: ChannelShell? = null) {
+        val session: ClientSession get() = lease.session
+    }
 
     @Volatile private var conn: Connection? = null
     private val generation = AtomicInteger()
     @Volatile private var columns = 80
     @Volatile private var rows = 24
     @Volatile private var closed = false
-    @Volatile private var hostKeyRejected = false
 
     override fun connect(columns: Int, rows: Int, output: ShellOutput) {
         if (closed) return
@@ -87,34 +87,17 @@ class SshShellSession(
     private fun current(gen: Int) = gen == generation.get() && !closed
 
     private fun runConnection(gen: Int, output: ShellOutput) {
-        hostKeyRejected = false
+        var mine: Connection? = null
         try {
-            val verifier = ServerKeyVerifier { _, _, key -> verifyHostKey(key) }
-            val session = SshEnvironment.client()
-                .connect(
-                    target.username, target.host, target.port,
-                    AttributeRepository.ofKeyValuePair(SshEnvironment.SESSION_VERIFIER, verifier),
-                )
-                .verify(connectTimeout)
-                .session
+            // 连接与认证交给共享的 SshConnection：已有活连接（比如文件管理正开着 SFTP）就直接复用
+            val lease = connection.acquire { step -> if (current(gen)) _state.value = SessionState.Connecting(step) }
             if (!current(gen)) {
-                session.close(true)
+                lease.close()
                 return
             }
-            conn = Connection(session)
-
-            _state.value = SessionState.Connecting("认证 ${target.username}")
-            val auth = authProvider()
-            try {
-                when (auth) {
-                    is SshAuth.Password -> session.addPasswordIdentity(String(auth.password))
-                    is SshAuth.PublicKey -> session.addPublicKeyIdentity(SshKeys.parsePrivateKey(auth.privateKey, auth.passphrase))
-                }
-            } finally {
-                auth.wipe()
-            }
-            session.auth().verify(Duration.ofSeconds(30))
-            if (!current(gen)) return
+            val session = lease.session
+            mine = Connection(lease)
+            conn = mine
 
             _state.value = SessionState.Connecting("打开终端")
             val channel = session.createShellChannel().apply {
@@ -124,7 +107,7 @@ class SshShellSession(
                 isRedirectErrorStream = true
             }
             channel.open().verify(connectTimeout)
-            conn?.channel = channel
+            mine.channel = channel
             if (!current(gen)) return
             // 打开期间如果尺寸变了，补发一次
             if (channel.ptyColumns != columns || channel.ptyLines != rows) {
@@ -153,28 +136,8 @@ class SshShellSession(
         } catch (e: Exception) {
             if (current(gen)) _state.value = SessionState.Disconnected(describe(e))
         } finally {
-            if (current(gen)) tearDown()
-        }
-    }
-
-    private fun verifyHostKey(key: PublicKey): Boolean {
-        val match = knownHosts.check(target, key)
-        if (match == KnownHosts.Match.Trusted) return true
-        val previous = (match as? KnownHosts.Match.Changed)?.previous?.fingerprint
-        _state.value = SessionState.Connecting("等待确认主机指纹")
-        val decision = interaction.confirmHostKey(
-            HostKeyRequest(target, KeyUtils.getKeyType(key), KnownHosts.fingerprintOf(key), previous),
-        )
-        return when (decision) {
-            HostKeyDecision.TrustAndSave -> {
-                knownHosts.save(target, key)
-                true
-            }
-            HostKeyDecision.TrustOnce -> true
-            HostKeyDecision.Reject -> {
-                hostKeyRejected = true
-                false
-            }
+            // 这一轮的通道和使用权无论如何都要收掉（即使期间已经被新一轮 connect 顶替）
+            mine?.let(::closeConnection)
         }
     }
 
@@ -231,27 +194,20 @@ class SshShellSession(
     }
 
     private fun tearDown() {
-        val c = conn ?: return
-        conn = null
-        _latency.value = null
-        runCatching { c.channel?.close(true) }
-        runCatching { c.session.close(true) }
+        conn?.let(::closeConnection)
     }
 
-    private fun describe(e: Throwable): String {
-        if (hostKeyRejected) return "主机指纹未被信任，已断开"
-        val root = generateSequence(e) { it.cause }.last()
-        return when {
-            root is UnknownHostException -> "找不到主机 ${target.host}"
-            root is ConnectException -> "连接被拒绝（${target.host}:${target.port}）"
-            root is NoRouteToHostException -> "网络不可达"
-            root is SocketTimeoutException || root is TimeoutException ||
-                (e is SshException && e.message?.contains("timeout", true) == true) -> "连接超时"
-            e is IllegalArgumentException -> e.message ?: "私钥无效"
-            e.message?.contains("No more authentication methods", true) == true -> "认证失败（用户名、密码或密钥不对）"
-            else -> e.message ?: root.javaClass.simpleName
+    private fun closeConnection(c: Connection) {
+        if (conn === c) {
+            conn = null
+            _latency.value = null
         }
+        runCatching { c.channel?.close(true) }
+        // 归还使用权；没有别的使用方（SFTP 等）时连接随之关闭
+        c.lease.close()
     }
+
+    private fun describe(e: Throwable): String = connection.describe(e)
 
     private companion object {
         const val KEEPALIVE = "keepalive@openssh.com"

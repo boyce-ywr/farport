@@ -9,6 +9,9 @@
   - AGP 9 自带 Kotlin 支持：**不要**加 `org.jetbrains.kotlin.android`
   - `androidx.compose.*:1.12.x` 要求 compileSdk ≥ 37，降到 36 会构建失败
 - 模拟器靶机：`adb devices` 里有两台 redroid（`127.0.0.1:5557` / `127.0.0.1:5570`），可装 APK 做回归
+  - 靶机是 x86_64、**显示刷新率只有 15 Hz**：帧率类红线只能看单帧耗时；`adb shell input swipe` 打不出惯性滚动
+  - 界面联调可以用 `tools/wpui.py`（按文字点按 / 截图）；文件管理的素材用 `tools/m2_fixtures.py` 生成
+- SSH/SFTP 联调靶机：`~/.cache/waypoint-rig`（OpenSSH，`172.17.0.1:2232`，仅公钥），起停方法见 `docs/m1-terminal.md` 与 `docs/m2-files.md`
 
 ## 网络（重要）
 
