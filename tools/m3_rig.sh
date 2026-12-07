@@ -31,7 +31,7 @@ start() {
   printf '%s\n' "$pw" | tigervncpasswd -f > "$RIG/run/passwd"
   chmod 600 "$RIG/run/passwd"
   Xtigervnc ":$DISP" -geometry "$GEOM" -depth 24 -rfbport "$VNC_PORT" -interface "$BIND" \
-    -SecurityTypes "${VNC_SECURITY:-VncAuth}" -PasswordFile "$RIG/run/passwd" -AlwaysShared \
+    -SecurityTypes "${VNC_SECURITY:-VncAuth}" -PasswordFile "$RIG/run/passwd" -AlwaysShared -BlacklistThreshold 100000 \
     -nolisten tcp > "$RIG/run/xvnc.log" 2>&1 &
   echo $! > "$RIG/run/xvnc.pid"
   sleep 1.5

@@ -90,7 +90,7 @@ class VncRigTest {
         val rec = record?.let { Recorder(InetSocketAddress(host, port), FileOutputStream(File(it, "rfb-${quality.name}.bin"))) }
         val client = RfbClient(RfbConfig(host, port, quality), StaticCreds(pw), listener, jvmImages)
         val t0 = System.nanoTime()
-        val sock = if (rec != null) Socket("127.0.0.1", rec.server.localPort) else Socket().apply { connect(InetSocketAddress(host, port), 2000) }
+        val sock = if (rec != null) Socket("127.0.0.1", rec.server.localPort) else VncSession.tcp(host, port, 2000)
         val info = client.handshake(sock)
         val loop = Thread { runCatching { client.runLoop() } }.apply { start() }
         assertTrue("首帧超时", first.await(10, TimeUnit.SECONDS))
@@ -134,7 +134,8 @@ class VncRigTest {
     @Test
     fun liveTigerVnc() {
         assumeTrue("VNC 靶机不在（tools/m3_rig.sh start）", reachable())
-        val record = System.getenv("WAYPOINT_RECORD")?.let { File(it).apply { mkdirs() } }
+        val record = System.getenv("WAYPOINT_RECORD")?.takeIf { it.isNotBlank() }?.let { File(it).apply { mkdirs() } }
+        println("[rig] record=$record host=$host:$port")
         for (q in listOf(RfbQuality.Lossless, RfbQuality.High, RfbQuality.Low)) session(q, record)
     }
 }

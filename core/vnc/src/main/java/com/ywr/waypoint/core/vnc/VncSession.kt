@@ -106,8 +106,11 @@ class VncSession(
     companion object {
         const val MAX_RETRIES = 4
 
-        fun tcp(host: String, port: Int, timeoutMs: Int = 10_000): Socket =
-            Socket().apply { connect(InetSocketAddress(host, port), timeoutMs) }
+        fun tcp(host: String, port: Int, timeoutMs: Int = 10_000): Socket {
+            // 注意别写成 Socket().apply { connect(…port…) }：apply 里的 port 会解析成 Socket.getPort()（未连接时是 0）
+            val address = InetSocketAddress(host, port)
+            return Socket().also { it.connect(address, timeoutMs) }
+        }
 
         fun describe(e: Throwable): String {
             val root = generateSequence(e) { it.cause }.last()
