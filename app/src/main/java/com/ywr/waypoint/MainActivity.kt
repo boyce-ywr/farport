@@ -1,5 +1,6 @@
 package com.ywr.waypoint
 
+import com.ywr.waypoint.core.base.tx
 import android.Manifest
 import android.content.Context
 import android.content.pm.PackageManager
@@ -112,7 +113,7 @@ private fun grantedTrees(context: Context): List<GrantedTree> = StorageAccess.pe
     // 树的文档 id 形如 `primary:Download/子目录`：取最后一段当名字，不为此去查一次提供方
     val id = runCatching { DocumentsContract.getTreeDocumentId(uri) }.getOrDefault("")
     val path = id.substringAfter(':', "")
-    GrantedTree(uri, path.substringAfterLast('/').ifBlank { if (id.startsWith("primary")) "内部存储" else id.ifBlank { "授权目录" } })
+    GrantedTree(uri, path.substringAfterLast('/').ifBlank { if (id.startsWith("primary")) tx(R.string.internal_storage) else id.ifBlank { tx(R.string.granted_folder) } })
 }
 
 @Composable
@@ -194,7 +195,7 @@ private fun WaypointRoot(app: WaypointApp) {
                 }
             }
         } catch (e: IllegalArgumentException) {
-            dialog = RootDialog.Failed(e.message ?: "无法连接")
+            dialog = RootDialog.Failed(e.message ?: tx(R.string.can_t_connect))
         }
     }
 
@@ -328,7 +329,7 @@ private fun WaypointRoot(app: WaypointApp) {
         RootDialog.StorageNeeded -> AlertDialog(
             onDismissRequest = { dialog = null },
             confirmButton = {},
-            dismissButton = { TextButton({ dialog = null }) { Text("取消") } },
+            dismissButton = { TextButton({ dialog = null }) { Text(tx(R.string.cancel)) } },
             text = {
                 StorageAccessCard(
                     // 从设置页回来：拿到权限了就直接进本机文件
@@ -339,14 +340,14 @@ private fun WaypointRoot(app: WaypointApp) {
         )
         RootDialog.AddLocation -> AlertDialog(
             onDismissRequest = { dialog = null },
-            title = { Text("打开位置") },
+            title = { Text(tx(R.string.open_location)) },
             confirmButton = {},
-            dismissButton = { TextButton({ dialog = null }) { Text("取消") } },
+            dismissButton = { TextButton({ dialog = null }) { Text(tx(R.string.cancel)) } },
             text = {
                 Column {
-                    LocationChoice("本机存储", app.files.localHome, ::openLocalFiles)
-                    for (t in trees) LocationChoice(t.label, "已授权的目录") { openTree(t.uri) }
-                    LocationChoice("授权一个目录…", "用系统的目录选择器（不需要全盘权限）") { runCatching { pickTree.launch(null) } }
+                    LocationChoice(tx(R.string.device_storage), app.files.localHome, ::openLocalFiles)
+                    for (t in trees) LocationChoice(t.label, tx(R.string.granted_folder_detail)) { openTree(t.uri) }
+                    LocationChoice(tx(R.string.grant_a_folder), tx(R.string.uses_the_system_folder_picker_no)) { runCatching { pickTree.launch(null) } }
                     for (h in app.hosts.hosts.filter { it.protocol == Protocol.Ssh }) {
                         LocationChoice("SFTP · " + h.name.ifBlank { h.host }, h.address) { openSftp(h) }
                     }
@@ -355,9 +356,9 @@ private fun WaypointRoot(app: WaypointApp) {
         )
         is RootDialog.Failed -> AlertDialog(
             onDismissRequest = { dialog = null },
-            title = { Text("无法连接") },
+            title = { Text(tx(R.string.can_t_connect)) },
             text = { Text(d.message) },
-            confirmButton = { TextButton({ dialog = null }) { Text("知道了") } },
+            confirmButton = { TextButton({ dialog = null }) { Text(tx(R.string.got_it)) } },
         )
         is RootDialog.RdpInstall -> RdpInstallDialog(
             library = sessions.rdpLibrary,

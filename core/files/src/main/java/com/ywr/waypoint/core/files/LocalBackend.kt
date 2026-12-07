@@ -1,5 +1,6 @@
 package com.ywr.waypoint.core.files
 
+import com.ywr.waypoint.core.base.tx
 import android.system.ErrnoException
 import android.system.Os
 import android.system.OsConstants
@@ -106,7 +107,7 @@ object NioStatSource : StatSource {
 class LocalBackend(
     private val home: String = "/",
     private val stats: StatSource = OsStatSource,
-    override val displayName: String = "本机存储",
+    override val displayName: String = tx(R.string.files_device_storage),
 ) : AbstractFileBackend() {
 
     override val id: String get() = "local"
@@ -183,7 +184,7 @@ class LocalBackend(
         try {
             return FileOutputStream(f, append)
         } catch (e: IOException) {
-            if (f.isDirectory) throw FileBackendException.Failed("是文件夹，不能写入：${f.path}", e)
+            if (f.isDirectory) throw FileBackendException.Failed(tx(R.string.files_this_is_a_folder_and_can, f.path), e)
             val parent = f.parentFile
             if (parent != null && !parent.isDirectory) throw FileBackendException.NotFound(parent.path, e)
             throw FileBackendException.AccessDenied(f.path, e)
@@ -192,7 +193,7 @@ class LocalBackend(
 
     override fun delete(path: String, monitor: OpMonitor) {
         val p = PosixPath.normalize(path)
-        if (p == PosixPath.ROOT) throw FileBackendException.Failed("不能删除根目录")
+        if (p == PosixPath.ROOT) throw FileBackendException.Failed(tx(R.string.files_the_root_directory_can_t_be))
         val l = stats.lstat(p) ?: throw explain(p, wantDirectory = false)
         deleteRecursively(File(p), l.mode and S_IFMT == S_IFDIR, monitor)
     }
@@ -213,9 +214,9 @@ class LocalBackend(
     }
 
     override fun rename(path: String, newName: String): String {
-        if (!PosixPath.isValidName(newName)) throw FileBackendException.Failed("名字不合法：$newName")
+        if (!PosixPath.isValidName(newName)) throw FileBackendException.Failed(tx(R.string.files_invalid_name, newName))
         val from = PosixPath.normalize(path)
-        val parent = PosixPath.parent(from) ?: throw FileBackendException.Failed("根目录不能改名")
+        val parent = PosixPath.parent(from) ?: throw FileBackendException.Failed(tx(R.string.files_the_root_directory_can_t_be_2))
         val to = PosixPath.join(parent, newName)
         if (to == from) return to
         if (stats.lstat(from) == null) throw FileBackendException.NotFound(from)
@@ -227,7 +228,7 @@ class LocalBackend(
     }
 
     override fun createDirectory(parent: String, name: String): String {
-        if (!PosixPath.isValidName(name)) throw FileBackendException.Failed("名字不合法：$name")
+        if (!PosixPath.isValidName(name)) throw FileBackendException.Failed(tx(R.string.files_invalid_name, name))
         val target = PosixPath.join(parent, name)
         if (stats.lstat(target) != null) throw FileBackendException.AlreadyExists(target)
         if (!File(target).mkdir()) {
@@ -262,7 +263,7 @@ class LocalBackend(
                 else FileBackendException.NotFound(path, cause)
             }
             wantDirectory && l != null && stats.stat(path)?.let { it.mode and S_IFMT != S_IFDIR } == true ->
-                FileBackendException.Failed("不是文件夹：$path", cause)
+                FileBackendException.Failed(tx(R.string.files_not_a_folder, path), cause)
             cause is NoSuchFileException -> FileBackendException.NotFound(path, cause)
             else -> FileBackendException.AccessDenied(path, cause)
         }

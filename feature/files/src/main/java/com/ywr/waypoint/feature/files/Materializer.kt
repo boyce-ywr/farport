@@ -1,5 +1,6 @@
 package com.ywr.waypoint.feature.files
 
+import com.ywr.waypoint.core.base.tx
 import com.ywr.waypoint.core.files.FileBackend
 import com.ywr.waypoint.core.files.FileEntry
 import com.ywr.waypoint.core.files.OpMonitor
@@ -42,7 +43,7 @@ internal object Materializer {
         } finally {
             if (!ok) tmp.delete()
         }
-        if (!ok) throw java.io.IOException("写入预览缓存失败")
+        if (!ok) throw java.io.IOException(tx(R.string.fm_failed_to_write_the_preview_cache))
         return out
     }
 }

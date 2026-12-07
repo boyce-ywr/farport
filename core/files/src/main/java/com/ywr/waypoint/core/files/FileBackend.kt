@@ -1,5 +1,6 @@
 package com.ywr.waypoint.core.files
 
+import com.ywr.waypoint.core.base.tx
 import java.io.Closeable
 import java.io.File
 import java.io.IOException
@@ -39,16 +40,16 @@ class StorageSpace(val totalBytes: Long, val freeBytes: Long) {
 
 /** 后端错误。[message] 都是可以直接给用户看的中文。 */
 sealed class FileBackendException(message: String, cause: Throwable? = null) : IOException(message, cause) {
-    class NotFound(path: String, cause: Throwable? = null) : FileBackendException("不存在：$path", cause)
-    class AccessDenied(path: String, cause: Throwable? = null) : FileBackendException("没有权限：$path", cause)
-    class AlreadyExists(path: String, cause: Throwable? = null) : FileBackendException("已存在同名项：$path", cause)
-    class NotSupported(what: String) : FileBackendException("这个位置不支持$what")
+    class NotFound(path: String, cause: Throwable? = null) : FileBackendException(tx(R.string.files_not_found, path), cause)
+    class AccessDenied(path: String, cause: Throwable? = null) : FileBackendException(tx(R.string.files_permission_denied, path), cause)
+    class AlreadyExists(path: String, cause: Throwable? = null) : FileBackendException(tx(R.string.files_an_item_with_this_name_already, path), cause)
+    class NotSupported(what: String) : FileBackendException(tx(R.string.files_this_location_doesn_t_support, what))
     class Disconnected(detail: String, cause: Throwable? = null) : FileBackendException(detail, cause)
     class Failed(detail: String, cause: Throwable? = null) : FileBackendException(detail, cause)
 }
 
 /** 用户取消了一个长操作。 */
-class OperationCancelledException : IOException("已取消")
+class OperationCancelledException : IOException(tx(R.string.files_cancelled))
 
 /** 长操作的进度与取消口子。实现必须线程安全（回调来自后台线程）。 */
 interface OpMonitor {
@@ -163,7 +164,11 @@ interface FileBackend : Closeable {
 
     override fun close() {}
 
-    enum class Kind(val label: String) { Local("本机"), Saf("目录授权"), Sftp("SFTP") }
+    enum class Kind(private val labelRes: Int) {
+        Local(R.string.files_backend_local), Saf(R.string.files_backend_saf), Sftp(0);
+
+        val label: String get() = if (labelRes == 0) "SFTP" else tx(labelRes)
+    }
 }
 
 class SearchQuery(

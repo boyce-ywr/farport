@@ -1,5 +1,7 @@
 package com.ywr.waypoint.feature.files.preview
 
+import com.ywr.waypoint.core.base.tx
+import com.ywr.waypoint.feature.files.R
 import android.os.SystemClock
 import android.util.Log
 import androidx.compose.foundation.background
@@ -254,11 +256,11 @@ internal fun TextPreview(backend: FileBackend, entry: FileEntry, language: CodeL
 
     val d = doc
     if (error != null) {
-        CenterMessage("读不了这个文件", detail = error, isError = true)
+        CenterMessage(tx(R.string.fm_can_t_read_this_file), detail = error, isError = true)
         return
     }
     if (d == null) {
-        CenterMessage("正在打开…")
+        CenterMessage(tx(R.string.fm_opening))
         return
     }
     val pager = remember(d, style.colors.syntax) { TextPager(d, language, style.colors.syntax, scope, openedAtNs) }
@@ -273,7 +275,7 @@ internal fun TextPreview(backend: FileBackend, entry: FileEntry, language: CodeL
             Box {
                 Tag(d.encoding.label, color = scheme.primary) { encodingMenu = true }
                 DropdownMenu(encodingMenu, { encodingMenu = false }) {
-                    DropdownMenuItem(text = { Text((if (forced == null) "✓ " else "    ") + "自动检测") }, onClick = {
+                    DropdownMenuItem(text = { Text((if (forced == null) "✓ " else "    ") + tx(R.string.fm_auto_detect)) }, onClick = {
                         forced = null
                         encodingMenu = false
                     })
@@ -287,20 +289,20 @@ internal fun TextPreview(backend: FileBackend, entry: FileEntry, language: CodeL
             }
             if (language != null) Tag(language.label, Modifier.padding(start = 6.dp))
             Text(
-                (if (complete) "%,d 行".format(lines) else "扫描中 %,d 行…".format(lines)),
+                (if (complete) tx(R.string.fm_text_lines_fmt).format(lines) else tx(R.string.fm_text_scanning_fmt).format(lines)),
                 modifier = Modifier.padding(horizontal = 8.dp),
                 style = MaterialTheme.typography.bodySmall.copy(fontFamily = style.mono),
                 color = scheme.onSurfaceVariant,
                 maxLines = 1,
             )
-            ChromeAction(if (wrap) "换行 ✓" else "换行 ✗") { wrap = !wrap }
-            ChromeAction("跳行") { gotoDialog = true }
+            ChromeAction(if (wrap) tx(R.string.fm_wrap_on) else tx(R.string.fm_wrap_off)) { wrap = !wrap }
+            ChromeAction(tx(R.string.fm_goto_line)) { gotoDialog = true }
             ChromeAction("A−") { fontSp = (fontSp - 1f).coerceAtLeast(MIN_FONT_SP) }
             ChromeAction("A+") { fontSp = (fontSp + 1f).coerceAtMost(MAX_FONT_SP) }
         }
 
         if (segments == 0) {
-            CenterMessage(if (complete) "空文件" else "正在读取…")
+            CenterMessage(if (complete) tx(R.string.fm_empty_file) else tx(R.string.fm_reading_2))
             return@Column
         }
 
@@ -361,7 +363,7 @@ internal fun TextPreview(backend: FileBackend, entry: FileEntry, language: CodeL
         var input by remember { mutableStateOf("") }
         AlertDialog(
             onDismissRequest = { gotoDialog = false },
-            title = { Text("跳到第几行") },
+            title = { Text(tx(R.string.fm_go_to_which_line)) },
             text = {
                 OutlinedTextField(
                     input, { input = it.filter(Char::isDigit).take(9) },
@@ -378,9 +380,9 @@ internal fun TextPreview(backend: FileBackend, entry: FileEntry, language: CodeL
                         val index = withContext(Dispatchers.IO) { d.segmentIndexOfLine(line) }
                         listState.scrollToItem(index)
                     }
-                }) { Text("跳转") }
+                }) { Text(tx(R.string.fm_goto_confirm)) }
             },
-            dismissButton = { TextButton({ gotoDialog = false }) { Text("取消") } },
+            dismissButton = { TextButton({ gotoDialog = false }) { Text(tx(R.string.fm_cancel)) } },
         )
     }
 }

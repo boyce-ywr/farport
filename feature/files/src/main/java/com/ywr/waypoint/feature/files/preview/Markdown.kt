@@ -469,7 +469,7 @@ object Markdown {
                         (i == from || !s[i - 1].isLetterOrDigit()) -> {
                         var j = i
                         while (j < to && !s[j].isWhitespace() && s[j] != '<' && s[j] != HARD_BREAK) j++
-                        while (j > i && s[j - 1] in ".,;:!?)\"'，。；：！？）」』") j--
+                        while (j > i && s[j - 1] in ".,;:!?)\"'\uFF0C\u3002\uFF1B\uFF1A\uFF01\uFF1F\uFF09\u300D\u300F") j--
                         flush()
                         val url = s.substring(i, j)
                         out += MdInline.Link(listOf(MdInline.Text(url)), url)

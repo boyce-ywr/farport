@@ -1,5 +1,7 @@
 package com.ywr.waypoint.feature.files.preview
 
+import com.ywr.waypoint.core.base.tx
+import com.ywr.waypoint.feature.files.R
 import android.app.PendingIntent
 import android.content.BroadcastReceiver
 import android.content.Context
@@ -95,8 +97,8 @@ internal object ApkInspector {
         // 整个调用返回 null。这时退一步：不要签名再解析一次，至少把清单信息显示出来。
         val info: PackageInfo = pm.getPackageArchiveInfo(file.path, flags)
             ?: pm.getPackageArchiveInfo(file.path, PackageManager.GET_PERMISSIONS)
-            ?: throw IllegalArgumentException("不是有效的 APK（系统解析不了它的清单）")
-        val app = info.applicationInfo ?: throw IllegalArgumentException("APK 里没有 application 信息")
+            ?: throw IllegalArgumentException(tx(R.string.fm_not_a_valid_apk_the_system))
+        val app = info.applicationInfo ?: throw IllegalArgumentException(tx(R.string.fm_the_apk_has_no_application_info))
         // 图标和名字在 APK 自己的资源里：告诉系统去这个文件里找
         app.sourceDir = file.path
         app.publicSourceDir = file.path
@@ -204,7 +206,7 @@ internal fun ApkPreview(workspace: FilesWorkspace, request: PreviewRequest, file
                         } else {
                             intent.getParcelableExtra(Intent.EXTRA_INTENT)
                         }
-                        if (ask != null) runCatching { confirm.launch(ask) }.onFailure { install = InstallState.Failed("无法弹出系统的安装确认框") }
+                        if (ask != null) runCatching { confirm.launch(ask) }.onFailure { install = InstallState.Failed(tx(R.string.fm_can_t_show_the_system_s)) }
                     }
                     PackageInstaller.STATUS_SUCCESS -> {
                         install = InstallState.Installed
@@ -270,8 +272,8 @@ internal fun ApkPreview(workspace: FilesWorkspace, request: PreviewRequest, file
 
     val apk = info
     when {
-        error != null -> CenterMessage("解析不了这个 APK", detail = error, isError = true)
-        apk == null -> CenterMessage("正在解析…")
+        error != null -> CenterMessage(tx(R.string.fm_can_t_parse_this_apk), detail = error, isError = true)
+        apk == null -> CenterMessage(tx(R.string.fm_parsing))
         else -> Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Box(Modifier.size(56.dp).clip(RoundedCornerShape(12.dp)).background(scheme.surfaceVariant), contentAlignment = Alignment.Center) {
@@ -286,31 +288,31 @@ internal fun ApkPreview(workspace: FilesWorkspace, request: PreviewRequest, file
             // ── 安装 ──
             Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(scheme.surface).padding(12.dp)) {
                 val relation = when {
-                    apk.installedVersionCode == null -> "设备上还没有安装这个应用"
-                    apk.signatureMatches == false -> "已安装 ${apk.installedVersion}，但签名不同：覆盖安装会失败，需要先卸载旧的"
-                    apk.versionCode > apk.installedVersionCode -> "已安装 ${apk.installedVersion}（${apk.installedVersionCode}）→ 这是更新的版本"
-                    apk.versionCode == apk.installedVersionCode -> "已安装的就是这个版本（${apk.installedVersion}）"
-                    else -> "已安装的版本更新（${apk.installedVersion}）：系统默认不允许降级"
+                    apk.installedVersionCode == null -> tx(R.string.fm_this_app_isn_t_installed_on)
+                    apk.signatureMatches == false -> tx(R.string.fm_is_installed_but_with_a_different, apk.installedVersion)
+                    apk.versionCode > apk.installedVersionCode -> tx(R.string.fm_is_installed_this_is_a_newer, apk.installedVersion, apk.installedVersionCode)
+                    apk.versionCode == apk.installedVersionCode -> tx(R.string.fm_this_exact_version_is_already_installed, apk.installedVersion)
+                    else -> tx(R.string.fm_the_installed_version_is_newer_the, apk.installedVersion)
                 }
                 Text(relation, style = MaterialTheme.typography.bodySmall, color = if (apk.signatureMatches == false) colors.error else scheme.onSurfaceVariant)
                 when (val st = install) {
                     InstallState.Idle -> if (canInstall) {
-                        ChromeAction(if (apk.installedVersionCode == null) "安装" else "覆盖安装", emphasized = true, onClick = ::startInstall)
+                        ChromeAction(if (apk.installedVersionCode == null) tx(R.string.fm_install) else tx(R.string.fm_install_over), emphasized = true, onClick = ::startInstall)
                     } else {
                         Text(
-                            "还没有允许 Waypoint 安装应用。点下面的按钮，在系统设置里打开「允许来自此来源的应用」，再回来安装。",
+                            tx(R.string.fm_waypoint_isn_t_allowed_to_install),
                             modifier = Modifier.padding(top = 6.dp),
                             style = MaterialTheme.typography.bodySmall,
                             color = scheme.onSurface,
                         )
-                        ChromeAction("去授权安装未知应用", emphasized = true) {
+                        ChromeAction(tx(R.string.fm_allow_installing_unknown_apps), emphasized = true) {
                             runCatching {
                                 unknownSources.launch(Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:${context.packageName}")))
                             }
                         }
                     }
                     is InstallState.Copying -> {
-                        Text("正在把安装包交给系统…", modifier = Modifier.padding(top = 6.dp), style = MaterialTheme.typography.bodySmall, color = scheme.onSurface)
+                        Text(tx(R.string.fm_handing_the_package_to_the_system), modifier = Modifier.padding(top = 6.dp), style = MaterialTheme.typography.bodySmall, color = scheme.onSurface)
                         LinearProgressIndicator(
                             progress = { copyProgress },
                             modifier = Modifier.padding(top = 6.dp).fillMaxWidth().height(2.dp),
@@ -318,29 +320,29 @@ internal fun ApkPreview(workspace: FilesWorkspace, request: PreviewRequest, file
                             trackColor = scheme.outline,
                         )
                     }
-                    InstallState.WaitingForUser -> Text("等待你在系统弹窗里确认…", modifier = Modifier.padding(top = 6.dp), style = MaterialTheme.typography.bodySmall, color = colors.busy)
-                    InstallState.Installed -> Text("安装成功", modifier = Modifier.padding(top = 6.dp), style = MaterialTheme.typography.bodyMedium, color = colors.ok)
+                    InstallState.WaitingForUser -> Text(tx(R.string.fm_waiting_for_you_to_confirm_in), modifier = Modifier.padding(top = 6.dp), style = MaterialTheme.typography.bodySmall, color = colors.busy)
+                    InstallState.Installed -> Text(tx(R.string.fm_installed_successfully), modifier = Modifier.padding(top = 6.dp), style = MaterialTheme.typography.bodyMedium, color = colors.ok)
                     is InstallState.Failed -> {
-                        Text("安装失败：${st.message}", modifier = Modifier.padding(top = 6.dp), style = MaterialTheme.typography.bodySmall, color = colors.error)
-                        ChromeAction("重试", emphasized = true, onClick = ::startInstall)
+                        Text(tx(R.string.fm_install_failed, st.message), modifier = Modifier.padding(top = 6.dp), style = MaterialTheme.typography.bodySmall, color = colors.error)
+                        ChromeAction(tx(R.string.fm_retry), emphasized = true, onClick = ::startInstall)
                     }
                 }
             }
 
             SelectionContainer {
                 Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    PropertyRow("版本", "${apk.versionName}（${apk.versionCode}）")
-                    PropertyRow("SDK", "最低 ${apk.minSdk} · 目标 ${apk.targetSdk}")
-                    PropertyRow("文件大小", Formats.size(request.entry.size))
-                    Text("签名证书 SHA-256", modifier = Modifier.padding(top = 8.dp), style = MaterialTheme.typography.bodySmall, color = scheme.onSurfaceVariant)
+                    PropertyRow(tx(R.string.fm_prop_version), tx(R.string.fm_paren_pair, apk.versionName, apk.versionCode))
+                    PropertyRow("SDK", tx(R.string.fm_sdk_min_target, apk.minSdk, apk.targetSdk))
+                    PropertyRow(tx(R.string.fm_file_size), Formats.size(request.entry.size))
+                    Text(tx(R.string.fm_signing_certificate_sha_256), modifier = Modifier.padding(top = 8.dp), style = MaterialTheme.typography.bodySmall, color = scheme.onSurfaceVariant)
                     if (apk.signers.isEmpty()) {
-                        Text("没有读到签名：安装包未签名，或系统在这个位置校验不了它的签名", style = MaterialTheme.typography.bodySmall, color = colors.error)
+                        Text(tx(R.string.fm_no_signature_could_be_read_the), style = MaterialTheme.typography.bodySmall, color = colors.error)
                     }
                     for (s in apk.signers) {
                         Text(s, style = MaterialTheme.typography.bodySmall.copy(fontFamily = LocalFilesStyle.current.mono), color = scheme.onSurface)
                     }
-                    Text("权限（${apk.permissions.size}）", modifier = Modifier.padding(top = 8.dp), style = MaterialTheme.typography.bodySmall, color = scheme.onSurfaceVariant)
-                    if (apk.permissions.isEmpty()) Text("不申请任何权限", style = MaterialTheme.typography.bodySmall, color = scheme.onSurface)
+                    Text(tx(R.string.fm_permissions_count, apk.permissions.size), modifier = Modifier.padding(top = 8.dp), style = MaterialTheme.typography.bodySmall, color = scheme.onSurfaceVariant)
+                    if (apk.permissions.isEmpty()) Text(tx(R.string.fm_requests_no_permissions), style = MaterialTheme.typography.bodySmall, color = scheme.onSurface)
                     for (p in apk.permissions) {
                         Text(
                             p.removePrefix("android.permission."),
@@ -350,7 +352,7 @@ internal fun ApkPreview(workspace: FilesWorkspace, request: PreviewRequest, file
                     }
                 }
             }
-            ChromeAction("浏览安装包内容（按 zip 打开）") {
+            ChromeAction(tx(R.string.fm_browse_package_contents_open_as_zip)) {
                 workspace.preview(request.backend, request.entry, FileKind.Archive, replace = false)
             }
         }
@@ -359,15 +361,15 @@ internal fun ApkPreview(workspace: FilesWorkspace, request: PreviewRequest, file
 
 internal fun describeInstallFailure(status: Int, message: String?): String {
     val reason = when (status) {
-        PackageInstaller.STATUS_FAILURE_ABORTED -> "已取消"
-        PackageInstaller.STATUS_FAILURE_BLOCKED -> "被系统或设备策略阻止"
-        PackageInstaller.STATUS_FAILURE_CONFLICT -> "和已安装的应用冲突（签名不同或版本更低）"
-        PackageInstaller.STATUS_FAILURE_INCOMPATIBLE -> "和这台设备不兼容（CPU 架构或系统版本不符）"
-        PackageInstaller.STATUS_FAILURE_INVALID -> "安装包无效或已损坏"
-        PackageInstaller.STATUS_FAILURE_STORAGE -> "存储空间不足"
-        else -> "系统拒绝了安装"
+        PackageInstaller.STATUS_FAILURE_ABORTED -> tx(R.string.fm_cancelled)
+        PackageInstaller.STATUS_FAILURE_BLOCKED -> tx(R.string.fm_blocked_by_the_system_or_device)
+        PackageInstaller.STATUS_FAILURE_CONFLICT -> tx(R.string.fm_conflicts_with_the_installed_app_different)
+        PackageInstaller.STATUS_FAILURE_INCOMPATIBLE -> tx(R.string.fm_incompatible_with_this_device_cpu_architectu)
+        PackageInstaller.STATUS_FAILURE_INVALID -> tx(R.string.fm_the_package_is_invalid_or_corrupted)
+        PackageInstaller.STATUS_FAILURE_STORAGE -> tx(R.string.fm_not_enough_storage_space)
+        else -> tx(R.string.fm_the_system_refused_the_installation)
     }
-    return if (message.isNullOrBlank() || status == PackageInstaller.STATUS_FAILURE_ABORTED) reason else "$reason（$message）"
+    return if (message.isNullOrBlank() || status == PackageInstaller.STATUS_FAILURE_ABORTED) reason else tx(R.string.fm_paren_pair, reason, message)
 }
 
 /** 在权限列表里用强调色标出来的那些（能碰到隐私或钱的）。 */

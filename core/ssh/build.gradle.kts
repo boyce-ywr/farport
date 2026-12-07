@@ -25,6 +25,7 @@ dependencies {
     implementation("org.apache.sshd:sshd-putty:2.20.1")
     implementation("net.i2p.crypto:eddsa:0.3.0")
 
+    testImplementation(project(":testing"))
     testImplementation("junit:junit:4.13.2")
     testImplementation("org.apache.sshd:sshd-sftp:2.20.1")
 }

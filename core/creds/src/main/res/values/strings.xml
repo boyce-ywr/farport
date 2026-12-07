@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="creds_this_credential_uses_the_biometric_lock">This credential uses the biometric lock, but the matching master key isn\'t available here: %1$s</string>
+    <string name="creds_unrecognised_credential_format">Unrecognised credential format: %1$s</string>
+    <string name="creds_failed_to_encrypt_credential">Failed to encrypt credential: %1$s</string>
+    <string name="creds_credential_is_corrupted">Credential is corrupted: %1$s</string>
+    <string name="creds_failed_to_decrypt_credential_tampered_with">Failed to decrypt credential (tampered with, or the master key is no longer valid): %1$s</string>
+    <string name="creds_the_biometric_lock_isn_t_supported">The biometric lock isn\'t supported in this environment</string>
+    <string name="creds_credential_ids_may_only_contain_letters">Credential ids may only contain letters, digits and -_.: %1$s</string>
+    <string name="creds_failed_to_create_the_protected_master">Failed to create the protected master key: the device needs a screen lock first (password / pattern / PIN)</string>
+    <string name="creds_failed_to_create_the_master_key">Failed to create the master key</string>
+    <string name="creds_verify_your_identity_before_using_this">Verify your identity before using this credential: %1$s</string>
+    <string name="creds_can_t_create_the_credential_directory">Can\'t create the credential directory: %1$s</string>
+    <string name="creds_failed_to_write_credential">Failed to write credential: %1$s</string>
+</resources>

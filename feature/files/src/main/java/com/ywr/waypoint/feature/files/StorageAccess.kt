@@ -1,5 +1,6 @@
 package com.ywr.waypoint.feature.files
 
+import com.ywr.waypoint.core.base.tx
 import android.Manifest
 import android.content.Context
 import android.content.Intent
@@ -96,15 +97,15 @@ fun StorageAccessCard(
             .background(scheme.surface)
             .padding(14.dp),
     ) {
-        Text("文件管理需要访问存储", style = MaterialTheme.typography.bodyLarge, color = scheme.onSurface)
+        Text(tx(R.string.fm_the_file_manager_needs_storage_access), style = MaterialTheme.typography.bodyLarge, color = scheme.onSurface)
         Text(
-            "授予「所有文件访问权限」后可以直接浏览整个内部存储和 SD 卡（速度最快，1 万个文件的目录也是瞬间打开）。" +
-                "不想给全盘权限，也可以只授权某一个目录。",
+            tx(R.string.fm_with_all_files_access_you_can) +
+                tx(R.string.fm_if_you_d_rather_not_grant),
             modifier = Modifier.padding(top = 6.dp),
             style = MaterialTheme.typography.bodySmall,
             color = scheme.onSurfaceVariant,
         )
-        ChromeAction("授予所有文件访问权限", Modifier.padding(top = 6.dp), emphasized = true) {
+        ChromeAction(tx(R.string.fm_grant_all_files_access), Modifier.padding(top = 6.dp), emphasized = true) {
             if (Build.VERSION.SDK_INT >= 30) {
                 // 先试直达本应用的那一页；ROM 不支持（ActivityNotFoundException）再退到总列表
                 for (intent in StorageAccess.allFilesAccessIntents(context)) {
@@ -114,7 +115,7 @@ fun StorageAccessCard(
                 legacy.launch(arrayOf(Manifest.permission.READ_EXTERNAL_STORAGE, Manifest.permission.WRITE_EXTERNAL_STORAGE))
             }
         }
-        ChromeAction("只授权一个目录…") { runCatching { tree.launch(null) } }
-        if (onLater != null) ChromeAction("以后再说", onClick = onLater)
+        ChromeAction(tx(R.string.fm_grant_just_one_folder)) { runCatching { tree.launch(null) } }
+        if (onLater != null) ChromeAction(tx(R.string.fm_later), onClick = onLater)
     }
 }

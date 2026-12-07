@@ -1,5 +1,6 @@
 package com.ywr.waypoint.core.ssh
 
+import com.ywr.waypoint.core.base.tx
 import org.apache.sshd.client.channel.ClientChannelEvent
 import org.apache.sshd.client.keyverifier.ServerKeyVerifier
 import org.apache.sshd.client.session.ClientSession
@@ -66,7 +67,7 @@ class SshConnection(
      */
     fun acquire(onStep: (String) -> Unit = {}): Lease {
         synchronized(connectLock) {
-            if (closed) throw SshConnectException("连接已关闭")
+            if (closed) throw SshConnectException(tx(R.string.ssh_the_connection_is_closed))
             synchronized(stateLock) {
                 val h = current
                 if (h != null && h.session.isOpen && h.session.isAuthenticated) {
@@ -79,7 +80,7 @@ class SshConnection(
             hostKeyRejected = false
             var session: ClientSession? = null
             try {
-                onStep("连接 ${target.host}:${target.port}")
+                onStep(tx(R.string.ssh_connecting_to, target.host, target.port))
                 val verifier = ServerKeyVerifier { _, _, key -> verifyHostKey(key) }
                 session = SshEnvironment.client()
                     .connect(
@@ -89,7 +90,7 @@ class SshConnection(
                     .verify(connectTimeout)
                     .session
 
-                onStep("认证 ${target.username}")
+                onStep(tx(R.string.ssh_authenticating, target.username))
                 val auth = authProvider()
                 try {
                     when (auth) {
@@ -101,7 +102,7 @@ class SshConnection(
                     auth.wipe()
                 }
                 session.auth().verify(Duration.ofSeconds(30))
-                if (closed) throw SshConnectException("连接已关闭")
+                if (closed) throw SshConnectException(tx(R.string.ssh_the_connection_is_closed))
                 val holder = Holder(session).apply { users = 1 }
                 synchronized(stateLock) { current = holder }
                 return Lease(holder, session)
@@ -136,7 +137,7 @@ class SshConnection(
         val match = knownHosts.check(target, key)
         if (match == KnownHosts.Match.Trusted) return true
         val previous = (match as? KnownHosts.Match.Changed)?.previous?.fingerprint
-        onStep("等待确认主机指纹")
+        onStep(tx(R.string.ssh_waiting_for_host_fingerprint_confirmation))
         val decision = interaction.confirmHostKey(
             HostKeyRequest(target, KeyUtils.getKeyType(key), KnownHosts.fingerprintOf(key), previous),
         )
@@ -157,17 +158,17 @@ class SshConnection(
     fun describe(e: Throwable): String = describe(e, false)
 
     private fun describe(e: Throwable, hostKeyRejected: Boolean): String {
-        if (hostKeyRejected) return "主机指纹未被信任，已断开"
-        if (e is SshConnectException) return e.message ?: "连接失败"
+        if (hostKeyRejected) return tx(R.string.ssh_the_host_fingerprint_wasn_t_trusted)
+        if (e is SshConnectException) return e.message ?: tx(R.string.ssh_connection_failed)
         val root = generateSequence(e) { it.cause }.last()
         return when {
-            root is UnknownHostException -> "找不到主机 ${target.host}"
-            root is ConnectException -> "连接被拒绝（${target.host}:${target.port}）"
-            root is NoRouteToHostException -> "网络不可达"
+            root is UnknownHostException -> tx(R.string.ssh_host_not_found, target.host)
+            root is ConnectException -> tx(R.string.ssh_connection_refused, target.host, target.port)
+            root is NoRouteToHostException -> tx(R.string.ssh_network_unreachable)
             root is SocketTimeoutException || root is TimeoutException ||
-                (e is SshException && e.message?.contains("timeout", true) == true) -> "连接超时"
-            e is IllegalArgumentException -> e.message ?: "私钥无效"
-            e.message?.contains("No more authentication methods", true) == true -> "认证失败（用户名、密码或密钥不对）"
+                (e is SshException && e.message?.contains("timeout", true) == true) -> tx(R.string.ssh_connection_timed_out)
+            e is IllegalArgumentException -> e.message ?: tx(R.string.ssh_invalid_private_key)
+            e.message?.contains("No more authentication methods", true) == true -> tx(R.string.ssh_authentication_failed_wrong_username_passwor)
             else -> e.message ?: root.javaClass.simpleName
         }
     }
@@ -180,7 +181,7 @@ class SshConnection(
     fun openTunnel(remoteHost: String, remotePort: Int, onStep: (String) -> Unit = {}): SshTunnel {
         val lease = acquire(onStep)
         try {
-            onStep("建立隧道 → $remoteHost:$remotePort")
+            onStep(tx(R.string.ssh_opening_tunnel, remoteHost, remotePort))
             val local = lease.session.startLocalPortForwarding(
                 SshdSocketAddress("127.0.0.1", 0),
                 SshdSocketAddress(remoteHost, remotePort),
@@ -191,7 +192,7 @@ class SshConnection(
             }
         } catch (e: Exception) {
             lease.close()
-            throw SshConnectException("隧道建立失败：${e.message ?: e.javaClass.simpleName}", e)
+            throw SshConnectException(tx(R.string.ssh_failed_to_open_the_tunnel, e.message ?: e.javaClass.simpleName), e)
         }
     }
 
@@ -217,7 +218,7 @@ class SshConnection(
             ch.setErr(err)
             ch.open().verify(connectTimeout)
             val events = ch.waitFor(EnumSet.of(ClientChannelEvent.CLOSED), timeout)
-            if (ClientChannelEvent.TIMEOUT in events) throw IOException("远端命令超时：$command")
+            if (ClientChannelEvent.TIMEOUT in events) throw IOException(tx(R.string.ssh_remote_command_timed_out, command))
             ExecResult(ch.exitStatus, out.toByteArray(), err.toByteArray())
         }
     }

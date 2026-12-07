@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="term_local_shell">本地 shell</string>
+    <string name="term_failed_to_start">启动 %1$s 失败：%2$s</string>
+    <string name="term_shell_exited_code">shell 退出（code %1$s）</string>
+    <string name="term_shell_killed_by_signal">shell 被信号 %1$s 终止</string>
+    <string name="term_disconnected_reason">连接已断开：%1$s</string>
+    <string name="term_session_ended">会话已结束</string>
+    <string name="term_state_connected">已连接</string>
+    <string name="term_state_ended">已结束</string>
+    <string name="term_state_preparing">准备中</string>
+    <string name="term_state_closed">已关闭</string>
+    <string name="term_stat_echo">" · 回显 %1$s ms"</string>
+    <string name="term_copy">复制</string>
+    <string name="term_reconnect">重连</string>
+    <string name="term_close">关闭</string>
+    <string name="term_paste">粘贴</string>
+    <string name="term_reconnecting">重新连接…</string>
+</resources>

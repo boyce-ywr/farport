@@ -1,5 +1,6 @@
 package com.ywr.waypoint.core.ssh
 
+import com.ywr.waypoint.core.base.tx
 import org.apache.sshd.common.config.keys.KeyUtils
 import org.apache.sshd.common.config.keys.PublicKeyEntry
 import org.apache.sshd.common.digest.BuiltinDigests
@@ -46,7 +47,7 @@ class KnownHosts(private val file: File) {
         tmp.writeText(lines.joinToString("\n", postfix = "\n"))
         if (!tmp.renameTo(file)) {
             tmp.delete()
-            error("写 known_hosts 失败：$file")
+            error(tx(R.string.ssh_failed_to_write_known_hosts, file))
         }
     }
 

@@ -1,5 +1,7 @@
 package com.ywr.waypoint.feature.files.preview
 
+import com.ywr.waypoint.core.base.tx
+import com.ywr.waypoint.feature.files.R
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.Matrix
@@ -69,10 +71,10 @@ internal object ImageDecoder {
     fun decode(file: File): DecodedImage {
         val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
         BitmapFactory.decodeFile(file.path, bounds)
-        if (bounds.outWidth <= 0 || bounds.outHeight <= 0) throw IllegalArgumentException("不是能解码的图片（或文件已损坏）")
+        if (bounds.outWidth <= 0 || bounds.outHeight <= 0) throw IllegalArgumentException(tx(R.string.fm_not_a_decodable_image_or_the))
         val sample = sampleSize(bounds.outWidth, bounds.outHeight)
         val opts = BitmapFactory.Options().apply { inSampleSize = sample }
-        val raw = BitmapFactory.decodeFile(file.path, opts) ?: throw IllegalArgumentException("图片解码失败")
+        val raw = BitmapFactory.decodeFile(file.path, opts) ?: throw IllegalArgumentException(tx(R.string.fm_failed_to_decode_the_image))
 
         val orientation = runCatching {
             ExifInterface(file.path).getAttributeInt(ExifInterface.TAG_ORIENTATION, ExifInterface.ORIENTATION_NORMAL)
@@ -113,7 +115,7 @@ internal fun ImagePreview(file: File) {
         } catch (e: CancellationException) {
             throw e
         } catch (e: OutOfMemoryError) {
-            error = "图片太大，内存不够解码"
+            error = tx(R.string.fm_the_image_is_too_large_to)
         } catch (e: Exception) {
             error = e.message ?: e.javaClass.simpleName
         }
@@ -122,8 +124,8 @@ internal fun ImagePreview(file: File) {
 
     val img = image
     when {
-        error != null -> CenterMessage("打不开这张图片", detail = error, isError = true)
-        img == null -> CenterMessage("正在解码…")
+        error != null -> CenterMessage(tx(R.string.fm_can_t_open_this_image), detail = error, isError = true)
+        img == null -> CenterMessage(tx(R.string.fm_decoding))
         else -> {
             var scale by remember { mutableFloatStateOf(1f) }
             var offset by remember { mutableStateOf(Offset.Zero) }
@@ -176,7 +178,7 @@ internal fun ImagePreview(file: File) {
                 Text(
                     buildString {
                         append("${img.sourceWidth}×${img.sourceHeight}")
-                        if (img.sample > 1) append(" · 采样 1/${img.sample}")
+                        if (img.sample > 1) append(tx(R.string.fm_image_sampled, img.sample))
                         if (img.rotation != 0) append(" · EXIF ${img.rotation}°")
                         append(" · ${Formats.size(file.length())}")
                         if (scale > 1.01f) append(" · %.1f×".format(scale))

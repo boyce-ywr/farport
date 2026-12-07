@@ -1,5 +1,7 @@
 package com.ywr.waypoint.ui
 
+import com.ywr.waypoint.core.base.tx
+import com.ywr.waypoint.R
 import android.content.ClipData
 import android.content.ClipboardManager
 import androidx.compose.foundation.layout.Arrangement
@@ -89,18 +91,18 @@ fun KeysScreen(app: WaypointApp, onBack: () -> Unit) {
             notice = availability.message
             return
         }
-        busy = if (enable) "正在开启生物识别锁…" else "正在关闭生物识别锁…"
+        busy = if (enable) tx(R.string.turning_on_the_biometric_lock) else tx(R.string.turning_off_the_biometric_lock)
         scope.launch {
             val error = withContext(Dispatchers.IO) {
-                val auth = app.gate.authenticateBlocking(if (enable) "开启后，使用保存的密码和私钥前需要验证身份" else "关闭生物识别锁")
-                if (!auth.ok) return@withContext "没有通过身份验证" + (auth.message?.let { "：$it" } ?: "")
+                val auth = app.gate.authenticateBlocking(if (enable) tx(R.string.once_on_saved_passwords_and_private) else tx(R.string.turn_off_the_biometric_lock))
+                if (!auth.ok) return@withContext tx(R.string.identity_verification_failed) + (auth.message?.let { tx(R.string.colon_detail, it) } ?: "")
                 runCatching { app.creds.rewrapAll(protect = enable) }.exceptionOrNull()?.message
             }
             busy = null
             if (error == null) {
                 app.settings.biometricLock = enable
                 locked = enable
-                notice = if (enable) "已开启：保存的密码和私钥现在由需要身份验证的主密钥保护（验证一次 5 分钟内有效）" else "已关闭生物识别锁"
+                notice = if (enable) tx(R.string.on_saved_passwords_and_private_keys) else tx(R.string.biometric_lock_turned_off)
             } else {
                 notice = error
             }
@@ -109,12 +111,12 @@ fun KeysScreen(app: WaypointApp, onBack: () -> Unit) {
 
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            TextAction("‹ 返回", onClick = onBack)
+            TextAction(tx(R.string.back), onClick = onBack)
             Spacer(Modifier.weight(1f))
-            TextAction("导入", onClick = { dialog = KeyDialog.Import })
-            TextAction("生成", emphasized = true, onClick = { dialog = KeyDialog.Generate })
+            TextAction(tx(R.string.import_), onClick = { dialog = KeyDialog.Import })
+            TextAction(tx(R.string.generate), emphasized = true, onClick = { dialog = KeyDialog.Generate })
         }
-        Text("密钥与凭据", style = MaterialTheme.typography.bodyLarge, color = scheme.onBackground)
+        Text(tx(R.string.keys_credentials), style = MaterialTheme.typography.bodyLarge, color = scheme.onBackground)
 
         Surface(shape = RoundedCornerShape(12.dp), color = scheme.surface) {
             Row(
@@ -125,9 +127,9 @@ fun KeysScreen(app: WaypointApp, onBack: () -> Unit) {
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Column(Modifier.weight(1f)) {
-                    Text("生物识别锁", style = MaterialTheme.typography.bodyMedium, color = scheme.onSurface)
+                    Text(tx(R.string.biometric_lock), style = MaterialTheme.typography.bodyMedium, color = scheme.onSurface)
                     Text(
-                        "使用保存的密码、私钥前先验证指纹 / 面容或锁屏密码。由 Android Keystore 强制，不只是界面上挡一下。",
+                        tx(R.string.verify_fingerprint_face_or_the_screen),
                         style = MaterialTheme.typography.bodySmall,
                         color = scheme.onSurfaceVariant,
                     )
@@ -138,10 +140,10 @@ fun KeysScreen(app: WaypointApp, onBack: () -> Unit) {
         busy?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = scheme.primary) }
         notice?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = scheme.onSurfaceVariant) }
 
-        SectionTitle("SSH 密钥（${app.keys.keys.size}）")
+        SectionTitle(tx(R.string.ssh_keys, app.keys.keys.size))
         if (app.keys.keys.isEmpty()) {
             Text(
-                "还没有密钥。点右上角「生成」新建一把，或「导入」已有的私钥（OpenSSH / PEM / PuTTY PPK）。",
+                tx(R.string.no_keys_yet_tap_generate_at),
                 style = MaterialTheme.typography.bodyMedium,
                 color = scheme.onSurfaceVariant,
             )
@@ -151,16 +153,16 @@ fun KeysScreen(app: WaypointApp, onBack: () -> Unit) {
                 Column(Modifier.weight(1f)) {
                     Text(key.name, style = MaterialTheme.typography.bodyMedium, color = scheme.onSurface, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     Text(
-                        key.typeLabel + (if (key.encrypted) " · 有口令" else "") + " · " + key.fingerprint,
+                        key.typeLabel + (if (key.encrypted) tx(R.string.suffix_has_passphrase) else "") + " · " + key.fingerprint,
                         style = MaterialTheme.typography.bodySmall.copy(fontFamily = MonoFamily),
                         color = scheme.onSurfaceVariant,
                         maxLines = 1,
                         overflow = TextOverflow.MiddleEllipsis,
                     )
                 }
-                TextAction("复制公钥") {
+                TextAction(tx(R.string.copy_public_key)) {
                     copy("ssh public key", key.publicKeyLine)
-                    notice = "已复制「${key.name}」的公钥，追加到服务器的 ~/.ssh/authorized_keys 即可"
+                    notice = tx(R.string.copied_the_public_key_of_append, key.name)
                 }
             }
         }
@@ -168,7 +170,7 @@ fun KeysScreen(app: WaypointApp, onBack: () -> Unit) {
 
     /** 把一把新密钥落库：私钥进 CredentialStore，元数据进 keys.json。 */
     suspend fun store(entry: SshKeyEntry, privateKey: ByteArray, rememberPassphrase: CharArray?) {
-        app.gate.unlockingAsync("保存密钥到加密存储") {
+        app.gate.unlockingAsync(tx(R.string.save_key_to_encrypted_storage)) {
             app.creds.put(entry.privateCredId, privateKey)
             if (rememberPassphrase != null && rememberPassphrase.isNotEmpty()) {
                 app.creds.putString(entry.passphraseCredId, String(rememberPassphrase))
@@ -207,7 +209,7 @@ fun KeysScreen(app: WaypointApp, onBack: () -> Unit) {
                     fingerprint = imported.info.fingerprint, publicKeyLine = imported.info.publicKeyLine, encrypted = pw != null,
                 )
                 store(entry, imported.privateKeyOpenSsh, if (remember) pw else null)
-                notice = "已从 ${imported.sourceFormat.label} 格式导入「$name」"
+                notice = tx(R.string.imported_from_format, imported.sourceFormat.label, name)
                 dialog = KeyDialog.Detail(entry)
             },
         )
@@ -216,7 +218,7 @@ fun KeysScreen(app: WaypointApp, onBack: () -> Unit) {
             usedBy = app.hosts.hosts.filter { it.keyId == d.key.id }.map { it.name.ifBlank { it.host } },
             onCopy = {
                 copy("ssh public key", d.key.publicKeyLine)
-                notice = "已复制公钥"
+                notice = tx(R.string.public_key_copied)
             },
             onExport = { dialog = KeyDialog.ExportWarn(d.key) },
             onDelete = { dialog = KeyDialog.Delete(d.key) },
@@ -226,11 +228,11 @@ fun KeysScreen(app: WaypointApp, onBack: () -> Unit) {
             val users = app.hosts.hosts.filter { it.keyId == d.key.id }
             AlertDialog(
                 onDismissRequest = { dialog = null },
-                title = { Text("删除密钥「${d.key.name}」？") },
+                title = { Text(tx(R.string.delete_key, d.key.name)) },
                 text = {
                     Text(
-                        "私钥会从这台设备上彻底删除，无法恢复。" +
-                            if (users.isEmpty()) "" else "\n\n还有 ${users.size} 台主机在用它：${users.joinToString("、") { it.name.ifBlank { it.host } }}。删除后这些主机会连不上，需要重新选择密钥。",
+                        tx(R.string.the_private_key_will_be_permanently) +
+                            if (users.isEmpty()) "" else tx(R.string.host_s_still_use_it_they, users.size, users.joinToString(tx(R.string.list_separator)) { it.name.ifBlank { it.host } }),
                         style = MaterialTheme.typography.bodyMedium,
                     )
                 },
@@ -241,24 +243,24 @@ fun KeysScreen(app: WaypointApp, onBack: () -> Unit) {
                         app.keys.delete(key.id)
                         users.forEach { app.sessions.forgetHost(it.id) }
                         Thread { listOf(key.privateCredId, key.passphraseCredId).forEach(app.creds::delete) }.start()
-                    }) { Text("删除", color = scheme.error) }
+                    }) { Text(tx(R.string.delete), color = scheme.error) }
                 },
-                dismissButton = { TextButton({ dialog = null }) { Text("取消") } },
+                dismissButton = { TextButton({ dialog = null }) { Text(tx(R.string.cancel)) } },
             )
         }
         // ── 导出：第一次确认（讲清楚后果） ──
         is KeyDialog.ExportWarn -> AlertDialog(
             onDismissRequest = { dialog = null },
-            title = { Text("导出私钥？") },
+            title = { Text(tx(R.string.export_private_key)) },
             text = {
                 Text(
-                    "私钥平时以密文存在这台设备上，取不出来。导出之后它就是一份普通文本：" +
-                        "任何拿到它的人都能登录所有信任这把公钥的服务器。\n\n只在需要把密钥搬到另一台设备时才导出，用完就删掉那份副本。",
+                    tx(R.string.the_private_key_is_normally_stored) +
+                        tx(R.string.anyone_who_gets_it_can_sign),
                     style = MaterialTheme.typography.bodyMedium,
                 )
             },
-            confirmButton = { TextButton({ dialog = KeyDialog.ExportConfirm(d.key) }) { Text("我知道，继续") } },
-            dismissButton = { TextButton({ dialog = null }) { Text("取消") } },
+            confirmButton = { TextButton({ dialog = KeyDialog.ExportConfirm(d.key) }) { Text(tx(R.string.i_understand_continue)) } },
+            dismissButton = { TextButton({ dialog = null }) { Text(tx(R.string.cancel)) } },
         )
         // ── 导出：第二次确认（选去向 + 勾选确认），之后还要过一次身份验证 ──
         is KeyDialog.ExportConfirm -> ExportKeyDialog(
@@ -272,10 +274,10 @@ fun KeysScreen(app: WaypointApp, onBack: () -> Unit) {
                     runCatching {
                         // 设备有锁屏/指纹就一定先验证（不管生物识别锁开没开）
                         if (app.gate.availability() == BiometricGate.Availability.Ready) {
-                            val auth = app.gate.authenticateBlocking("导出私钥「${key.name}」")
-                            require(auth.ok) { "没有通过身份验证" + (auth.message?.let { "：$it" } ?: "") }
+                            val auth = app.gate.authenticateBlocking(tx(R.string.export_private_key_2, key.name))
+                            require(auth.ok) { tx(R.string.identity_verification_failed) + (auth.message?.let { tx(R.string.colon_detail, it) } ?: "") }
                         }
-                        var bytes = app.creds.get(key.privateCredId) ?: error("密钥库里找不到这把私钥")
+                        var bytes = app.creds.get(key.privateCredId) ?: error(tx(R.string.this_private_key_is_missing_from))
                         if (!key.encrypted && exportPassphrase.isNotEmpty()) {
                             // 存的是无口令私钥：导出的副本可以另加一道口令
                             val kp = SshKeys.parsePrivateKey(bytes, null)
@@ -290,17 +292,17 @@ fun KeysScreen(app: WaypointApp, onBack: () -> Unit) {
                                 val safe = key.name.replace(Regex("[^\\p{L}\\p{N}._-]"), "_").ifBlank { "key" }
                                 val name = PosixPath.uniqueName("waypoint_$safe") { it.lowercase() in taken }
                                 local.openWrite(PosixPath.join(dir, name)).use { it.write(bytes) }
-                                "已导出到 $dir/$name"
+                                tx(R.string.exported_to, dir, name)
                             } else {
                                 withContext(Dispatchers.Main) { copy("ssh private key", String(bytes, Charsets.UTF_8)) }
-                                "私钥已复制到剪贴板。粘贴完请尽快复制点别的东西把它顶掉。"
+                                tx(R.string.private_key_copied_to_the_clipboard)
                             }
                         } finally {
                             bytes.fill(0)
                         }
                     }
                 }
-                notice = result.getOrElse { "导出失败：${it.message}" }
+                notice = result.getOrElse { tx(R.string.export_failed, it.message) }
                 dialog = null
             },
         )
@@ -322,10 +324,10 @@ private fun GenerateKeyDialog(
     var error by remember { mutableStateOf<String?>(null) }
     AlertDialog(
         onDismissRequest = { if (!busy) onDismiss() },
-        title = { Text("生成 SSH 密钥") },
+        title = { Text(tx(R.string.generate_ssh_key)) },
         text = {
             Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                OutlinedTextField(name, { name = it }, label = { Text("名称") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                OutlinedTextField(name, { name = it }, label = { Text(tx(R.string.name)) }, singleLine = true, modifier = Modifier.fillMaxWidth())
                 Column(Modifier.selectableGroup()) {
                     for (a in SshKeys.Algorithm.entries) {
                         Row(
@@ -335,9 +337,9 @@ private fun GenerateKeyDialog(
                             RadioButton(algorithm == a, onClick = null, modifier = Modifier.padding(8.dp))
                             Text(
                                 a.label + when (a) {
-                                    SshKeys.Algorithm.Ed25519 -> "（推荐：又短又快）"
-                                    SshKeys.Algorithm.Rsa2048 -> "（兼容老服务器）"
-                                    SshKeys.Algorithm.Rsa4096 -> "（生成要几秒）"
+                                    SshKeys.Algorithm.Ed25519 -> tx(R.string.hint_ed25519)
+                                    SshKeys.Algorithm.Rsa2048 -> tx(R.string.hint_rsa)
+                                    SshKeys.Algorithm.Rsa4096 -> tx(R.string.hint_slow)
                                 },
                                 color = MaterialTheme.colorScheme.onSurface,
                             )
@@ -351,8 +353,8 @@ private fun GenerateKeyDialog(
         confirmButton = {
             TextButton(enabled = !busy, onClick = {
                 error = when {
-                    name.isBlank() -> "给这把密钥起个名字"
-                    passphrase != again -> "两次输入的口令不一致"
+                    name.isBlank() -> tx(R.string.give_this_key_a_name)
+                    passphrase != again -> tx(R.string.the_two_passphrases_don_t_match)
                     else -> null
                 }
                 if (error != null) return@TextButton
@@ -365,9 +367,9 @@ private fun GenerateKeyDialog(
                     }
                     busy = false
                 }
-            }) { Text(if (busy) "生成中…" else "生成") }
+            }) { Text(if (busy) tx(R.string.generating) else tx(R.string.generate)) }
         },
-        dismissButton = { TextButton(onDismiss, enabled = !busy) { Text("取消") } },
+        dismissButton = { TextButton(onDismiss, enabled = !busy) { Text(tx(R.string.cancel)) } },
     )
 }
 
@@ -381,14 +383,14 @@ private fun PassphraseFields(
     onRemember: (Boolean) -> Unit,
 ) {
     OutlinedTextField(
-        passphrase, onPassphrase, label = { Text("口令（可选，用来加密私钥本身）") }, singleLine = true,
+        passphrase, onPassphrase, label = { Text(tx(R.string.passphrase_optional_encrypts_the_private_key)) }, singleLine = true,
         visualTransformation = PasswordVisualTransformation(),
         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
         modifier = Modifier.fillMaxWidth(),
     )
     if (passphrase.isNotEmpty()) {
         OutlinedTextField(
-            again, onAgain, label = { Text("再输一遍口令") }, singleLine = true,
+            again, onAgain, label = { Text(tx(R.string.repeat_passphrase)) }, singleLine = true,
             visualTransformation = PasswordVisualTransformation(),
             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
             modifier = Modifier.fillMaxWidth(),
@@ -404,7 +406,7 @@ private fun RememberRow(remember: Boolean, onRemember: (Boolean) -> Unit) {
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Checkbox(remember, onCheckedChange = null, modifier = Modifier.padding(8.dp))
-        Text("记住口令（存进加密存储；不勾选则每次连接时询问）", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurface)
+        Text(tx(R.string.remember_passphrase_kept_in_encrypted_storag), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurface)
     }
 }
 
@@ -432,28 +434,28 @@ private fun ImportKeyDialog(
 
     AlertDialog(
         onDismissRequest = { if (!busy) onDismiss() },
-        title = { Text("导入私钥") },
+        title = { Text(tx(R.string.import_private_key)) },
         text = {
             Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                OutlinedTextField(name, { name = it }, label = { Text("名称") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                OutlinedTextField(name, { name = it }, label = { Text(tx(R.string.name)) }, singleLine = true, modifier = Modifier.fillMaxWidth())
                 if (fileBytes == null) {
                     OutlinedTextField(
                         text, { text = it },
-                        label = { Text("粘贴私钥（OpenSSH / PEM / PPK）") },
+                        label = { Text(tx(R.string.paste_private_key_openssh_pem_ppk)) },
                         textStyle = MaterialTheme.typography.bodySmall.copy(fontFamily = MonoFamily),
                         minLines = 3, maxLines = 6,
                         modifier = Modifier.fillMaxWidth(),
                     )
                 } else {
-                    Text("文件：$fileName", style = MaterialTheme.typography.bodySmall.copy(fontFamily = MonoFamily), color = MaterialTheme.colorScheme.onSurface)
+                    Text(tx(R.string.file, fileName), style = MaterialTheme.typography.bodySmall.copy(fontFamily = MonoFamily), color = MaterialTheme.colorScheme.onSurface)
                 }
                 Row {
-                    TextAction(if (fileBytes == null) "从文件选择…" else "换一个文件…", emphasized = true) {
+                    TextAction(if (fileBytes == null) tx(R.string.choose_a_file) else tx(R.string.choose_another_file), emphasized = true) {
                         if (StorageAccess.hasAllFilesAccess(context)) picking = true
-                        else error = "还没有文件访问权限：先在首页授予「所有文件访问权限」，或者直接把私钥文本粘贴进来"
+                        else error = tx(R.string.no_file_access_yet_grant_all)
                     }
                     if (fileBytes != null) {
-                        TextAction("改为粘贴") {
+                        TextAction(tx(R.string.paste_instead)) {
                             fileBytes = null
                             fileName = null
                         }
@@ -462,9 +464,9 @@ private fun ImportKeyDialog(
                 if (data != null) {
                     Text(
                         when {
-                            format == null -> "没有识别出私钥格式"
-                            encrypted -> "识别为 ${format.label} 格式 · 有口令保护"
-                            else -> "识别为 ${format.label} 格式 · 没有口令"
+                            format == null -> tx(R.string.private_key_format_not_recognised)
+                            encrypted -> tx(R.string.recognised_as_passphrase_protected, format.label)
+                            else -> tx(R.string.recognised_as_no_passphrase, format.label)
                         },
                         style = MaterialTheme.typography.bodySmall,
                         color = if (format == null) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary,
@@ -472,7 +474,7 @@ private fun ImportKeyDialog(
                 }
                 if (encrypted) {
                     OutlinedTextField(
-                        passphrase, { passphrase = it }, label = { Text("这把私钥的口令") }, singleLine = true,
+                        passphrase, { passphrase = it }, label = { Text(tx(R.string.passphrase_of_this_private_key)) }, singleLine = true,
                         visualTransformation = PasswordVisualTransformation(),
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
                         modifier = Modifier.fillMaxWidth(),
@@ -486,8 +488,8 @@ private fun ImportKeyDialog(
             TextButton(enabled = !busy && data != null && format != null, onClick = {
                 val bytes = data ?: return@TextButton
                 error = when {
-                    name.isBlank() -> "给这把密钥起个名字"
-                    encrypted && passphrase.isEmpty() -> "这把私钥有口令保护，请输入口令"
+                    name.isBlank() -> tx(R.string.give_this_key_a_name)
+                    encrypted && passphrase.isEmpty() -> tx(R.string.this_private_key_is_passphrase_protected)
                     else -> null
                 }
                 if (error != null) return@TextButton
@@ -500,23 +502,23 @@ private fun ImportKeyDialog(
                     }
                     busy = false
                 }
-            }) { Text(if (busy) "导入中…" else "导入") }
+            }) { Text(if (busy) tx(R.string.importing) else tx(R.string.import_)) }
         },
-        dismissButton = { TextButton(onDismiss, enabled = !busy) { Text("取消") } },
+        dismissButton = { TextButton(onDismiss, enabled = !busy) { Text(tx(R.string.cancel)) } },
     )
 
     if (picking) {
         LocalPickerDialog(
             workspace = app.files,
-            title = "选择私钥文件",
-            confirmLabel = "选这个",
+            title = tx(R.string.choose_a_private_key_file),
+            confirmLabel = tx(R.string.use_this),
             singleFile = true,
             onDismiss = { picking = false },
         ) { backend, picked ->
             picking = false
             val entry = picked.firstOrNull() ?: return@LocalPickerDialog
             if (entry.size > MAX_KEY_FILE_BYTES) {
-                error = "这个文件有 ${entry.size} 字节，不像是私钥"
+                error = tx(R.string.this_file_is_bytes_it_doesn, entry.size)
                 return@LocalPickerDialog
             }
             scope.launch {
@@ -526,7 +528,7 @@ private fun ImportKeyDialog(
                     if (name.isBlank()) name = PosixPath.baseName(entry.name)
                     error = null
                 } catch (e: Exception) {
-                    error = "读不了这个文件：${e.message}"
+                    error = tx(R.string.can_t_read_this_file, e.message)
                 }
             }
         }
@@ -550,22 +552,22 @@ private fun KeyDetailDialog(
         title = { Text(key.name, maxLines = 1, overflow = TextOverflow.Ellipsis) },
         text = {
             Column(Modifier.verticalScroll(rememberScrollState()).inAppTextMenu(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                Text(key.typeLabel + if (key.encrypted) " · 私钥有口令" else " · 私钥没有口令", style = MaterialTheme.typography.bodySmall, color = scheme.onSurfaceVariant)
-                Text("指纹", style = MaterialTheme.typography.bodySmall, color = scheme.onSurfaceVariant)
+                Text(key.typeLabel + if (key.encrypted) tx(R.string.suffix_key_has_passphrase) else tx(R.string.suffix_key_no_passphrase), style = MaterialTheme.typography.bodySmall, color = scheme.onSurfaceVariant)
+                Text(tx(R.string.fingerprint_2), style = MaterialTheme.typography.bodySmall, color = scheme.onSurfaceVariant)
                 SelectionContainer { Text(key.fingerprint, style = MaterialTheme.typography.bodySmall.copy(fontFamily = MonoFamily), color = scheme.onSurface) }
-                Text("公钥（追加到服务器 ~/.ssh/authorized_keys）", style = MaterialTheme.typography.bodySmall, color = scheme.onSurfaceVariant)
+                Text(tx(R.string.public_key_append_to_ssh_authorized), style = MaterialTheme.typography.bodySmall, color = scheme.onSurfaceVariant)
                 SelectionContainer { Text(key.publicKeyLine, style = MaterialTheme.typography.bodySmall.copy(fontFamily = MonoFamily), color = scheme.onSurface) }
                 if (usedBy.isNotEmpty()) {
-                    Text("在用它的主机：${usedBy.joinToString("、")}", style = MaterialTheme.typography.bodySmall, color = scheme.onSurfaceVariant)
+                    Text(tx(R.string.hosts_using_it, usedBy.joinToString(tx(R.string.list_separator))), style = MaterialTheme.typography.bodySmall, color = scheme.onSurfaceVariant)
                 }
                 Row {
-                    TextAction("复制公钥", emphasized = true, onClick = onCopy)
-                    TextAction("导出私钥", onClick = onExport)
-                    TextAction("删除", onClick = onDelete)
+                    TextAction(tx(R.string.copy_public_key), emphasized = true, onClick = onCopy)
+                    TextAction(tx(R.string.export_private_key_3), onClick = onExport)
+                    TextAction(tx(R.string.delete), onClick = onDelete)
                 }
             }
         },
-        confirmButton = { TextButton(onDismiss) { Text("关闭") } },
+        confirmButton = { TextButton(onDismiss) { Text(tx(R.string.close)) } },
     )
 }
 
@@ -585,11 +587,11 @@ private fun ExportKeyDialog(
     var busy by remember { mutableStateOf(false) }
     AlertDialog(
         onDismissRequest = { if (!busy) onDismiss() },
-        title = { Text("确认导出「${key.name}」") },
+        title = { Text(tx(R.string.confirm_export_of, key.name)) },
         text = {
             Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 Column(Modifier.selectableGroup()) {
-                    for ((file, label) in listOf(false to "复制到剪贴板", true to "保存为文件（$downloadDir）")) {
+                    for ((file, label) in listOf(false to tx(R.string.copy_to_clipboard), true to tx(R.string.save_as_file, downloadDir))) {
                         val enabled = !file || canSaveToFile
                         Row(
                             Modifier.fillMaxWidth().selectable(toFile == file, enabled = enabled, role = Role.RadioButton) { toFile = file },
@@ -597,7 +599,7 @@ private fun ExportKeyDialog(
                         ) {
                             RadioButton(toFile == file, onClick = null, enabled = enabled, modifier = Modifier.padding(8.dp))
                             Text(
-                                label + if (enabled) "" else "\n需要先授予所有文件访问权限",
+                                label + if (enabled) "" else tx(R.string.all_files_access_must_be_granted),
                                 style = MaterialTheme.typography.bodyMedium,
                                 color = if (enabled) scheme.onSurface else scheme.onSurfaceVariant,
                             )
@@ -605,17 +607,17 @@ private fun ExportKeyDialog(
                     }
                 }
                 if (key.encrypted) {
-                    Text("导出的私钥保持原有的口令加密。", style = MaterialTheme.typography.bodySmall, color = scheme.onSurfaceVariant)
+                    Text(tx(R.string.the_exported_key_keeps_its_existing), style = MaterialTheme.typography.bodySmall, color = scheme.onSurfaceVariant)
                 } else {
                     OutlinedTextField(
                         passphrase, { passphrase = it },
-                        label = { Text("给导出的副本加一道口令（推荐）") }, singleLine = true,
+                        label = { Text(tx(R.string.add_a_passphrase_to_the_exported)) }, singleLine = true,
                         visualTransformation = PasswordVisualTransformation(),
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
                         modifier = Modifier.fillMaxWidth(),
                     )
                     if (passphrase.isEmpty()) {
-                        Text("不填口令 = 导出明文私钥。", style = MaterialTheme.typography.bodySmall, color = scheme.error)
+                        Text(tx(R.string.no_passphrase_the_private_key_is), style = MaterialTheme.typography.bodySmall, color = scheme.error)
                     }
                 }
                 Row(
@@ -623,7 +625,7 @@ private fun ExportKeyDialog(
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Checkbox(understood, onCheckedChange = null, modifier = Modifier.padding(8.dp))
-                    Text("我确认要把这把私钥导出到加密存储之外", style = MaterialTheme.typography.bodySmall, color = scheme.onSurface)
+                    Text(tx(R.string.i_confirm_exporting_this_private_key), style = MaterialTheme.typography.bodySmall, color = scheme.onSurface)
                 }
             }
         },
@@ -634,8 +636,8 @@ private fun ExportKeyDialog(
                     onExport(toFile, passphrase)
                     busy = false
                 }
-            }) { Text(if (busy) "导出中…" else "导出", color = if (understood) scheme.error else scheme.onSurfaceVariant) }
+            }) { Text(if (busy) tx(R.string.exporting) else tx(R.string.export), color = if (understood) scheme.error else scheme.onSurfaceVariant) }
         },
-        dismissButton = { TextButton(onDismiss, enabled = !busy) { Text("取消") } },
+        dismissButton = { TextButton(onDismiss, enabled = !busy) { Text(tx(R.string.cancel)) } },
     )
 }

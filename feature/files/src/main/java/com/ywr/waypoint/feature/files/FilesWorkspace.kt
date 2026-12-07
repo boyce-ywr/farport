@@ -1,5 +1,6 @@
 package com.ywr.waypoint.feature.files
 
+import com.ywr.waypoint.core.base.tx
 import android.os.Build
 import android.os.SystemClock
 import android.util.Log
@@ -153,7 +154,7 @@ class FilesWorkspace(
         if (picked.isEmpty()) return
         clipboard = FileClipboard(tab.backend, picked, cut)
         tab.clearSelection()
-        toast(if (cut) "已剪切 ${picked.size} 项，去目标目录点「粘贴」" else "已复制 ${picked.size} 项，去目标目录点「粘贴」")
+        toast(if (cut) tx(R.string.fm_cut_item_s_go_to_the, picked.size) else tx(R.string.fm_copied_item_s_go_to_the, picked.size))
     }
 
     fun paste(target: FileTab, policy: ConflictPolicy) {
@@ -165,14 +166,14 @@ class FilesWorkspace(
     /** 复制/移动 [entries]（在 [src] 上）到 [target] 的当前目录；跨后端就是上传/下载。 */
     fun transfer(src: FileBackend, entries: List<FileEntry>, target: FileTab, move: Boolean, policy: ConflictPolicy, dstDir: String = target.path) {
         val verb = when {
-            move -> "移动"
-            src.id == target.backend.id -> "复制"
-            src is SftpBackend -> "下载"
-            target.backend is SftpBackend -> "上传"
-            else -> "复制"
+            move -> tx(R.string.fm_move)
+            src.id == target.backend.id -> tx(R.string.fm_copy)
+            src is SftpBackend -> tx(R.string.fm_download)
+            target.backend is SftpBackend -> tx(R.string.fm_upload)
+            else -> tx(R.string.fm_copy)
         }
         val sourceTab = tabs.firstOrNull { it.backend.id == src.id }
-        tasks.launch("$verb ${entries.size} 项", onFinished = {
+        tasks.launch(tx(R.string.fm_task_verb_items, verb, entries.size), onFinished = {
             if (target.path == dstDir) target.refresh(keepPosition = true)
             if (move) sourceTab?.takeIf { it !== target }?.refresh(keepPosition = true)
         }) { task ->
@@ -181,8 +182,8 @@ class FilesWorkspace(
             val r = if (move) FileTransfer.move(src, entries, target.backend, dstDir, policy, task.monitor)
             else FileTransfer.copy(src, entries, target.backend, dstDir, policy, task.monitor)
             buildString {
-                append("已$verb ${totals.files} 个文件")
-                if (r.skipped.isNotEmpty()) append("，跳过 ${r.skipped.size} 项")
+                append(tx(R.string.fm_task_done_files, verb, totals.files))
+                if (r.skipped.isNotEmpty()) append(tx(R.string.fm_task_skipped_suffix, r.skipped.size))
             }
         }
     }
@@ -194,14 +195,14 @@ class FilesWorkspace(
         tab.clearSelection()
         val local = tabs.firstOrNull { it.backend is LocalBackend }
         val backend = local?.backend ?: LocalBackend(localHome)
-        tasks.launch("下载 ${picked.size} 项", onFinished = {
+        tasks.launch(tx(R.string.fm_download_item_s, picked.size), onFinished = {
             if (local != null && local.path == downloadDir) local.refresh(keepPosition = true)
         }) { task ->
             File(downloadDir).mkdirs()
             val totals = FileTransfer.measure(tab.backend, picked, task.monitor)
             task.setTotal(totals.bytes)
             FileTransfer.copy(tab.backend, picked, backend, downloadDir, ConflictPolicy.KeepBoth, task.monitor)
-            "已下载 ${totals.files} 个文件到 $downloadDir"
+            tx(R.string.fm_downloaded_file_s_to, totals.files, downloadDir)
         }
     }
 
@@ -209,12 +210,12 @@ class FilesWorkspace(
         if (entries.isEmpty()) return
         tab.clearSelection()
         previews.removeAll { p -> p.backend === tab.backend && entries.any { PosixPath.isSameOrInside(p.entry.path, it.path) } }
-        tasks.launch("删除 ${entries.size} 项", onFinished = { tab.refresh(keepPosition = true) }) { task ->
+        tasks.launch(tx(R.string.fm_task_delete_items, entries.size), onFinished = { tab.refresh(keepPosition = true) }) { task ->
             for (e in entries) {
                 task.monitor.checkCancelled()
                 tab.backend.delete(e.path, task.monitor)
             }
-            "已删除 ${entries.size} 项"
+            tx(R.string.fm_deleted_item_s, entries.size)
         }
     }
 
@@ -222,13 +223,13 @@ class FilesWorkspace(
         if (entries.isEmpty()) return
         val dir = tab.path
         tab.clearSelection()
-        tasks.launch("压缩 ${entries.size} 项", onFinished = { tab.refresh(keepPosition = true) }) { task ->
+        tasks.launch(tx(R.string.fm_compress_item_s, entries.size), onFinished = { tab.refresh(keepPosition = true) }) { task ->
             val taken = tab.backend.list(dir).mapTo(HashSet()) { it.name.lowercase() }
             val name = PosixPath.uniqueName(zipName) { it.lowercase() in taken }
             val totals = FileTransfer.measure(tab.backend, entries, task.monitor)
             task.setTotal(totals.bytes)
             val n = ZipArchive.compress(tab.backend, entries, tab.backend, PosixPath.join(dir, name), task.monitor)
-            "已压缩 $n 个文件到 $name"
+            tx(R.string.fm_compressed_file_s_into, n, name)
         }
     }
 
@@ -237,31 +238,31 @@ class FilesWorkspace(
      * 非本机文件先落一份到缓存（ZipFile 需要随机访问的本地文件）。
      */
     fun extract(backend: FileBackend, zip: FileEntry, target: FileTab?, dstBackend: FileBackend, dstDir: String, intoFolder: Boolean) {
-        tasks.launch("解压 ${zip.name}", onFinished = { target?.takeIf { it.path == dstDir }?.refresh(keepPosition = true) }) { task ->
+        tasks.launch(tx(R.string.fm_task_extract, zip.name), onFinished = { target?.takeIf { it.path == dstDir }?.refresh(keepPosition = true) }) { task ->
             val local = Materializer.materialize(this, backend, zip, task.monitor)
             ZipArchive.open(local).use { archive ->
                 task.setTotal(archive.totalUncompressedBytes)
                 val out = if (intoFolder) {
                     val taken = dstBackend.list(dstDir).mapTo(HashSet()) { it.name.lowercase() }
-                    val folder = PosixPath.uniqueName(PosixPath.baseName(zip.name).ifEmpty { "解压" }) { it.lowercase() in taken }
+                    val folder = PosixPath.uniqueName(PosixPath.baseName(zip.name).ifEmpty { tx(R.string.fm_extract) }) { it.lowercase() in taken }
                     dstBackend.createDirectory(dstDir, folder)
                 } else {
                     dstDir
                 }
                 val n = archive.extract(dstBackend, out, policy = ConflictPolicy.KeepBoth, monitor = task.monitor)
-                val warn = if (archive.unsafeEntries > 0) "，已丢弃 ${archive.unsafeEntries} 个路径不安全的条目" else ""
-                "已解压 $n 个文件到 ${PosixPath.name(out).ifEmpty { "/" }}$warn"
+                val warn = if (archive.unsafeEntries > 0) tx(R.string.fm_task_unsafe_dropped, archive.unsafeEntries) else ""
+                tx(R.string.fm_extracted_file_s_to, n, PosixPath.name(out).ifEmpty { "/" }, warn)
             }
         }
     }
 
     fun createFolder(tab: FileTab, name: String) {
-        runQuick(tab, "新建文件夹") { tab.backend.createDirectory(tab.path, name.trim()) }
+        runQuick(tab, tx(R.string.fm_new_folder)) { tab.backend.createDirectory(tab.path, name.trim()) }
     }
 
     fun rename(tab: FileTab, entry: FileEntry, newName: String) {
         tab.clearSelection()
-        runQuick(tab, "重命名") { tab.backend.rename(entry.path, newName.trim()) }
+        runQuick(tab, tx(R.string.fm_rename)) { tab.backend.rename(entry.path, newName.trim()) }
     }
 
     /** 很快就完的单步操作：不进任务条，失败弹一句话。 */
@@ -273,7 +274,7 @@ class FilesWorkspace(
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                toast("$what 失败：${e.message ?: e.javaClass.simpleName}")
+                toast(tx(R.string.fm_task_failed, what, e.message ?: e.javaClass.simpleName))
             }
         }
     }
@@ -343,7 +344,7 @@ class FileTab internal constructor(val backend: FileBackend, private val workspa
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                error = e.message ?: "打不开这个位置"
+                error = e.message ?: tx(R.string.fm_can_t_open_this_location)
                 loading = false
                 return@launch
             }

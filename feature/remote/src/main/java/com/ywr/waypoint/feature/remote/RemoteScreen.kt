@@ -1,5 +1,6 @@
 package com.ywr.waypoint.feature.remote
 
+import com.ywr.waypoint.core.base.tx
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.os.Handler
@@ -155,14 +156,14 @@ fun RemoteScreen(
             }
             is RemoteState.Disconnected -> StatusCard(Modifier.align(Alignment.Center)) {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text("已断开", color = chrome.error, style = MaterialTheme.typography.bodyLarge)
+                    Text(tx(R.string.remote_disconnected), color = chrome.error, style = MaterialTheme.typography.bodyLarge)
                     Text(s.reason, color = MaterialTheme.colorScheme.onSurface, style = MaterialTheme.typography.bodyMedium)
                     Row {
-                        if (s.reason == RdpRemote.NOT_INSTALLED && onInstallRdp != null) {
-                            Action("导入 RDP 组件", emphasized = true, onClick = onInstallRdp)
+                        if (s.missingComponent && onInstallRdp != null) {
+                            Action(tx(R.string.remote_import_rdp_component), emphasized = true, onClick = onInstallRdp)
                         }
-                        Action("重连", emphasized = s.reason != RdpRemote.NOT_INSTALLED) { desktop.reconnect() }
-                        Action("关闭会话", onClick = onClose)
+                        Action(tx(R.string.remote_reconnect), emphasized = !s.missingComponent) { desktop.reconnect() }
+                        Action(tx(R.string.remote_close_session), onClick = onClose)
                     }
                 }
             }
@@ -182,7 +183,7 @@ fun RemoteScreen(
                             is RemoteState.Connected -> chrome.ok to "${s.width}×${s.height} · ${s.detail}"
                             is RemoteState.Connecting -> chrome.busy to s.step
                             is RemoteState.Disconnected -> chrome.error to s.reason
-                            RemoteState.Closed -> chrome.error to "已关闭"
+                            RemoteState.Closed -> chrome.error to tx(R.string.remote_state_closed)
                         }
                         Box(Modifier.padding(start = 2.dp, end = 6.dp).size(8.dp).clip(CircleShape).background(dot))
                         Column(Modifier.weight(1f)) {
@@ -194,9 +195,9 @@ fun RemoteScreen(
                                 append(label)
                                 stats?.let { st ->
                                     st.latencyMs?.let { append(" · RTT $it ms") }
-                                    append(" · %.0f 帧/秒".format(st.updatesPerSecond))
+                                    append(tx(R.string.remote_stat_fps_fmt).format(st.updatesPerSecond))
                                     st.kilobytesPerSecond?.let { append(" · %.0f KB/s".format(it)) }
-                                    append(" · 绘制 %.1f ms".format(drawMs))
+                                    append(tx(R.string.remote_stat_draw_fmt).format(drawMs))
                                 }
                             }
                             Text(
@@ -204,23 +205,23 @@ fun RemoteScreen(
                                 color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis,
                             )
                         }
-                        Action("收起") { toolbar = false }
+                        Action(tx(R.string.remote_hide_toolbar)) { toolbar = false }
                     }
                     Row(
                         Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 4.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        Action("⌨ 键盘") {
+                        Action(tx(R.string.remote_keyboard)) {
                             extraKeys = true
                             canvas?.showKeyboard()
                         }
-                        Action(if (extraKeys) "扩展键 ▾" else "扩展键 ▴") { extraKeys = !extraKeys }
-                        Action("缩放·${zoom.label}") {
+                        Action(if (extraKeys) tx(R.string.remote_extra_keys_open) else tx(R.string.remote_extra_keys_closed)) { extraKeys = !extraKeys }
+                        Action(tx(R.string.remote_zoom_label, zoom.label)) {
                             canvas?.setZoomMode(if (zoom == ZoomMode.Fit) ZoomMode.OneToOne else ZoomMode.Fit)
                         }
-                        Action("剪贴板") { showClipboard = true }
-                        Action("画质·${desktop.quality.label}") { showQuality = true }
-                        Action("断开", onClick = onClose)
+                        Action(tx(R.string.remote_clipboard)) { showClipboard = true }
+                        Action(tx(R.string.remote_quality_label, desktop.quality.label)) { showQuality = true }
+                        Action(tx(R.string.remote_disconnect), onClick = onClose)
                     }
                 }
             }
@@ -256,7 +257,7 @@ fun RemoteScreen(
     if (showQuality) {
         AlertDialog(
             onDismissRequest = { showQuality = false },
-            title = { Text("画质") },
+            title = { Text(tx(R.string.remote_quality)) },
             text = {
                 Column {
                     for (q in desktop.qualityChoices) {
@@ -271,14 +272,14 @@ fun RemoteScreen(
                     }
                     if (desktop.protocolLabel == "RDP") {
                         Text(
-                            "高画质帧率更高，但内存与流量大约多一倍；手机内存紧张时应用可能被系统回收。",
+                            tx(R.string.remote_high_quality_gives_a_higher_frame),
                             style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error,
                         )
                     }
-                    Text("切换画质会重新连接一次。", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text(tx(R.string.remote_changing_quality_reconnects_once), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             },
-            confirmButton = { TextButton({ showQuality = false }) { Text("关闭") } },
+            confirmButton = { TextButton({ showQuality = false }) { Text(tx(R.string.remote_close)) } },
         )
     }
 }
@@ -286,17 +287,17 @@ fun RemoteScreen(
 private fun qualityHint(d: RemoteDesktop, q: RemoteQuality): String = if (d.remoteIsMac) {
     // macOS 屏幕共享不支持 Tight，实测只回 ZRLE：高 / 中与无损一样，低是 16 位色 ZRLE
     when (q) {
-        RemoteQuality.Lossless -> "（ZRLE，32 位）"
-        RemoteQuality.Low -> "（16 位色 ZRLE）"
-        else -> "（Mac 不支持 Tight，实际与无损相同）"
+        RemoteQuality.Lossless -> tx(R.string.remote_hint_mac_lossless)
+        RemoteQuality.Low -> tx(R.string.remote_hint_mac_low)
+        else -> tx(R.string.remote_hint_mac_same_as_lossless)
     }
 } else when (d.protocolLabel to q) {
-    "VNC" to RemoteQuality.Lossless -> "（ZRLE，32 位，最清楚、最费流量）"
-    "VNC" to RemoteQuality.High -> "（Tight + JPEG 质量 8）"
-    "VNC" to RemoteQuality.Medium -> "（Tight + JPEG 质量 6）"
-    "VNC" to RemoteQuality.Low -> "（16 位色 + 最高压缩）"
-    "RDP" to RemoteQuality.High -> "（32 位色 + 图形管线；1080p 内存约 330 MB）"
-    "RDP" to RemoteQuality.Low -> "（默认：16 位色、不开图形管线，内存约 220 MB）"
+    "VNC" to RemoteQuality.Lossless -> tx(R.string.remote_hint_vnc_lossless)
+    "VNC" to RemoteQuality.High -> tx(R.string.remote_hint_vnc_high)
+    "VNC" to RemoteQuality.Medium -> tx(R.string.remote_hint_vnc_medium)
+    "VNC" to RemoteQuality.Low -> tx(R.string.remote_hint_vnc_low)
+    "RDP" to RemoteQuality.High -> tx(R.string.remote_hint_rdp_high)
+    "RDP" to RemoteQuality.Low -> tx(R.string.remote_hint_rdp_low)
     else -> ""
 }
 
@@ -377,27 +378,26 @@ private fun ClipboardDialog(
 ) {
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("剪贴板") },
+        title = { Text(tx(R.string.remote_clipboard)) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 if (!sync) {
                     Text(
-                        "macOS 屏幕共享不支持 VNC 剪贴板（Mac 不会把复制的内容发过来，发过去还会清空 Mac 的剪贴板），所以不同步。" +
-                            "要把本机的文字送过去，请用「逐字键入」。",
+                        tx(R.string.remote_clipboard_mac_unsupported),
                         style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                     return@Column
                 }
                 Text(
-                    "会话界面开着时双向自动同步：远端复制的文字会直接进本机剪贴板，本机复制的也会发过去。",
+                    tx(R.string.remote_while_the_session_screen_is_open),
                     style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
-                Text("远端最近一次复制", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text(tx(R.string.remote_last_copied_on_the_remote_side), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 Surface(shape = RoundedCornerShape(8.dp), color = MaterialTheme.colorScheme.surfaceVariant) {
                     Box(Modifier.fillMaxWidth().height(96.dp).verticalScroll(rememberScrollState()).padding(8.dp)) {
                         SelectionContainer {
                             Text(
-                                remoteText ?: "（还没有）",
+                                remoteText ?: tx(R.string.remote_nothing_yet),
                                 style = MaterialTheme.typography.bodySmall.copy(fontFamily = fontFamily),
                                 color = MaterialTheme.colorScheme.onSurface,
                             )
@@ -406,11 +406,11 @@ private fun ClipboardDialog(
                 }
             }
         },
-        confirmButton = { if (sync) TextButton(onSendLocal) { Text("发送本机剪贴板") } },
+        confirmButton = { if (sync) TextButton(onSendLocal) { Text(tx(R.string.remote_send_device_clipboard)) } },
         dismissButton = {
             Row {
-                TextButton(onTypeLocal) { Text("逐字键入") }
-                TextButton(onDismiss) { Text("关闭") }
+                TextButton(onTypeLocal) { Text(tx(R.string.remote_type_it_out)) }
+                TextButton(onDismiss) { Text(tx(R.string.remote_close)) }
             }
         },
     )

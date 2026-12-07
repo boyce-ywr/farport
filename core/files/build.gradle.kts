@@ -22,5 +22,6 @@ dependencies {
     // MINA 的 SFTP 客户端（与 sshd-core 同版本）；体积影响见 docs/m2-files.md
     implementation("org.apache.sshd:sshd-sftp:2.20.1")
 
+    testImplementation(project(":testing"))
     testImplementation("junit:junit:4.13.2")
 }

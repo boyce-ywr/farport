@@ -1,5 +1,7 @@
 package com.ywr.waypoint.session
 
+import com.ywr.waypoint.core.base.tx
+import com.ywr.waypoint.R
 import android.content.Context
 import androidx.compose.runtime.mutableStateListOf
 import com.ywr.waypoint.core.creds.CredentialStore
@@ -87,13 +89,13 @@ class SessionManager(
     }
 
     private fun via(host: HostProfile): HostProfile? =
-        host.remote.viaHostId?.let { id -> hostLookup(id) ?: throw IllegalArgumentException("隧道用的 SSH 主机已经删除了，请重新编辑这条连接") }
+        host.remote.viaHostId?.let { id -> hostLookup(id) ?: throw IllegalArgumentException(tx(R.string.the_ssh_host_used_for_the)) }
 
     /** 由 App 注入：按 id 找主机配置（SessionManager 不持有主机列表）。 */
     var hostLookup: (String) -> HostProfile? = { null }
 
     private fun savedPassword(host: HostProfile): CharArray? =
-        gate.unlocking("连接 ${host.name.ifBlank { host.host }} 需要用到保存的密码") { creds.getString(host.passwordCredId) }?.toCharArray()
+        gate.unlocking(tx(R.string.connecting_to_needs_the_saved_password, host.name.ifBlank { host.host })) { creds.getString(host.passwordCredId) }?.toCharArray()
 
     fun openVnc(host: HostProfile): ActiveSession {
         val via = via(host)
@@ -182,31 +184,31 @@ class SessionManager(
 
     /** 在 SSH 后台线程上调用：从 CredentialStore 取凭据；没存密码/口令就弹框问；凭据上着锁就先验证身份。 */
     private fun authFor(host: HostProfile, target: SshTarget): SshAuth {
-        val reason = "连接 $target 需要用到保存的凭据"
+        val reason = tx(R.string.connecting_to_needs_the_saved_credentials, target)
         return when (host.auth) {
             AuthMethod.Password -> {
                 val saved = gate.unlocking(reason) { creds.getString(host.passwordCredId) }?.toCharArray()
                 SshAuth.Password(
-                    saved ?: interaction.promptPassword(target, "$target 的密码")
-                        ?: throw IllegalArgumentException("已取消输入密码"),
+                    saved ?: interaction.promptPassword(target, tx(R.string.password_for, target))
+                        ?: throw IllegalArgumentException(tx(R.string.password_entry_cancelled)),
                 )
             }
             AuthMethod.PublicKey -> {
                 val entry = host.keyId?.let { id ->
-                    keys.get(id) ?: throw IllegalArgumentException("这台主机用的密钥已经从密钥库里删除了，请重新选择")
+                    keys.get(id) ?: throw IllegalArgumentException(tx(R.string.the_key_this_host_uses_has))
                 }
                 if (entry != null) {
                     val key = gate.unlocking(reason) { creds.get(entry.privateCredId) }
-                        ?: throw IllegalArgumentException("密钥库里找不到「${entry.name}」的私钥")
+                        ?: throw IllegalArgumentException(tx(R.string.the_private_key_of_is_missing, entry.name))
                     val passphrase = if (!entry.encrypted) null else {
                         gate.unlocking(reason) { creds.getString(entry.passphraseCredId) }?.toCharArray()
-                            ?: interaction.promptPassword(target, "密钥「${entry.name}」的口令")
-                            ?: throw IllegalArgumentException("已取消输入密钥口令")
+                            ?: interaction.promptPassword(target, tx(R.string.passphrase_for_key, entry.name))
+                            ?: throw IllegalArgumentException(tx(R.string.passphrase_entry_cancelled))
                     }
                     SshAuth.PublicKey(key, passphrase)
                 } else {
                     val key = gate.unlocking(reason) { creds.get(host.keyCredId) }
-                        ?: throw IllegalArgumentException("这台主机还没有配置私钥")
+                        ?: throw IllegalArgumentException(tx(R.string.no_private_key_has_been_set))
                     SshAuth.PublicKey(key, gate.unlocking(reason) { creds.getString(host.keyPassphraseCredId) }?.toCharArray())
                 }
             }

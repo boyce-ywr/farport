@@ -1,5 +1,7 @@
 package com.ywr.waypoint.feature.files.preview
 
+import com.ywr.waypoint.core.base.tx
+import com.ywr.waypoint.feature.files.R
 import android.media.MediaDataSource
 import android.media.MediaPlayer
 import android.view.SurfaceHolder
@@ -114,11 +116,11 @@ internal fun MediaPreview(request: PreviewRequest) {
             positionMs = durationMs
         }
         player.setOnErrorListener { _, what, extra ->
-            error = "系统解码器播不了这个文件（错误 $what/$extra）。可能是容器或编码不受这台设备支持。"
+            error = tx(R.string.fm_the_system_decoder_can_t_play, what, extra)
             playing = false
             true
         }
-        runCatching { player.prepareAsync() }.onFailure { error = it.message ?: "无法开始播放" }
+        runCatching { player.prepareAsync() }.onFailure { error = it.message ?: tx(R.string.fm_can_t_start_playback) }
     }
 
     LaunchedEffect(playing) {
@@ -146,7 +148,7 @@ internal fun MediaPreview(request: PreviewRequest) {
     }
 
     if (error != null) {
-        CenterMessage("播放失败", detail = error, isError = true)
+        CenterMessage(tx(R.string.fm_playback_failed), detail = error, isError = true)
         return
     }
 
@@ -172,12 +174,12 @@ internal fun MediaPreview(request: PreviewRequest) {
                     },
                     modifier = Modifier.fillMaxWidth().aspectRatio(aspect, matchHeightConstraintsFirst = false),
                 )
-                if (!prepared) Text("正在加载…", color = Color.White.copy(alpha = 0.8f), style = MaterialTheme.typography.bodyMedium)
+                if (!prepared) Text(tx(R.string.fm_loading), color = Color.White.copy(alpha = 0.8f), style = MaterialTheme.typography.bodyMedium)
             } else {
                 Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     Text("♪", style = MaterialTheme.typography.bodyLarge.copy(fontSize = MaterialTheme.typography.bodyLarge.fontSize * 4), color = LocalFilesStyle.current.colors.media)
                     Text(request.entry.name, style = MaterialTheme.typography.bodyLarge, color = scheme.onSurface, modifier = Modifier.padding(horizontal = 24.dp))
-                    Text(if (prepared) Formats.size(request.entry.size) else "正在加载…", style = MaterialTheme.typography.bodySmall, color = scheme.onSurfaceVariant)
+                    Text(if (prepared) Formats.size(request.entry.size) else tx(R.string.fm_loading), style = MaterialTheme.typography.bodySmall, color = scheme.onSurfaceVariant)
                 }
             }
         }
@@ -200,7 +202,7 @@ internal fun MediaPreview(request: PreviewRequest) {
                 modifier = Modifier.fillMaxWidth(),
             )
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                ChromeAction(if (playing) "暂停" else "播放", emphasized = true, enabled = prepared) {
+                ChromeAction(if (playing) tx(R.string.fm_pause) else tx(R.string.fm_play), emphasized = true, enabled = prepared) {
                     if (playing) {
                         runCatching { player.pause() }
                         playing = false

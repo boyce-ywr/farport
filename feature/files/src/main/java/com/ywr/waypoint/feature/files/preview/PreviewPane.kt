@@ -1,5 +1,7 @@
 package com.ywr.waypoint.feature.files.preview
 
+import com.ywr.waypoint.core.base.tx
+import com.ywr.waypoint.feature.files.R
 import androidx.compose.foundation.background
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -95,14 +97,14 @@ private fun PreviewHeader(request: PreviewRequest, showBack: Boolean, onClose: (
                 overflow = TextOverflow.Ellipsis,
             )
         }
-        ChromeAction("属性", onClick = onInfo)
+        ChromeAction(tx(R.string.fm_properties), onClick = onInfo)
     }
 }
 
 @Composable
 private fun PreviewBody(workspace: FilesWorkspace, request: PreviewRequest) {
     when (request.kind) {
-        FileKind.Folder -> CenterMessage("这是一个文件夹")
+        FileKind.Folder -> CenterMessage(tx(R.string.fm_this_is_a_folder))
         FileKind.Text, FileKind.Code -> TextPreview(request.backend, request.entry, FileKinds.language(request.entry.name))
         FileKind.Markdown -> MarkdownPreview(workspace, request)
         FileKind.Html -> HtmlPreview(request)
@@ -155,11 +157,11 @@ internal fun WithLocalFile(workspace: FilesWorkspace, request: PreviewRequest, c
     val f = file
     when {
         f != null -> content(f)
-        error != null -> CenterMessage("打不开这个文件", detail = error, isError = true, action = "重试") { attempt++ }
+        error != null -> CenterMessage(tx(R.string.fm_can_t_open_this_file), detail = error, isError = true, action = tx(R.string.fm_retry)) { attempt++ }
         else -> Column(Modifier.fillMaxSize().padding(24.dp), verticalArrangement = Arrangement.Center, horizontalAlignment = Alignment.CenterHorizontally) {
             val total = request.entry.size
             Text(
-                if (done > 0) "正在取回文件  ${Formats.size(done)} / ${Formats.size(total)}" else "正在打开…",
+                if (done > 0) tx(R.string.fm_fetching_file, Formats.size(done), Formats.size(total)) else tx(R.string.fm_opening),
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
@@ -199,40 +201,40 @@ private fun UnknownPreview(workspace: FilesWorkspace, request: PreviewRequest) {
     }
     val s = sniff
     when {
-        error != null -> CenterMessage("读不了这个文件", detail = error, isError = true)
-        s == null -> CenterMessage("正在识别文件类型…")
+        error != null -> CenterMessage(tx(R.string.fm_can_t_read_this_file), detail = error, isError = true)
+        s == null -> CenterMessage(tx(R.string.fm_detecting_file_type))
         s.text -> TextPreview(request.backend, request.entry, null)
         else -> {
             val scheme = MaterialTheme.colorScheme
             val mono = LocalFilesStyle.current.mono
             Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text("不支持预览这种文件", style = MaterialTheme.typography.bodyLarge, color = scheme.onSurface)
+                Text(tx(R.string.fm_this_kind_of_file_can_t), style = MaterialTheme.typography.bodyLarge, color = scheme.onSurface)
                 Text(
-                    "这不是文本，也不是 Waypoint 认识的图片、音视频、PDF、APK 或 zip。文件不会被交给其它应用打开。",
+                    tx(R.string.fm_it_isn_t_text_nor_an),
                     style = MaterialTheme.typography.bodySmall,
                     color = scheme.onSurfaceVariant,
                 )
                 SelectionContainer {
                     Column(verticalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.padding(top = 6.dp)) {
-                        PropertyRow("名称", request.entry.name)
-                        PropertyRow("位置", "${request.backend.displayName}  ${PosixPath.parent(request.entry.path) ?: "/"}")
-                        PropertyRow("大小", "${Formats.size(request.entry.size)}（${"%,d".format(request.entry.size)} 字节）")
-                        PropertyRow("修改时间", Formats.fullTime(request.entry.modifiedMillis))
-                        if (request.entry.mode >= 0) PropertyRow("权限", "${Formats.mode(request.entry.mode)}  ${Formats.modeOctal(request.entry.mode)}")
-                        request.entry.linkTarget?.let { PropertyRow("链接到", it) }
+                        PropertyRow(tx(R.string.fm_prop_name), request.entry.name)
+                        PropertyRow(tx(R.string.fm_prop_location), "${request.backend.displayName}  ${PosixPath.parent(request.entry.path) ?: "/"}")
+                        PropertyRow(tx(R.string.fm_prop_size), tx(R.string.fm_size_with_bytes, Formats.size(request.entry.size), "%,d".format(request.entry.size)))
+                        PropertyRow(tx(R.string.fm_prop_modified), Formats.fullTime(request.entry.modifiedMillis))
+                        if (request.entry.mode >= 0) PropertyRow(tx(R.string.fm_prop_permissions), "${Formats.mode(request.entry.mode)}  ${Formats.modeOctal(request.entry.mode)}")
+                        request.entry.linkTarget?.let { PropertyRow(tx(R.string.fm_prop_link_target), it) }
                     }
                 }
                 Row {
-                    ChromeAction("仍按文本打开", emphasized = true) {
+                    ChromeAction(tx(R.string.fm_open_as_text_anyway), emphasized = true) {
                         workspace.preview(request.backend, request.entry, FileKind.Text, replace = false)
                     }
                     if (s.zip) {
-                        ChromeAction("按压缩包打开", emphasized = true) {
+                        ChromeAction(tx(R.string.fm_open_as_archive), emphasized = true) {
                             workspace.preview(request.backend, request.entry, FileKind.Archive, replace = false)
                         }
                     }
                 }
-                Text("文件开头 ${s.head.size} 字节", style = MaterialTheme.typography.bodySmall, color = scheme.onSurfaceVariant)
+                Text(tx(R.string.fm_first_bytes_of_the_file, s.head.size), style = MaterialTheme.typography.bodySmall, color = scheme.onSurfaceVariant)
                 Text(
                     hexDump(s.head),
                     modifier = Modifier.horizontalScroll(rememberScrollState()),

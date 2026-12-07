@@ -1,5 +1,7 @@
 package com.ywr.waypoint.feature.files.preview
 
+import com.ywr.waypoint.core.base.tx
+import com.ywr.waypoint.feature.files.R
 import android.graphics.Bitmap
 import android.graphics.pdf.PdfRenderer
 import android.os.ParcelFileDescriptor
@@ -129,17 +131,17 @@ internal fun PdfPreview(file: File) {
         } catch (e: CancellationException) {
             throw e
         } catch (e: SecurityException) {
-            error = "这个 PDF 有密码保护，系统渲染器打不开"
+            error = tx(R.string.fm_this_pdf_is_password_protected_the)
         } catch (e: Exception) {
-            error = e.message ?: "不是有效的 PDF"
+            error = e.message ?: tx(R.string.fm_not_a_valid_pdf)
         }
     }
     DisposableEffect(Unit) { onDispose { doc?.close() } }
 
     val d = doc
     when {
-        error != null -> CenterMessage("打不开这个 PDF", detail = error, isError = true)
-        d == null || aspects.isEmpty() -> CenterMessage(if (d != null && d.pageCount == 0) "这个 PDF 没有页面" else "正在打开…")
+        error != null -> CenterMessage(tx(R.string.fm_can_t_open_this_pdf), detail = error, isError = true)
+        d == null || aspects.isEmpty() -> CenterMessage(if (d != null && d.pageCount == 0) tx(R.string.fm_this_pdf_has_no_pages) else tx(R.string.fm_opening))
         else -> {
             var zoom by remember { mutableFloatStateOf(1f) }
             var live by remember { mutableFloatStateOf(1f) } // 捏合过程中的临时倍数
@@ -192,7 +194,7 @@ internal fun PdfPreview(file: File) {
                             ) {
                                 val b = bitmap
                                 if (b != null) {
-                                    Image(b.asImageBitmap(), contentDescription = "第 ${index + 1} 页", contentScale = ContentScale.FillBounds, modifier = Modifier.fillMaxSize())
+                                    Image(b.asImageBitmap(), contentDescription = tx(R.string.fm_pdf_page, index + 1), contentScale = ContentScale.FillBounds, modifier = Modifier.fillMaxSize())
                                 }
                             }
                         }

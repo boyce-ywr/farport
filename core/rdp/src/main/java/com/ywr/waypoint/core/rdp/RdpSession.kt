@@ -1,5 +1,6 @@
 package com.ywr.waypoint.core.rdp
 
+import com.ywr.waypoint.core.base.tx
 import android.graphics.Bitmap
 import java.io.File
 
@@ -53,7 +54,7 @@ class RdpSession(
     @Volatile private var handle = 0L
     @Volatile var bitmap: Bitmap? = null
         private set
-    @Volatile var state: RdpState = RdpState.Disconnected("未连接")
+    @Volatile var state: RdpState = RdpState.Disconnected(tx(R.string.rdp_not_connected))
         private set
     private var buttons = 0
     /** 连上之后第一次按键时查一次（能力交换之后才有意义）；重连会重置。 */
@@ -149,15 +150,15 @@ class RdpSession(
             if (closed) return false
             val st = library.load()
             if (st !is RdpLibrary.Status.Ready) {
-                setState(RdpState.Disconnected((st as? RdpLibrary.Status.Failed)?.reason ?: "RDP 组件没有安装"))
+                setState(RdpState.Disconnected((st as? RdpLibrary.Status.Failed)?.reason ?: tx(R.string.rdp_the_rdp_component_isn_t_installed)))
                 return false
             }
             release()
-            setState(RdpState.Connecting("连接 ${config.serverName ?: config.host}:${config.port}"))
+            setState(RdpState.Connecting(tx(R.string.rdp_connecting_to, config.serverName ?: config.host, config.port)))
             configDir.mkdirs()
             val h = RdpNative.nativeNew(callback, configDir.absolutePath)
             if (h == 0L) {
-                setState(RdpState.Disconnected("RDP 初始化失败"))
+                setState(RdpState.Disconnected(tx(R.string.rdp_rdp_initialisation_failed)))
                 return false
             }
             handle = h
@@ -166,7 +167,7 @@ class RdpSession(
             heldModifiers.clear()
             val rc = RdpNative.nativeConnect(h, RdpArgs.build(config).toTypedArray(), password)
             if (rc != 0) {
-                setState(RdpState.Disconnected("连接参数无效（$rc）"))
+                setState(RdpState.Disconnected(tx(R.string.rdp_invalid_connection_parameters, rc)))
                 release()
                 return false
             }

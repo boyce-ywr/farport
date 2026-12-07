@@ -1,5 +1,6 @@
 package com.ywr.waypoint.core.vnc
 
+import com.ywr.waypoint.core.base.tx
 import java.io.EOFException
 import java.io.IOException
 import java.io.InputStream
@@ -36,14 +37,14 @@ class RfbInput(private val stream: InputStream, size: Int = 64 * 1024) {
         pos = 0
         while (lim < n) {
             val r = stream.read(buf, lim, buf.size - lim)
-            if (r <= 0) throw EOFException("连接被对方关闭")
+            if (r <= 0) throw EOFException(tx(R.string.vnc_the_connection_was_closed_by_the))
             lim += r
             bytesRead += r
         }
     }
 
     fun readU8(): Int {
-        if (!fill()) throw EOFException("连接被对方关闭")
+        if (!fill()) throw EOFException(tx(R.string.vnc_the_connection_was_closed_by_the))
         return buf[pos++].toInt() and 0xFF
     }
 
@@ -68,7 +69,7 @@ class RfbInput(private val stream: InputStream, size: Int = 64 * 1024) {
         var o = off
         var left = len
         while (left > 0) {
-            if (!fill()) throw EOFException("连接被对方关闭")
+            if (!fill()) throw EOFException(tx(R.string.vnc_the_connection_was_closed_by_the))
             val n = minOf(left, lim - pos)
             System.arraycopy(buf, pos, dst, o, n)
             pos += n
@@ -82,7 +83,7 @@ class RfbInput(private val stream: InputStream, size: Int = 64 * 1024) {
     fun skip(len: Long) {
         var left = len
         while (left > 0) {
-            if (!fill()) throw EOFException("连接被对方关闭")
+            if (!fill()) throw EOFException(tx(R.string.vnc_the_connection_was_closed_by_the))
             val n = minOf(left, (lim - pos).toLong()).toInt()
             pos += n
             left -= n
@@ -92,7 +93,7 @@ class RfbInput(private val stream: InputStream, size: Int = 64 * 1024) {
     /** 读一个「4 字节长度 + 字节串」。 */
     fun readString(maxLen: Int = 1 shl 20): String {
         val len = readU32()
-        if (len > maxLen) throw RfbProtocolException("字符串过长：$len")
+        if (len > maxLen) throw RfbProtocolException(tx(R.string.vnc_string_too_long, len))
         return String(readBytes(len.toInt()), Charsets.ISO_8859_1)
     }
 }

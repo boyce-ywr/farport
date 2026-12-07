@@ -1,5 +1,7 @@
 package com.ywr.waypoint.core.files
 
+import com.ywr.waypoint.core.base.tx
+
 /** 目标已存在时怎么办。 */
 enum class ConflictPolicy { Overwrite, Skip, KeepBoth }
 
@@ -56,7 +58,7 @@ object FileTransfer {
         for (e in sources) {
             monitor.checkCancelled()
             if (src.id == dst.id && e.isDirectory && PosixPath.isSameOrInside(dstDir, e.path)) {
-                throw FileBackendException.Failed("不能把文件夹「${e.name}」复制到它自己里面")
+                throw FileBackendException.Failed(tx(R.string.files_the_folder_can_t_be_copied, e.name))
             }
             val name = resolveName(e.name, taken, policy)
             if (name == null) {
@@ -95,7 +97,7 @@ object FileTransfer {
                 continue
             }
             if (sameBackend && e.isDirectory && PosixPath.isSameOrInside(dstDir, e.path)) {
-                throw FileBackendException.Failed("不能把文件夹「${e.name}」移动到它自己里面")
+                throw FileBackendException.Failed(tx(R.string.files_the_folder_can_t_be_moved, e.name))
             }
             val name = resolveName(e.name, taken, policy)
             if (name == null) {

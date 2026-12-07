@@ -1,5 +1,6 @@
 package com.ywr.waypoint.core.files
 
+import com.ywr.waypoint.core.base.tx
 import java.io.Closeable
 import java.io.File
 import java.io.InputStream
@@ -156,7 +157,7 @@ class ZipArchive private constructor(
             val utf8 = try {
                 ZipFile(file, Charsets.UTF_8)
             } catch (e: ZipException) {
-                if (!isBadName(e)) throw FileBackendException.Failed("不是有效的 zip 文件：${e.message}", e)
+                if (!isBadName(e)) throw FileBackendException.Failed(tx(R.string.files_not_a_valid_zip_file, e.message), e)
                 null
             } catch (e: IllegalArgumentException) {
                 null // 部分实现用它报「文件名不是合法 UTF-8」
@@ -170,7 +171,7 @@ class ZipArchive private constructor(
             return try {
                 ZipArchive(ZipFile(file, gbk), gbk)
             } catch (e: ZipException) {
-                throw FileBackendException.Failed("不是有效的 zip 文件：${e.message}", e)
+                throw FileBackendException.Failed(tx(R.string.files_not_a_valid_zip_file, e.message), e)
             }
         }
 

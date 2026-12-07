@@ -1,5 +1,6 @@
 package com.ywr.waypoint.feature.terminal
 
+import com.ywr.waypoint.core.base.tx
 import android.os.ParcelFileDescriptor
 import android.system.Os
 import android.system.OsConstants
@@ -25,7 +26,7 @@ import java.util.concurrent.atomic.AtomicInteger
 class LocalShellSession(
     private val homeDir: File,
     private val shell: String = "/system/bin/sh",
-    override val displayName: String = "本地 shell",
+    override val displayName: String = tx(R.string.term_local_shell),
 ) : ShellSession {
 
     private val _state = MutableStateFlow<SessionState>(SessionState.Idle)
@@ -64,7 +65,7 @@ class LocalShellSession(
         val fd = try {
             JNI.createSubprocess(shell, homeDir.absolutePath, arrayOf("-sh"), env, pidOut, rows, columns, 0, 0)
         } catch (e: Throwable) {
-            _state.value = SessionState.Disconnected("启动 $shell 失败：${e.message}")
+            _state.value = SessionState.Disconnected(tx(R.string.term_failed_to_start, shell, e.message))
             return
         }
         val pfd = ParcelFileDescriptor.adoptFd(fd)
@@ -94,8 +95,8 @@ class LocalShellSession(
                 _state.value = SessionState.Disconnected(
                     when {
                         exit == 0 -> null
-                        exit > 0 -> "shell 退出（code $exit）"
-                        else -> "shell 被信号 ${-exit} 终止"
+                        exit > 0 -> tx(R.string.term_shell_exited_code, exit)
+                        else -> tx(R.string.term_shell_killed_by_signal, -exit)
                     },
                 )
             }

@@ -1,5 +1,7 @@
 package com.ywr.waypoint.session
 
+import com.ywr.waypoint.core.base.tx
+import com.ywr.waypoint.R
 import android.os.Handler
 import android.os.Looper
 import androidx.compose.runtime.mutableStateListOf
@@ -61,7 +63,7 @@ class UiInteraction(private val trust: RemoteTrust) : SshInteraction, RemoteProm
         ask({ Prompt.HostKey(request, it) }, HostKeyDecision.Reject)
 
     override fun promptPassword(target: SshTarget, prompt: String): CharArray? =
-        ask({ Prompt.Password("输入密码", prompt, it) }, null)
+        ask({ Prompt.Password(tx(R.string.enter_password), prompt, it) }, null)
 
     override fun password(title: String, prompt: String): CharArray? = ask({ Prompt.Password(title, prompt, it) }, null)
 

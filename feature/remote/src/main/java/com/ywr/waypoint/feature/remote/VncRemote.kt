@@ -1,5 +1,6 @@
 package com.ywr.waypoint.feature.remote
 
+import com.ywr.waypoint.core.base.tx
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import com.ywr.waypoint.core.vnc.CertificateInfo
@@ -58,7 +59,7 @@ class VncRemote(
     private val trustKey: String,
 ) : RemoteDesktop {
     override val protocolLabel = "VNC"
-    private val _state = MutableStateFlow<RemoteState>(RemoteState.Connecting("准备连接"))
+    private val _state = MutableStateFlow<RemoteState>(RemoteState.Connecting(tx(R.string.remote_preparing_to_connect)))
     override val state: StateFlow<RemoteState> = _state
     override val frame = RemoteFrame()
     override var onRemoteClipboard: ((String) -> Unit)? = null
@@ -90,8 +91,8 @@ class VncRemote(
         override fun password(kind: Int): CharArray? {
             typedPassword?.let { return it.copyOf() }
             secrets.savedPassword()?.let { return it }
-            val what = if (kind == SecurityType.ARD) "$ardUser 的 macOS 密码" else "VNC 密码"
-            val pw = prompts.password("连接 $displayName", what) ?: return null
+            val what = if (kind == SecurityType.ARD) tx(R.string.remote_macos_password_for, ardUser) else tx(R.string.remote_vnc_password)
+            val pw = prompts.password(tx(R.string.remote_connect_to, displayName), what) ?: return null
             typedPassword = pw.copyOf()
             return pw
         }
@@ -99,8 +100,8 @@ class VncRemote(
         override fun username(): String? = ardUser?.takeIf { it.isNotBlank() }
 
         override fun confirmCertificate(info: CertificateInfo): Boolean = prompts.confirmCertificate(
-            trustKey, "VNC 服务器证书", info.sha256, null,
-            "${info.host}:${info.port}\n主题：${info.subject}\n颁发者：${info.issuer}" + if (info.selfSigned) "\n（自签名）" else "",
+            trustKey, tx(R.string.remote_vnc_server_certificate), info.sha256, null,
+            tx(R.string.remote_vnc_cert_detail, info.host, info.port, info.subject, info.issuer) + if (info.selfSigned) tx(R.string.remote_cert_self_signed) else "",
         )
     }
 
@@ -173,7 +174,7 @@ class VncRemote(
 
     private fun onVncState(s: VncState) {
         _state.value = when (s) {
-            is VncState.Connecting -> RemoteState.Connecting(if (s.attempt > 0) "${s.step}（第 ${s.attempt} 次重连）" else s.step)
+            is VncState.Connecting -> RemoteState.Connecting(if (s.attempt > 0) tx(R.string.remote_reconnect_attempt, s.step, s.attempt) else s.step)
             is VncState.Connected -> {
                 val i = s.info
                 RemoteState.Connected(i.width, i.height, "RFB ${i.version} · ${SecurityType.name(i.securityType)}")

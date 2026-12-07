@@ -1,5 +1,6 @@
 package com.ywr.waypoint.feature.files
 
+import com.ywr.waypoint.core.base.tx
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -99,9 +100,9 @@ fun FilesScreen(
             if (twoPane || preview == null) TabStrip(workspace, onBack, onAddLocation)
             when {
                 tab == null -> CenterMessage(
-                    "还没有打开任何位置",
-                    detail = "可以打开本机存储、授权一个目录，或者某台 SSH 主机的 SFTP",
-                    action = "打开…",
+                    tx(R.string.fm_no_location_is_open_yet),
+                    detail = tx(R.string.fm_open_device_storage_grant_a_folder),
+                    action = tx(R.string.fm_open_ellipsis),
                     onAction = onAddLocation,
                 )
                 twoPane -> Row(Modifier.fillMaxSize()) {
@@ -111,7 +112,7 @@ fun FilesScreen(
                         if (preview != null) {
                             PreviewPane(workspace, preview, showBack = workspace.previews.size > 1, onClose = { workspace.closePreview() })
                         } else {
-                            CenterMessage("点左边的文件在这里预览", detail = "文本、图片、音视频、PDF、HTML、Markdown、APK、压缩包都在应用内打开")
+                            CenterMessage(tx(R.string.fm_tap_a_file_on_the_left), detail = tx(R.string.fm_text_images_audio_video_pdf_html))
                         }
                     }
                 }
@@ -182,7 +183,7 @@ private fun TabStrip(workspace: FilesWorkspace, onBack: () -> Unit, onAddLocatio
                 }
             }
         }
-        ChromeAction("＋", emphasized = true, onClick = onAddLocation)
+        ChromeAction(tx(R.string.fm_add_glyph), emphasized = true, onClick = onAddLocation)
     }
 }
 
@@ -235,7 +236,7 @@ private fun BrowserPane(
         when {
             clip.cut && sameDir -> {
                 workspace.clipboard = null
-                workspace.toast("已经在这个目录里了")
+                workspace.toast(tx(R.string.fm_already_in_this_folder))
             }
             !sameDir && clip.entries.any { tab.containsName(it.name) } -> dialog = BrowserDialog.PasteConflict
             else -> workspace.paste(tab, ConflictPolicy.KeepBoth)
@@ -278,7 +279,7 @@ private fun BrowserPane(
                     onNewFolder = { dialog = BrowserDialog.NewFolder },
                     onTransfer = {
                         if (isRemote) dialog = BrowserDialog.PickLocal
-                        else workspace.toast("先长按选中要上传的文件，再点「上传」")
+                        else workspace.toast(tx(R.string.fm_long_press_to_select_the_files))
                     },
                     onProperties = {
                         dialog = BrowserDialog.Properties(
@@ -295,22 +296,22 @@ private fun BrowserPane(
             val list = results ?: tab.entries
             when {
                 tab.error != null -> CenterMessage(
-                    "打不开这个位置",
+                    tx(R.string.fm_can_t_open_this_location),
                     detail = tab.error,
                     isError = true,
-                    action = "重试",
+                    action = tx(R.string.fm_retry),
                     onAction = { tab.refresh() },
                 )
-                tab.loading && list.isEmpty() -> CenterMessage(tab.connectStep ?: "读取中…")
+                tab.loading && list.isEmpty() -> CenterMessage(tab.connectStep ?: tx(R.string.fm_reading))
                 list.isEmpty() -> CenterMessage(
                     when {
-                        results != null && tab.searching -> "搜索中…"
-                        results != null -> "没有找到匹配的文件"
-                        tab.filter.isNotEmpty() -> "这个目录里没有名字包含「${tab.filter}」的项"
-                        tab.totalCount > 0 -> "只有隐藏文件（${tab.totalCount} 项）"
-                        else -> "空文件夹"
+                        results != null && tab.searching -> tx(R.string.fm_searching)
+                        results != null -> tx(R.string.fm_no_matching_files_found)
+                        tab.filter.isNotEmpty() -> tx(R.string.fm_nothing_in_this_folder_has_in, tab.filter)
+                        tab.totalCount > 0 -> tx(R.string.fm_only_hidden_files_here, tab.totalCount)
+                        else -> tx(R.string.fm_empty_folder)
                     },
-                    action = if (results == null && tab.filter.isEmpty() && tab.totalCount > 0) "显示隐藏文件" else null,
+                    action = if (results == null && tab.filter.isEmpty() && tab.totalCount > 0) tx(R.string.fm_show_hidden_files) else null,
                     onAction = { tab.updateShowHidden(true) },
                 )
                 else -> FileList(
@@ -330,14 +331,14 @@ private fun BrowserPane(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Text(
-                    "${if (clip.cut) "待移动" else "待复制"} ${clip.entries.size} 项 · 来自 ${clip.backend.displayName}",
+                    tx(R.string.fm_pending_summary, if (clip.cut) tx(R.string.fm_pending_move) else tx(R.string.fm_pending_copy), clip.entries.size, clip.backend.displayName),
                     modifier = Modifier.weight(1f),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
-                ChromeAction("粘贴到此处", emphasized = true, enabled = tab.error == null, onClick = ::requestPaste)
+                ChromeAction(tx(R.string.fm_paste_here), emphasized = true, enabled = tab.error == null, onClick = ::requestPaste)
                 ChromeAction("✕") { workspace.clipboard = null }
             }
         }
@@ -348,22 +349,22 @@ private fun BrowserPane(
     when (val d = dialog) {
         null -> {}
         BrowserDialog.NewFolder -> NameDialog(
-            title = "新建文件夹",
-            initial = "新建文件夹",
-            confirm = "创建",
-            validate = { name -> validateName(name) ?: if (tab.containsName(name.trim())) "已经有同名的项了" else null },
+            title = tx(R.string.fm_new_folder),
+            initial = tx(R.string.fm_new_folder),
+            confirm = tx(R.string.fm_create),
+            validate = { name -> validateName(name) ?: if (tab.containsName(name.trim())) tx(R.string.fm_an_item_with_this_name_already) else null },
             onDismiss = { dialog = null },
         ) {
             dialog = null
             workspace.createFolder(tab, it)
         }
         is BrowserDialog.Rename -> NameDialog(
-            title = "重命名",
+            title = tx(R.string.fm_rename),
             initial = d.entry.name,
-            confirm = "改名",
+            confirm = tx(R.string.fm_rename_confirm),
             selectBaseName = !d.entry.isDirectory,
             validate = { name ->
-                validateName(name) ?: if (!name.trim().equals(d.entry.name, ignoreCase = true) && tab.containsName(name.trim())) "已经有同名的项了" else null
+                validateName(name) ?: if (!name.trim().equals(d.entry.name, ignoreCase = true) && tab.containsName(name.trim())) tx(R.string.fm_an_item_with_this_name_already) else null
             },
             onDismiss = { dialog = null },
         ) {
@@ -371,14 +372,14 @@ private fun BrowserPane(
             if (it.trim() != d.entry.name) workspace.rename(tab, d.entry, it)
         }
         is BrowserDialog.Delete -> ConfirmDialog(
-            title = "删除 ${d.entries.size} 项？",
+            title = tx(R.string.fm_delete_item_s, d.entries.size),
             text = buildString {
                 append(d.entries.take(6).joinToString("\n") { (if (it.isDirectory) "📁 " else "") + it.name })
-                if (d.entries.size > 6) append("\n… 等 ${d.entries.size} 项")
-                append("\n\n直接删除，不进回收站，无法恢复。")
-                if (d.entries.any { it.isDirectory }) append("文件夹会连同里面的内容一起删除。")
+                if (d.entries.size > 6) append(tx(R.string.fm_and_more, d.entries.size))
+                append(tx(R.string.fm_deleted_immediately_no_recycle_bin_can))
+                if (d.entries.any { it.isDirectory }) append(tx(R.string.fm_folders_are_deleted_together_with_everything))
             },
-            confirm = "删除",
+            confirm = tx(R.string.fm_delete),
             destructive = true,
             onDismiss = { dialog = null },
         ) {
@@ -386,9 +387,9 @@ private fun BrowserPane(
             workspace.delete(tab, d.entries)
         }
         is BrowserDialog.Compress -> NameDialog(
-            title = "压缩为 zip",
-            initial = (d.entries.singleOrNull()?.let { PosixPath.baseName(it.name) } ?: PosixPath.name(tab.path).ifEmpty { "压缩包" }) + ".zip",
-            confirm = "压缩",
+            title = tx(R.string.fm_compress_to_zip),
+            initial = (d.entries.singleOrNull()?.let { PosixPath.baseName(it.name) } ?: PosixPath.name(tab.path).ifEmpty { tx(R.string.fm_archive_default_name) }) + ".zip",
+            confirm = tx(R.string.fm_compress),
             selectBaseName = true,
             validate = ::validateName,
             onDismiss = { dialog = null },
@@ -415,7 +416,7 @@ private fun BrowserPane(
         }
         BrowserDialog.PickLocal -> LocalPickerDialog(
             workspace = workspace,
-            title = "上传到 ${PosixPath.name(tab.path).ifEmpty { "/" }}",
+            title = tx(R.string.fm_upload_to_2, PosixPath.name(tab.path).ifEmpty { "/" }),
             onDismiss = { dialog = null },
         ) { backend, picked ->
             dialog = null
@@ -427,9 +428,9 @@ private fun BrowserPane(
 private fun validateName(name: String): String? {
     val n = name.trim()
     return when {
-        n.isEmpty() -> "名字不能为空"
-        !PosixPath.isValidName(n) -> "名字里不能有 / ，也不能是 . 或 .."
-        n.length > 255 -> "名字太长了"
+        n.isEmpty() -> tx(R.string.fm_the_name_can_t_be_empty)
+        !PosixPath.isValidName(n) -> tx(R.string.fm_the_name_can_t_contain_and)
+        n.length > 255 -> tx(R.string.fm_the_name_is_too_long)
         else -> null
     }
 }
@@ -464,7 +465,7 @@ private fun Breadcrumbs(tab: FileTab) {
                 )
             }
         }
-        ChromeAction("上级", enabled = PosixPath.parent(tab.path) != null) { tab.up() }
+        ChromeAction(tx(R.string.fm_up), enabled = PosixPath.parent(tab.path) != null) { tab.up() }
     }
 }
 
@@ -483,14 +484,14 @@ private fun ActionRow(
         Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surface).horizontalScroll(rememberScrollState()).padding(horizontal = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        ChromeAction("搜索", onClick = onSearch)
+        ChromeAction(tx(R.string.fm_search), onClick = onSearch)
         Box {
             ChromeAction("${tab.sort.key.label}${if (tab.sort.ascending) "↑" else "↓"}") { sortMenu = true }
             DropdownMenu(sortMenu, { sortMenu = false }) {
                 for (key in SortKey.entries) {
                     val current = tab.sort.key == key
                     DropdownMenuItem(
-                        text = { Text(key.label + if (current) (if (tab.sort.ascending) "  ↑ 升序" else "  ↓ 降序") else "") },
+                        text = { Text(key.label + if (current) (if (tab.sort.ascending) tx(R.string.fm_sort_ascending) else tx(R.string.fm_sort_descending)) else "") },
                         onClick = {
                             // 再点一次当前的排序键 = 翻转方向；大小/时间默认从大到小、从新到旧
                             tab.updateSort(
@@ -503,7 +504,7 @@ private fun ActionRow(
                 }
                 HorizontalDivider()
                 DropdownMenuItem(
-                    text = { Text((if (tab.sort.foldersFirst) "✓ " else "    ") + "文件夹优先") },
+                    text = { Text((if (tab.sort.foldersFirst) "✓ " else "    ") + tx(R.string.fm_folders_first)) },
                     onClick = {
                         tab.updateSort(tab.sort.copy(foldersFirst = !tab.sort.foldersFirst))
                         sortMenu = false
@@ -511,29 +512,29 @@ private fun ActionRow(
                 )
             }
         }
-        ChromeAction("新建", onClick = onNewFolder)
-        ChromeAction("上传", onClick = onTransfer)
-        ChromeAction("刷新") { tab.refresh(keepPosition = true) }
+        ChromeAction(tx(R.string.fm_new_), onClick = onNewFolder)
+        ChromeAction(tx(R.string.fm_upload), onClick = onTransfer)
+        ChromeAction(tx(R.string.fm_refresh)) { tab.refresh(keepPosition = true) }
         Box {
-            ChromeAction("更多") { moreMenu = true }
+            ChromeAction(tx(R.string.fm_more)) { moreMenu = true }
             DropdownMenu(moreMenu, { moreMenu = false }) {
                 DropdownMenuItem(
-                    text = { Text((if (tab.showHidden) "✓ " else "    ") + "显示隐藏文件") },
+                    text = { Text((if (tab.showHidden) "✓ " else "    ") + tx(R.string.fm_show_hidden_files)) },
                     onClick = {
                         tab.updateShowHidden(!tab.showHidden)
                         moreMenu = false
                     },
                 )
-                DropdownMenuItem(text = { Text("    全选") }, onClick = {
+                DropdownMenuItem(text = { Text(tx(R.string.fm_menu_select_all)) }, onClick = {
                     tab.selectAll()
                     moreMenu = false
                 })
-                DropdownMenuItem(text = { Text("    当前目录属性") }, onClick = {
+                DropdownMenuItem(text = { Text(tx(R.string.fm_menu_folder_properties)) }, onClick = {
                     onProperties()
                     moreMenu = false
                 })
                 if (isRemote) {
-                    DropdownMenuItem(text = { Text("    下载：先长按选中文件") }, enabled = false, onClick = {})
+                    DropdownMenuItem(text = { Text(tx(R.string.fm_menu_download_hint)) }, enabled = false, onClick = {})
                 }
             }
         }
@@ -552,7 +553,7 @@ private fun SearchRow(tab: FileTab, onClose: () -> Unit) {
     ) {
         Box(Modifier.weight(1f).padding(vertical = 8.dp)) {
             if (text.isEmpty()) {
-                Text("输入即过滤当前目录；回车搜索子目录（支持 * ?）", style = MaterialTheme.typography.bodyMedium, color = scheme.onSurfaceVariant, maxLines = 1)
+                Text(tx(R.string.fm_type_to_filter_this_folder_press), style = MaterialTheme.typography.bodyMedium, color = scheme.onSurfaceVariant, maxLines = 1)
             }
             BasicTextField(
                 value = text,
@@ -568,13 +569,13 @@ private fun SearchRow(tab: FileTab, onClose: () -> Unit) {
                 modifier = Modifier.fillMaxWidth().focusRequester(focus),
             )
         }
-        ChromeAction("搜子目录", emphasized = true, enabled = text.isNotBlank()) { tab.search(text) }
+        ChromeAction(tx(R.string.fm_search_subfolders), emphasized = true, enabled = text.isNotBlank()) { tab.search(text) }
         ChromeAction("✕", onClick = onClose)
     }
     tab.searchResults?.let { results ->
         Text(
-            if (tab.searching) "正在搜索 ${PosixPath.name(tab.path).ifEmpty { "/" }} 及子目录… 已找到 ${results.size} 项"
-            else "在 ${PosixPath.name(tab.path).ifEmpty { "/" }} 及子目录里找到 ${results.size} 项",
+            if (tab.searching) tx(R.string.fm_searching_and_subfolders_found_so_far, PosixPath.name(tab.path).ifEmpty { "/" }, results.size)
+            else tx(R.string.fm_found_in_and_subfolders, PosixPath.name(tab.path).ifEmpty { "/" }, results.size),
             modifier = Modifier.fillMaxWidth().background(scheme.surface).padding(horizontal = 12.dp, vertical = 4.dp),
             style = MaterialTheme.typography.bodySmall,
             color = scheme.onSurfaceVariant,
@@ -604,31 +605,31 @@ private fun SelectionBar(
         Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
             ChromeAction("✕") { tab.clearSelection() }
             Text(
-                "已选 ${picked.size} 项",
+                tx(R.string.fm_n_selected, picked.size),
                 modifier = Modifier.weight(1f).padding(start = 4.dp),
                 style = MaterialTheme.typography.bodyMedium,
                 color = scheme.primary,
             )
-            ChromeAction("全选") { tab.selectAll() }
+            ChromeAction(tx(R.string.fm_select_all)) { tab.selectAll() }
         }
         Row(
             Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 4.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            ChromeAction("复制", onClick = onCopy)
-            ChromeAction("移动", onClick = onCut)
-            ChromeAction("删除", onClick = onDelete)
-            ChromeAction("压缩", onClick = onCompress)
-            ChromeAction("解压", enabled = allZips, onClick = onExtract)
-            ChromeAction(if (isRemote) "下载" else "上传", emphasized = true, onClick = onTransfer)
+            ChromeAction(tx(R.string.fm_copy), onClick = onCopy)
+            ChromeAction(tx(R.string.fm_move), onClick = onCut)
+            ChromeAction(tx(R.string.fm_delete), onClick = onDelete)
+            ChromeAction(tx(R.string.fm_compress), onClick = onCompress)
+            ChromeAction(tx(R.string.fm_extract), enabled = allZips, onClick = onExtract)
+            ChromeAction(if (isRemote) tx(R.string.fm_download) else tx(R.string.fm_upload), emphasized = true, onClick = onTransfer)
             Box {
-                ChromeAction("更多") { more = true }
+                ChromeAction(tx(R.string.fm_more)) { more = true }
                 DropdownMenu(more, { more = false }) {
-                    DropdownMenuItem(text = { Text("重命名") }, enabled = single, onClick = {
+                    DropdownMenuItem(text = { Text(tx(R.string.fm_rename)) }, enabled = single, onClick = {
                         more = false
                         onRename()
                     })
-                    DropdownMenuItem(text = { Text("属性") }, enabled = single, onClick = {
+                    DropdownMenuItem(text = { Text(tx(R.string.fm_properties)) }, enabled = single, onClick = {
                         more = false
                         onProperties()
                     })
@@ -783,8 +784,8 @@ private fun TaskBars(workspace: FilesWorkspace) {
                                 ""
                             }
                             is FileTask.Status.Done -> status.summary
-                            is FileTask.Status.Failed -> "${task.title} 失败：${status.message}"
-                            FileTask.Status.Cancelled -> "${task.title}：已取消"
+                            is FileTask.Status.Failed -> tx(R.string.fm_task_failed, task.title, status.message)
+                            FileTask.Status.Cancelled -> tx(R.string.fm_task_cancelled, task.title)
                         },
                         style = MaterialTheme.typography.bodySmall,
                         color = when (status) {
@@ -805,7 +806,7 @@ private fun TaskBars(workspace: FilesWorkspace) {
                         )
                     }
                 }
-                ChromeAction(if (task.status == FileTask.Status.Running) "取消" else "✕") { workspace.tasks.dismiss(task) }
+                ChromeAction(if (task.status == FileTask.Status.Running) tx(R.string.fm_cancel) else "✕") { workspace.tasks.dismiss(task) }
             }
             if (task.status == FileTask.Status.Running) {
                 if (task.totalBytes > 0) {
@@ -836,11 +837,11 @@ private fun StatusBar(tab: FileTab) {
             val picked = tab.selection.values
             val bytes = picked.sumOf { if (it.isDirectory || it.size < 0) 0L else it.size }
             val dirs = picked.count { it.isDirectory }
-            "选中 ${picked.size} 项" + (if (bytes > 0) " · ${Formats.size(bytes)}" else "") + (if (dirs > 0) " · 含 $dirs 个文件夹" else "")
+            tx(R.string.fm_status_selected, picked.size) + (if (bytes > 0) " · ${Formats.size(bytes)}" else "") + (if (dirs > 0) tx(R.string.fm_status_selected_folders, dirs) else "")
         } else {
             val shown = (tab.searchResults ?: tab.entries).size
             val hidden = tab.totalCount - tab.entries.size
-            "$shown 项" + if (tab.searchResults == null && hidden > 0) "（另有 $hidden 项未显示）" else ""
+            tx(R.string.fm_n_items, shown) + if (tab.searchResults == null && hidden > 0) tx(R.string.fm_n_hidden_suffix, hidden) else ""
         }
         Text(
             left,
@@ -852,7 +853,7 @@ private fun StatusBar(tab: FileTab) {
         )
         // 多选时把整行让给选中信息
         val right = if (tab.selecting) "" else buildString {
-            tab.space?.let { append("可用 ${Formats.size(it.freeBytes)} / ${Formats.size(it.totalBytes)}") }
+            tab.space?.let { append(tx(R.string.fm_free, Formats.size(it.freeBytes), Formats.size(it.totalBytes))) }
             tab.lastLoad?.let {
                 if (isNotEmpty()) append("  ·  ")
                 append(it)

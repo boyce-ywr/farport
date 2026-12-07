@@ -1,0 +1,30 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="ssh_failed_to_write_known_hosts">Failed to write known_hosts: %1$s</string>
+    <string name="ssh_the_connection_is_closed">The connection is closed</string>
+    <string name="ssh_connecting_to">Connecting to %1$s:%2$s</string>
+    <string name="ssh_authenticating">Authenticating %1$s</string>
+    <string name="ssh_waiting_for_host_fingerprint_confirmation">Waiting for host fingerprint confirmation</string>
+    <string name="ssh_the_host_fingerprint_wasn_t_trusted">The host fingerprint wasn\'t trusted; disconnected</string>
+    <string name="ssh_connection_failed">Connection failed</string>
+    <string name="ssh_host_not_found">Host %1$s not found</string>
+    <string name="ssh_connection_refused">Connection refused (%1$s:%2$s)</string>
+    <string name="ssh_network_unreachable">Network unreachable</string>
+    <string name="ssh_connection_timed_out">Connection timed out</string>
+    <string name="ssh_invalid_private_key">Invalid private key</string>
+    <string name="ssh_authentication_failed_wrong_username_passwor">Authentication failed (wrong username, password or key)</string>
+    <string name="ssh_opening_tunnel">Opening tunnel → %1$s:%2$s</string>
+    <string name="ssh_failed_to_open_the_tunnel">Failed to open the tunnel: %1$s</string>
+    <string name="ssh_remote_command_timed_out">Remote command timed out: %1$s</string>
+    <string name="ssh_failed_to_parse_the_private_key">Failed to parse the private key: %1$s</string>
+    <string name="ssh_no_private_key_recognised_openssh_pem">No private key recognised (OpenSSH / PEM formats are supported)</string>
+    <string name="ssh_no_private_key_recognised_openssh_pem_2">No private key recognised (OpenSSH / PEM / PuTTY PPK formats are supported)</string>
+    <string name="ssh_this_private_key_is_passphrase_protected">This private key is passphrase protected. Enter the passphrase.</string>
+    <string name="ssh_encrypted_ppk_v3_derives_its_key">" (encrypted PPK v3 derives its key with Argon2, which isn\'t bundled; export it in OpenSSH format from PuTTYgen, or remove the passphrase, then import again)"</string>
+    <string name="ssh_failed_to_parse_the_ppk">Failed to parse the PPK: %1$s%2$s</string>
+    <string name="ssh_no_private_key_found_in_the">No private key found in the PPK</string>
+    <string name="ssh_opening_terminal">Opening terminal</string>
+    <string name="ssh_the_remote_side_closed_the_terminal">The remote side closed the terminal</string>
+    <string name="ssh_network_interrupted_or_the_server_disconnect">Network interrupted or the server disconnected</string>
+    <string name="ssh_remote_shell_exited_code">Remote shell exited (code %1$s)</string>
+</resources>

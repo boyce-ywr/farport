@@ -1,5 +1,6 @@
 package com.ywr.waypoint.feature.terminal
 
+import com.ywr.waypoint.core.base.tx
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.view.KeyEvent
@@ -94,11 +95,11 @@ fun TerminalScreen(
         ) {
             ChromeButton("‹", onClick = onBack)
             val (dot, label) = when (val s = state) {
-                SessionState.Connected -> chrome.ok to "已连接"
+                SessionState.Connected -> chrome.ok to tx(R.string.term_state_connected)
                 is SessionState.Connecting -> chrome.busy to s.step
-                is SessionState.Disconnected -> chrome.error to (s.reason ?: "已结束")
-                SessionState.Idle -> chrome.busy to "准备中"
-                SessionState.Closed -> chrome.error to "已关闭"
+                is SessionState.Disconnected -> chrome.error to (s.reason ?: tx(R.string.term_state_ended))
+                SessionState.Idle -> chrome.busy to tx(R.string.term_state_preparing)
+                SessionState.Closed -> chrome.error to tx(R.string.term_state_closed)
             }
             Box(Modifier.padding(start = 2.dp, end = 6.dp).size(8.dp).clip(CircleShape).background(dot))
             Column(Modifier.weight(1f)) {
@@ -113,7 +114,7 @@ fun TerminalScreen(
                     append(label)
                     if (state == SessionState.Connected) {
                         rtt?.let { append(" · RTT $it ms") }
-                        echo?.let { append(" · 回显 $it ms") }
+                        echo?.let { append(tx(R.string.term_stat_echo, it)) }
                     }
                 }
                 Text(
@@ -125,17 +126,17 @@ fun TerminalScreen(
                 )
             }
             if (viewState.selection != null) {
-                ChromeButton("复制") {
+                ChromeButton(tx(R.string.term_copy)) {
                     viewState.selectedText(controller)?.let { clipboard?.setPrimaryClip(ClipData.newPlainText("terminal", it)) }
                     viewState.selection = null
                 }
             }
             if (state is SessionState.Disconnected) {
-                ChromeButton("重连", emphasized = true) { controller.reconnect() }
+                ChromeButton(tx(R.string.term_reconnect), emphasized = true) { controller.reconnect() }
             }
             ChromeButton("A−") { onFontSize((fontSizeSp - 1f).coerceAtLeast(MIN_FONT_SP)) }
             ChromeButton("A+") { onFontSize((fontSizeSp + 1f).coerceAtMost(MAX_FONT_SP)) }
-            ChromeButton("关闭", onClick = onCloseSession)
+            ChromeButton(tx(R.string.term_close), onClick = onCloseSession)
         }
 
         TerminalView(
@@ -172,7 +173,7 @@ private sealed interface BarKey {
     data class Chars(override val label: String, val text: String) : BarKey
     data object Ctrl : BarKey { override val label = "Ctrl" }
     data object Alt : BarKey { override val label = "Alt" }
-    data object Paste : BarKey { override val label = "粘贴" }
+    data object Paste : BarKey { override val label get() = tx(R.string.term_paste) }
     data object Keyboard : BarKey { override val label = "⌨" }
 }
 

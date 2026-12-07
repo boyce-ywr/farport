@@ -1,5 +1,6 @@
 package com.ywr.waypoint.core.files
 
+import com.ywr.waypoint.core.base.tx
 import com.ywr.waypoint.core.ssh.SshConnectException
 import com.ywr.waypoint.core.ssh.SshConnection
 import org.apache.sshd.sftp.client.SftpClient
@@ -42,7 +43,7 @@ class SftpBackend(
     @Volatile var onConnectStep: (String) -> Unit = {}
 
     private fun client(): SftpClient = synchronized(lock) {
-        if (closed) throw FileBackendException.Disconnected("这个位置已关闭")
+        if (closed) throw FileBackendException.Disconnected(tx(R.string.files_this_location_has_been_closed))
         link?.let { l ->
             if (l.lease.session.isOpen && l.client.isOpen) return l.client
             dropLink()
@@ -50,16 +51,16 @@ class SftpBackend(
         val lease = try {
             connection.acquire(onConnectStep)
         } catch (e: SshConnectException) {
-            throw FileBackendException.Disconnected(e.message ?: "连接失败", e)
+            throw FileBackendException.Disconnected(e.message ?: tx(R.string.files_connection_failed), e)
         }
         try {
-            onConnectStep("打开 SFTP")
+            onConnectStep(tx(R.string.files_opening_sftp))
             val c = SftpClientFactory.instance().createSftpClient(lease.session)
             link = Link(lease, c)
             c
         } catch (e: IOException) {
             lease.close()
-            throw FileBackendException.Disconnected("服务器没有开启 SFTP 子系统，或拒绝了请求：${e.message}", e)
+            throw FileBackendException.Disconnected(tx(R.string.files_the_server_doesn_t_have_the, e.message), e)
         }
     }
 
@@ -97,15 +98,15 @@ class SftpBackend(
 
     private fun connectionLost(c: SftpClient, e: Exception): FileBackendException {
         if (!c.isOpen) synchronized(lock) { if (link?.client === c) dropLink() }
-        return FileBackendException.Disconnected("SFTP 连接中断：${e.message ?: e.javaClass.simpleName}", e)
+        return FileBackendException.Disconnected(tx(R.string.files_sftp_connection_lost, e.message ?: e.javaClass.simpleName), e)
     }
 
     private fun translate(path: String, e: SftpException): FileBackendException = when (e.status) {
         SftpConstants.SSH_FX_NO_SUCH_FILE, SftpConstants.SSH_FX_NO_SUCH_PATH -> FileBackendException.NotFound(path, e)
         SftpConstants.SSH_FX_PERMISSION_DENIED, SftpConstants.SSH_FX_WRITE_PROTECT -> FileBackendException.AccessDenied(path, e)
         SftpConstants.SSH_FX_FILE_ALREADY_EXISTS -> FileBackendException.AlreadyExists(path, e)
-        SftpConstants.SSH_FX_OP_UNSUPPORTED -> FileBackendException.NotSupported("这个操作")
-        else -> FileBackendException.Failed("服务器拒绝了操作（${e.message ?: "SFTP ${e.status}"}）：$path", e)
+        SftpConstants.SSH_FX_OP_UNSUPPORTED -> FileBackendException.NotSupported(tx(R.string.files_this_operation))
+        else -> FileBackendException.Failed(tx(R.string.files_the_server_refused_the_operation, e.message ?: "SFTP ${e.status}", path), e)
     }
 
     override fun homePath(): String {
@@ -188,7 +189,7 @@ class SftpBackend(
             } catch (e: SftpException) {
                 throw translate(p, e)
             } catch (e: IOException) {
-                throw FileBackendException.Disconnected("SFTP 连接中断：${e.message ?: e.javaClass.simpleName}", e)
+                throw FileBackendException.Disconnected(tx(R.string.files_sftp_connection_lost, e.message ?: e.javaClass.simpleName), e)
             }
 
             override fun close() {
@@ -206,7 +207,7 @@ class SftpBackend(
 
     override fun delete(path: String, monitor: OpMonitor): Unit = op(path) { c ->
         val p = PosixPath.normalize(path)
-        if (p == PosixPath.ROOT) throw FileBackendException.Failed("不能删除根目录")
+        if (p == PosixPath.ROOT) throw FileBackendException.Failed(tx(R.string.files_the_root_directory_can_t_be))
         deleteRecursively(c, p, c.lstat(p), monitor)
     }
 
@@ -226,9 +227,9 @@ class SftpBackend(
     }
 
     override fun rename(path: String, newName: String): String {
-        if (!PosixPath.isValidName(newName)) throw FileBackendException.Failed("名字不合法：$newName")
+        if (!PosixPath.isValidName(newName)) throw FileBackendException.Failed(tx(R.string.files_invalid_name, newName))
         val from = PosixPath.normalize(path)
-        val parent = PosixPath.parent(from) ?: throw FileBackendException.Failed("根目录不能改名")
+        val parent = PosixPath.parent(from) ?: throw FileBackendException.Failed(tx(R.string.files_the_root_directory_can_t_be_2))
         val to = PosixPath.join(parent, newName)
         if (to == from) return to
         return op(from) { c ->
@@ -246,7 +247,7 @@ class SftpBackend(
     }
 
     override fun createDirectory(parent: String, name: String): String {
-        if (!PosixPath.isValidName(name)) throw FileBackendException.Failed("名字不合法：$name")
+        if (!PosixPath.isValidName(name)) throw FileBackendException.Failed(tx(R.string.files_invalid_name, name))
         val target = PosixPath.join(parent, name)
         return op(target) { c ->
             if (lexists(c, target)) throw FileBackendException.AlreadyExists(target)
@@ -259,7 +260,7 @@ class SftpBackend(
         val src = stat(from)
         val target = PosixPath.join(toDir, newName)
         if (src.isDirectory && PosixPath.isSameOrInside(target, from)) {
-            throw FileBackendException.Failed("不能把文件夹复制到它自己里面")
+            throw FileBackendException.Failed(tx(R.string.files_a_folder_can_t_be_copied))
         }
         if (exists(target)) throw FileBackendException.AlreadyExists(target)
         monitor.checkCancelled()

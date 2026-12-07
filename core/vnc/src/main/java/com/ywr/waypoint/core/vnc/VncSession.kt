@@ -1,5 +1,6 @@
 package com.ywr.waypoint.core.vnc
 
+import com.ywr.waypoint.core.base.tx
 import java.io.IOException
 import java.net.ConnectException
 import java.net.InetSocketAddress
@@ -65,11 +66,11 @@ class VncSession(
         while (!closed && gen == generation.get()) {
             val c = RfbClient(config, creds, listener, images)
             try {
-                onState(VncState.Connecting("连接 ${config.host}:${config.port}", attempt))
+                onState(VncState.Connecting(tx(R.string.vnc_connecting_to, config.host, config.port), attempt))
                 val socket = transport { onState(VncState.Connecting(it, attempt)) }
                 socket.soTimeout = 0
                 client = c
-                onState(VncState.Connecting("握手", attempt))
+                onState(VncState.Connecting(tx(R.string.vnc_handshake), attempt))
                 val info = c.handshake(socket)
                 listener.onResize(c.framebuffer)
                 everConnected = true
@@ -77,10 +78,10 @@ class VncSession(
                 onState(VncState.Connected(info))
                 c.runLoop()
                 if (closed) return
-                onState(VncState.Disconnected("连接已断开"))
+                onState(VncState.Disconnected(tx(R.string.vnc_err_disconnected)))
             } catch (e: RfbAuthException) {
                 c.close()
-                if (!closed) onState(VncState.Disconnected(e.message ?: "认证失败", authFailed = true))
+                if (!closed) onState(VncState.Disconnected(e.message ?: tx(R.string.vnc_authentication_failed), authFailed = true))
                 return
             } catch (e: Exception) {
                 c.close()
@@ -115,12 +116,12 @@ class VncSession(
         fun describe(e: Throwable): String {
             val root = generateSequence(e) { it.cause }.last()
             return when {
-                e is RfbProtocolException -> e.message ?: "协议错误"
-                root is UnknownHostException -> "找不到主机"
-                root is ConnectException -> "连接被拒绝"
-                root is NoRouteToHostException -> "网络不可达"
-                root is SocketTimeoutException -> "连接超时"
-                e is IOException -> e.message ?: "连接断开"
+                e is RfbProtocolException -> e.message ?: tx(R.string.vnc_protocol_error)
+                root is UnknownHostException -> tx(R.string.vnc_host_not_found)
+                root is ConnectException -> tx(R.string.vnc_connection_refused)
+                root is NoRouteToHostException -> tx(R.string.vnc_network_unreachable)
+                root is SocketTimeoutException -> tx(R.string.vnc_connection_timed_out)
+                e is IOException -> e.message ?: tx(R.string.vnc_connection_lost)
                 else -> e.message ?: e.javaClass.simpleName
             }
         }

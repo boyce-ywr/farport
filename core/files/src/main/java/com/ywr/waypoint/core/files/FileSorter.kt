@@ -1,6 +1,12 @@
 package com.ywr.waypoint.core.files
 
-enum class SortKey(val label: String) { Name("名称"), Size("大小"), Time("修改时间"), Type("类型") }
+import com.ywr.waypoint.core.base.tx
+
+enum class SortKey(private val labelRes: Int) {
+    Name(R.string.files_sort_name), Size(R.string.files_sort_size), Time(R.string.files_sort_time), Type(R.string.files_sort_type);
+
+    val label: String get() = tx(labelRes)
+}
 
 data class SortSpec(
     val key: SortKey = SortKey.Name,

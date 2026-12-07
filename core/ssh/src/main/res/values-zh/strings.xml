@@ -1,0 +1,30 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="ssh_failed_to_write_known_hosts">写 known_hosts 失败：%1$s</string>
+    <string name="ssh_the_connection_is_closed">连接已关闭</string>
+    <string name="ssh_connecting_to">连接 %1$s:%2$s</string>
+    <string name="ssh_authenticating">认证 %1$s</string>
+    <string name="ssh_waiting_for_host_fingerprint_confirmation">等待确认主机指纹</string>
+    <string name="ssh_the_host_fingerprint_wasn_t_trusted">主机指纹未被信任，已断开</string>
+    <string name="ssh_connection_failed">连接失败</string>
+    <string name="ssh_host_not_found">找不到主机 %1$s</string>
+    <string name="ssh_connection_refused">连接被拒绝（%1$s:%2$s）</string>
+    <string name="ssh_network_unreachable">网络不可达</string>
+    <string name="ssh_connection_timed_out">连接超时</string>
+    <string name="ssh_invalid_private_key">私钥无效</string>
+    <string name="ssh_authentication_failed_wrong_username_passwor">认证失败（用户名、密码或密钥不对）</string>
+    <string name="ssh_opening_tunnel">建立隧道 → %1$s:%2$s</string>
+    <string name="ssh_failed_to_open_the_tunnel">隧道建立失败：%1$s</string>
+    <string name="ssh_remote_command_timed_out">远端命令超时：%1$s</string>
+    <string name="ssh_failed_to_parse_the_private_key">私钥解析失败：%1$s</string>
+    <string name="ssh_no_private_key_recognised_openssh_pem">没有识别出私钥（支持 OpenSSH / PEM 格式）</string>
+    <string name="ssh_no_private_key_recognised_openssh_pem_2">没有识别出私钥（支持 OpenSSH / PEM / PuTTY PPK 格式）</string>
+    <string name="ssh_this_private_key_is_passphrase_protected">这把私钥有口令保护，请输入口令</string>
+    <string name="ssh_encrypted_ppk_v3_derives_its_key">（加密的 PPK v3 用 Argon2 派生密钥，本应用未内置；请在 PuTTYgen 里导出为 OpenSSH 格式或去掉口令后再导入）</string>
+    <string name="ssh_failed_to_parse_the_ppk">PPK 解析失败：%1$s%2$s</string>
+    <string name="ssh_no_private_key_found_in_the">PPK 里没有找到私钥</string>
+    <string name="ssh_opening_terminal">打开终端</string>
+    <string name="ssh_the_remote_side_closed_the_terminal">远端关闭了终端</string>
+    <string name="ssh_network_interrupted_or_the_server_disconnect">网络中断或服务端断开</string>
+    <string name="ssh_remote_shell_exited_code">远端 shell 退出（code %1$s）</string>
+</resources>

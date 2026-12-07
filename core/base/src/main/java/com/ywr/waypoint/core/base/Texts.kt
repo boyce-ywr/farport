@@ -26,7 +26,7 @@ object Texts {
 
     private fun discover(): Source =
         ServiceLoader.load(Source::class.java, Source::class.java.classLoader).firstOrNull()
-            ?: error("Texts.source 还没有设置（App 应在 attachBaseContext 里注入）")
+            ?: error("Texts.source is not set (the app must inject it in attachBaseContext)")
 
     /** Android 实现：从 [resources] 取；格式化用 [resources] 当前的 locale。 */
     fun fromResources(resources: Resources): Source = Source { id, args ->

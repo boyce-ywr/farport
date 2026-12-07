@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="term_local_shell">Local shell</string>
+    <string name="term_failed_to_start">Failed to start %1$s: %2$s</string>
+    <string name="term_shell_exited_code">shell exited (code %1$s)</string>
+    <string name="term_shell_killed_by_signal">shell killed by signal %1$s</string>
+    <string name="term_disconnected_reason">Disconnected: %1$s</string>
+    <string name="term_session_ended">Session ended</string>
+    <string name="term_state_connected">Connected</string>
+    <string name="term_state_ended">Ended</string>
+    <string name="term_state_preparing">Preparing</string>
+    <string name="term_state_closed">Closed</string>
+    <string name="term_stat_echo">" · echo %1$s ms"</string>
+    <string name="term_copy">Copy</string>
+    <string name="term_reconnect">Reconnect</string>
+    <string name="term_close">Close</string>
+    <string name="term_paste">Paste</string>
+    <string name="term_reconnecting">reconnecting…</string>
+</resources>

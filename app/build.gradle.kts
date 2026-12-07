@@ -83,6 +83,7 @@ android {
 }
 
 dependencies {
+    implementation(project(":core:base"))
     implementation(project(":core:session"))
     implementation(project(":core:ssh"))
     implementation(project(":core:creds"))
@@ -106,6 +107,9 @@ dependencies {
     implementation("androidx.biometric:biometric:1.4.0")
 
     debugImplementation("androidx.compose.ui:ui-tooling")
+
+    testImplementation(project(":testing"))
+    testImplementation("junit:junit:4.13.2")
 }
 // release 要带 RDP 时，先确认 so 已经编好（否则 R8/打包都会成功，但装上去 RDP 用不了）
 if (providers.gradleProperty("waypoint.rdp.bundle").orNull != "false") {

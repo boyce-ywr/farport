@@ -1,5 +1,7 @@
 package com.ywr.waypoint.ui
 
+import com.ywr.waypoint.core.base.tx
+import com.ywr.waypoint.R
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
@@ -47,7 +49,7 @@ fun SessionTabs(
             val (dot, _) = sessionStatus(s)
             Chip(label = s.displayName, dot = dot, active = s.id == activeSessionId) { onSession(s) }
         }
-        if (filesOpen) Chip(label = "文件", dot = WpTheme.extras.chrome.ok, active = activeSessionId == null, onClick = onFiles)
+        if (filesOpen) Chip(label = tx(R.string.badge_files), dot = WpTheme.extras.chrome.ok, active = activeSessionId == null, onClick = onFiles)
     }
 }
 
@@ -82,11 +84,11 @@ fun sessionStatus(s: ActiveSession): Pair<Color, String> {
         is ActiveSession.Terminal -> {
             val state by s.controller.session.state.collectAsState()
             when (val st = state) {
-                SessionState.Connected -> chrome.ok to "已连接"
+                SessionState.Connected -> chrome.ok to tx(R.string.state_connected)
                 is SessionState.Connecting -> chrome.busy to st.step
-                SessionState.Idle -> chrome.busy to "准备中"
-                is SessionState.Disconnected -> chrome.error to (st.reason ?: "已结束")
-                SessionState.Closed -> chrome.error to "已关闭"
+                SessionState.Idle -> chrome.busy to tx(R.string.state_preparing)
+                is SessionState.Disconnected -> chrome.error to (st.reason ?: tx(R.string.state_ended))
+                SessionState.Closed -> chrome.error to tx(R.string.state_closed)
             }
         }
         is ActiveSession.Remote -> {
@@ -95,7 +97,7 @@ fun sessionStatus(s: ActiveSession): Pair<Color, String> {
                 is RemoteState.Connected -> chrome.ok to "${st.width}×${st.height} · ${st.detail}"
                 is RemoteState.Connecting -> chrome.busy to st.step
                 is RemoteState.Disconnected -> chrome.error to st.reason
-                RemoteState.Closed -> chrome.error to "已关闭"
+                RemoteState.Closed -> chrome.error to tx(R.string.state_closed)
             }
         }
     }

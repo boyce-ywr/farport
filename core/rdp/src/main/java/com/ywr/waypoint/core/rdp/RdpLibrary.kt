@@ -1,5 +1,6 @@
 package com.ywr.waypoint.core.rdp
 
+import com.ywr.waypoint.core.base.tx
 import java.io.File
 import java.io.IOException
 import java.io.InputStream
@@ -56,7 +57,7 @@ class RdpLibrary(
             System.loadLibrary(LIB_NAME)
             Status.Ready(RdpNative.nativeVersion(), SOURCE_APK)
         } catch (_: UnsatisfiedLinkError) {
-            if (packError != null) Status.Failed("RDP 组件加载失败：$packError") else Status.NotInstalled
+            if (packError != null) Status.Failed(tx(R.string.rdp_failed_to_load_the_rdp_component, packError)) else Status.NotInstalled
         }
         return status
     }
@@ -79,7 +80,7 @@ class RdpLibrary(
                 digest.update(buf, 0, n)
                 out.write(buf, 0, n)
                 total += n
-                if (total > MAX_PACK_BYTES) throw IOException("组件包过大")
+                if (total > MAX_PACK_BYTES) throw IOException(tx(R.string.rdp_the_component_pack_is_too_large))
                 onProgress(total)
             }
         }
@@ -87,11 +88,11 @@ class RdpLibrary(
         val pack = knownPacks.firstOrNull { it.sha256 == sha }
         if (pack == null) {
             tmp.delete()
-            throw IOException("不认识的组件包（SHA-256 $sha），为安全起见拒绝安装")
+            throw IOException(tx(R.string.rdp_unknown_component_pack_sha_256_refusing, sha))
         }
         if (pack.abi != abi) {
             tmp.delete()
-            throw IOException("这是 ${pack.abi} 的组件包，本机需要 $abi")
+            throw IOException(tx(R.string.rdp_this_pack_is_for_but_this, pack.abi, abi))
         }
         val target = installed
         val part = File(dir, "$LIB_FILE.part")
@@ -104,11 +105,11 @@ class RdpLibrary(
                 found = true
                 break
             }
-            if (!found) throw IOException("组件包里没有 $LIB_FILE")
+            if (!found) throw IOException(tx(R.string.rdp_the_component_pack_doesn_t_contain, LIB_FILE))
         }
         tmp.delete()
         target.delete()
-        if (!part.renameTo(target)) throw IOException("无法写入 ${target.path}")
+        if (!part.renameTo(target)) throw IOException(tx(R.string.rdp_can_t_write, target.path))
         // 只读：dlopen 进来的文件不应再被改写
         target.setWritable(false, false)
         return pack
@@ -131,8 +132,8 @@ class RdpLibrary(
             Pack("x86_64", "811aafd9c929ce543b2983ee4107aac579c0f6c1dfa5c46693ba975cca665c12", FREERDP_VERSION, 2_641_928),
         )
 
-        const val SOURCE_APK = "APK 内置"
-        const val SOURCE_PACK = "导入的组件包"
+        val SOURCE_APK: String get() = tx(R.string.rdp_source_apk)
+        val SOURCE_PACK: String get() = tx(R.string.rdp_source_pack)
 
         fun packFileName(abi: String) = "rdp-pack-$abi.zip"
     }

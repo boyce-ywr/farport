@@ -1,5 +1,6 @@
 package com.ywr.waypoint.core.vnc
 
+import com.ywr.waypoint.core.base.tx
 import java.io.Closeable
 import java.io.IOException
 import java.io.OutputStream
@@ -13,14 +14,16 @@ import javax.net.ssl.SSLSocket
 import javax.net.ssl.X509TrustManager
 
 /** 画质档位：决定像素格式、编码偏好与 Tight JPEG 质量。 */
-enum class RfbQuality(val label: String) {
+enum class RfbQuality(private val labelRes: Int) {
     /** 无损：ZRLE / Tight 无 JPEG，32 位真彩。 */
-    Lossless("无损"),
-    High("高"),
-    Medium("中"),
+    Lossless(R.string.vnc_quality_lossless),
+    High(R.string.vnc_quality_high),
+    Medium(R.string.vnc_quality_medium),
 
     /** 16 位色 + 低 JPEG 质量，省流量。 */
-    Low("低"),
+    Low(R.string.vnc_quality_low);
+
+    val label: String get() = tx(labelRes)
 }
 
 data class RfbConfig(
@@ -114,7 +117,7 @@ class RfbClient(
 
         val versionLine = String(input.readBytes(12), Charsets.US_ASCII)
         val m = Regex("^RFB (\\d{3})\\.(\\d{3})\n$").find(versionLine)
-            ?: throw RfbProtocolException("不是 VNC 服务（握手：${versionLine.trim().take(20)}）")
+            ?: throw RfbProtocolException(tx(R.string.vnc_not_a_vnc_service_handshake, versionLine.trim().take(20)))
         val major = m.groupValues[1].toInt()
         val minor = m.groupValues[2].toInt()
         // 3.889 是 Apple 的版本号，行为同 3.8；4.x/5.x（RealVNC、Intel AMT）也按 3.8 说话
@@ -123,7 +126,7 @@ class RfbClient(
             major == 3 && minor == 7 -> 7
             else -> 8
         }
-        if (major < 3) throw RfbProtocolException("不支持的 RFB 版本 $major.$minor")
+        if (major < 3) throw RfbProtocolException(tx(R.string.vnc_unsupported_rfb_version, major, minor))
         output.write("RFB 003.00$ours\n".toByteArray(Charsets.US_ASCII))
         output.flush()
 
@@ -153,16 +156,16 @@ class RfbClient(
         if (minor == 3) {
             // 3.3：服务端直接指定
             type = input.readS32()
-            if (type == SecurityType.INVALID) throw RfbAuthException(readReason("服务端拒绝连接"))
+            if (type == SecurityType.INVALID) throw RfbAuthException(readReason(tx(R.string.vnc_the_server_refused_the_connection)))
             if (type != SecurityType.NONE && type != SecurityType.VNC_AUTH) {
-                throw RfbProtocolException("RFB 3.3 服务端要求了不支持的安全类型 ${SecurityType.name(type)}")
+                throw RfbProtocolException(tx(R.string.vnc_the_rfb_3_3_server_requires, SecurityType.name(type)))
             }
         } else {
             val n = input.readU8()
-            if (n == 0) throw RfbAuthException(readReason("服务端拒绝连接"))
+            if (n == 0) throw RfbAuthException(readReason(tx(R.string.vnc_the_server_refused_the_connection)))
             val offered = IntArray(n) { input.readU8() }.toList()
             type = chooseSecurity(offered, creds.username() != null)
-                ?: throw RfbProtocolException("服务端只提供了不支持的安全类型：${offered.joinToString { SecurityType.name(it) }}")
+                ?: throw RfbProtocolException(tx(R.string.vnc_the_server_only_offers_unsupported_security, offered.joinToString { SecurityType.name(it) }))
             output.write(type)
             output.flush()
         }
@@ -188,8 +191,8 @@ class RfbClient(
     private fun securityResult(minor: Int) {
         val r = input.readS32()
         if (r == 0) return
-        val reason = if (minor >= 8) readReason("认证失败") else "认证失败"
-        throw RfbAuthException(if (r == 2) "尝试次数过多，服务端暂时拒绝（$reason）" else reason)
+        val reason = if (minor >= 8) readReason(tx(R.string.vnc_authentication_failed)) else tx(R.string.vnc_authentication_failed)
+        throw RfbAuthException(if (r == 2) tx(R.string.vnc_too_many_attempts_the_server_is, reason) else reason)
     }
 
     /** Tight 安全类型（16）：不用隧道；认证子类型只认 None / VNC 密码。 */
@@ -197,7 +200,7 @@ class RfbClient(
         val tunnels = input.readU32().toInt()
         val tunnelCodes = List(tunnels) { readCapability() }
         if (tunnels > 0) {
-            if (0 !in tunnelCodes) throw RfbProtocolException("Tight 安全类型：服务端要求隧道，不支持")
+            if (0 !in tunnelCodes) throw RfbProtocolException(tx(R.string.vnc_tight_security_the_server_requires_tunnellin))
             output.write(RfbMessage().s32(0).toByteArray())
             output.flush()
         }
@@ -210,7 +213,7 @@ class RfbClient(
         val pick = when {
             SecurityType.NONE in authCodes -> SecurityType.NONE
             SecurityType.VNC_AUTH in authCodes -> SecurityType.VNC_AUTH
-            else -> throw RfbProtocolException("Tight 安全类型：没有支持的认证子类型（${authCodes.joinToString()}）")
+            else -> throw RfbProtocolException(tx(R.string.vnc_tight_security_no_supported_authentication_s, authCodes.joinToString()))
         }
         output.write(RfbMessage().s32(pick).toByteArray())
         output.flush()
@@ -228,20 +231,20 @@ class RfbClient(
     private fun veNCrypt(minor: Int) {
         val maj = input.readU8()
         val min = input.readU8()
-        if (maj != 0 || min < 2) throw RfbProtocolException("VeNCrypt 版本 $maj.$min 不支持")
+        if (maj != 0 || min < 2) throw RfbProtocolException(tx(R.string.vnc_vencrypt_version_isn_t_supported, maj, min))
         output.write(byteArrayOf(0, 2))
         output.flush()
-        if (input.readU8() != 0) throw RfbProtocolException("VeNCrypt 版本协商失败")
+        if (input.readU8() != 0) throw RfbProtocolException(tx(R.string.vnc_vencrypt_version_negotiation_failed))
         val n = input.readU8()
         val subs = List(n) { input.readU32().toInt() }
         val pick = chooseVeNCrypt(subs, config.tunnelled, creds.username() != null)
             ?: throw RfbProtocolException(
-                "VeNCrypt：没有能用的子类型（服务端：${subs.joinToString()}；匿名 TLS 在 Android 上不可用，请在服务端启用 X509 或改用 SSH 隧道）",
+                tx(R.string.vnc_vencrypt_no_usable_sub_type_server, subs.joinToString()),
             )
         output.write(RfbMessage().s32(pick).toByteArray())
         output.flush()
         if (pick != VeNCryptSubtype.PLAIN) {
-            if (input.readU8() != 1) throw RfbProtocolException("VeNCrypt：服务端拒绝了子类型 $pick")
+            if (input.readU8() != 1) throw RfbProtocolException(tx(R.string.vnc_vencrypt_the_server_refused_sub_type, pick))
             startTls()
         }
         when (pick) {
@@ -265,11 +268,11 @@ class RfbClient(
         }
         val ctx = SSLContext.getInstance("TLS")
         ctx.init(null, arrayOf(capture), null)
-        if (input.lim - input.pos > 0) throw RfbProtocolException("VeNCrypt：TLS 前有多余数据")
+        if (input.lim - input.pos > 0) throw RfbProtocolException(tx(R.string.vnc_vencrypt_unexpected_data_before_tls))
         val tls = ctx.socketFactory.createSocket(socket, config.host, config.port, true) as SSLSocket
         tls.useClientMode = true
         tls.startHandshake()
-        val leaf = chain.firstOrNull() ?: throw RfbProtocolException("TLS：服务端没有给证书")
+        val leaf = chain.firstOrNull() ?: throw RfbProtocolException(tx(R.string.vnc_tls_the_server_didn_t_present))
         val ci = CertificateInfo(
             config.host, config.port, RfbSecurity.fingerprint(leaf),
             leaf.subjectX500Principal.name, leaf.issuerX500Principal.name,
@@ -277,7 +280,7 @@ class RfbClient(
         )
         if (!creds.confirmCertificate(ci)) {
             runCatching { tls.close() }
-            throw RfbAuthException("证书未被信任，已断开")
+            throw RfbAuthException(tx(R.string.vnc_the_certificate_wasn_t_trusted_disconnected))
         }
         socket = tls
         input = RfbInput(tls.inputStream)
@@ -301,7 +304,7 @@ class RfbClient(
                         val text = input.readString(8 shl 20)
                         listener.onClipboard(text.replace("\r\n", "\n"))
                     }
-                    else -> throw RfbProtocolException("未知的服务端消息类型 $type")
+                    else -> throw RfbProtocolException(tx(R.string.vnc_unknown_server_message_type, type))
                 }
             }
         } catch (e: IOException) {

@@ -1,5 +1,6 @@
 package com.ywr.waypoint.core.ssh
 
+import com.ywr.waypoint.core.base.tx
 import org.apache.sshd.common.NamedResource
 import org.apache.sshd.common.config.keys.FilePasswordProvider
 import org.apache.sshd.common.config.keys.KeyUtils
@@ -43,9 +44,9 @@ object SshKeys {
         val pairs = try {
             SecurityUtils.loadKeyPairIdentities(null, NamedResource.ofName("key"), privateKey.inputStream(), pw)
         } catch (e: Exception) {
-            throw IllegalArgumentException("私钥解析失败：${e.message ?: e.javaClass.simpleName}", e)
+            throw IllegalArgumentException(tx(R.string.ssh_failed_to_parse_the_private_key, e.message ?: e.javaClass.simpleName), e)
         }
-        return pairs?.firstOrNull() ?: throw IllegalArgumentException("没有识别出私钥（支持 OpenSSH / PEM 格式）")
+        return pairs?.firstOrNull() ?: throw IllegalArgumentException(tx(R.string.ssh_no_private_key_recognised_openssh_pem))
     }
 
     fun publicKeyLine(kp: KeyPair, comment: String = ""): String =
@@ -153,9 +154,9 @@ object SshKeys {
     ): ImportedKey {
         SshEnvironment.ensureInitialized()
         val format = detectFormat(data)
-            ?: throw IllegalArgumentException("没有识别出私钥（支持 OpenSSH / PEM / PuTTY PPK 格式）")
+            ?: throw IllegalArgumentException(tx(R.string.ssh_no_private_key_recognised_openssh_pem_2))
         if (isEncrypted(data) && (passphrase == null || passphrase.isEmpty())) {
-            throw IllegalArgumentException("这把私钥有口令保护，请输入口令")
+            throw IllegalArgumentException(tx(R.string.ssh_this_private_key_is_passphrase_protected))
         }
         val kp = when (format) {
             Format.Ppk -> parsePpk(data, passphrase)
@@ -171,13 +172,13 @@ object SshKeys {
         } catch (e: Exception) {
             val detail = e.message ?: e.javaClass.simpleName
             val hint = if (detail.contains("Argon2", true)) {
-                "（加密的 PPK v3 用 Argon2 派生密钥，本应用未内置；请在 PuTTYgen 里导出为 OpenSSH 格式或去掉口令后再导入）"
+                tx(R.string.ssh_encrypted_ppk_v3_derives_its_key)
             } else {
                 ""
             }
-            throw IllegalArgumentException("PPK 解析失败：$detail$hint", e)
+            throw IllegalArgumentException(tx(R.string.ssh_failed_to_parse_the_ppk, detail, hint), e)
         }
-        return pairs?.firstOrNull() ?: throw IllegalArgumentException("PPK 里没有找到私钥")
+        return pairs?.firstOrNull() ?: throw IllegalArgumentException(tx(R.string.ssh_no_private_key_found_in_the))
     }
 
     fun info(kp: KeyPair, comment: String = ""): KeyInfo = KeyInfo(
