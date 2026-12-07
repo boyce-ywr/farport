@@ -77,3 +77,11 @@
 决定：不留 Shizuku 依赖，只保留 `ShellBridge` 抽象；将来要 `/Android/data` 级访问时再作为可选增强。
 
 理由：Shizuku 只给 shell(uid 2000) 权限，收益仅限别的应用私有目录，代价是用户要装第二个 App + 无线调试配对，且它一挂文件管理就残废。
+## D13 M2 追加的决策（M2 交付时确认）
+
+- **SAF 不进 300 ms 红线**：SAF 授权目录 1 万条目约 1.05 s，这是系统文档提供方的固有开销，不是我们的实现问题。红线只约束「本机直读」与「SFTP」，SAF 目标是 ≤ 1.5 s。
+- **保留 `QUERY_ALL_PACKAGES`**：仅用于 APK 详情页比对「已装版本/覆盖安装」。本项目侧载分发，不涉及 Play 的该权限审核；仍然只读包元数据，不上传。
+- **加密 PPK v3 不支持**：导入加密 PPK v3 时明确报错并提示改用 OpenSSH/PEM；不静默失败。
+- **SSH 连接共享**：SFTP 与终端复用同一条 `SshConnection`（M1 的 `SshShellSession` 构造函数与测试未变），不再为 SFTP 单独建连。
+- **SAF 后端用 `DocumentsContract`** 而非 `DocumentFile`（性能原因），`DocumentFile` 只保留兼容路径。
+- 已知待真机复测：真实刷新率下的按键延迟、滚动惯性、远控帧率——redroid 只有 15 Hz。
