@@ -34,7 +34,7 @@ class Framebuffer(width: Int, height: Int) {
 
     private val dirty = ArrayList<Rect>()
 
-    fun resize(w: Int, h: Int) = synchronized(lock) {
+    fun resize(w: Int, h: Int): Unit = synchronized(lock) {
         if (w == width && h == height) return
         val old = pixels
         val oldW = width
