@@ -43,6 +43,7 @@ import com.ywr.waypoint.data.Protocol
 import com.ywr.waypoint.feature.files.FilesScreen
 import com.ywr.waypoint.feature.files.StorageAccess
 import com.ywr.waypoint.feature.files.StorageAccessCard
+import com.ywr.waypoint.feature.files.inAppTextMenu
 import com.ywr.waypoint.feature.terminal.TerminalScreen
 import com.ywr.waypoint.session.ActiveSession
 import com.ywr.waypoint.ui.GrantedTree
@@ -191,7 +192,8 @@ private fun WaypointRoot(app: WaypointApp) {
         screen = (screen as? Screen.Keys)?.returnTo ?: Screen.Home
     }
 
-    val inset = Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing)
+    // inAppTextMenu：全应用的文字选择菜单只留 剪切/复制/粘贴/全选，不出现把文字交给其它应用的入口
+    val inset = Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing).inAppTextMenu()
     when (val s = screen) {
         Screen.Home -> Box(inset) {
             HomeScreen(

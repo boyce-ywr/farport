@@ -1,5 +1,7 @@
 package com.ywr.waypoint.feature.files.preview
 
+import android.os.SystemClock
+import android.util.Log
 import androidx.compose.foundation.background
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Box
@@ -15,6 +17,8 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.text.selection.DisableSelection
+import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -28,6 +32,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -106,8 +111,11 @@ private class TextPager(
     private val language: CodeLanguage?,
     private val colors: SyntaxColors,
     private val scope: CoroutineScope,
+    /** 开始打开文件的时刻；第一页可用时打一行耗时日志（验收「大文件秒开」用）。 */
+    private val openedAtNs: Long,
 ) {
     val pages = mutableStateMapOf<Int, UiPage>()
+    private var firstPageLogged = false
     private val loading = HashSet<Int>()
 
     /** 每页开头的高亮状态：顺序往下读时由上一页算出来，保证跨页的块注释/多行字符串着色正确。 */
@@ -121,6 +129,10 @@ private class TextPager(
                     val state = startState[page] ?: SyntaxHighlighter.INITIAL
                     val (ui, end) = withContext(Dispatchers.IO) { build(page, state) }
                     if (ui.lines.isNotEmpty()) {
+                        if (page == 0 && !firstPageLogged) {
+                            firstPageLogged = true
+                            Log.i("WpFiles", "text firstPage=${(SystemClock.elapsedRealtimeNanos() - openedAtNs) / 1_000_000}ms size=${doc.size}")
+                        }
                         pages[page] = ui
                         if (ui.lines.size == TextDocument.PAGE_SEGMENTS) startState[page + 1] = end
                         trim(page)
@@ -193,8 +205,10 @@ internal fun TextPreview(backend: FileBackend, entry: FileEntry, language: CodeL
     var encodingMenu by remember { mutableStateOf(false) }
     var gotoDialog by remember { mutableStateOf(false) }
     val listState = rememberLazyListState()
+    var openedAtNs by remember { mutableLongStateOf(SystemClock.elapsedRealtimeNanos()) }
 
     LaunchedEffect(forced) {
+        openedAtNs = SystemClock.elapsedRealtimeNanos()
         doc?.let { old -> withContext(Dispatchers.IO) { runCatching { old.close() } } }
         doc = null
         error = null
@@ -227,6 +241,9 @@ internal fun TextPreview(backend: FileBackend, entry: FileEntry, language: CodeL
             segments = d.segmentCount
             lines = d.lineCount
             complete = d.indexComplete
+            if (complete) {
+                Log.i("WpFiles", "text indexed=${(SystemClock.elapsedRealtimeNanos() - openedAtNs) / 1_000_000}ms lines=${d.lineCount} size=${d.size} encoding=${d.encoding.label}")
+            }
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
@@ -244,7 +261,7 @@ internal fun TextPreview(backend: FileBackend, entry: FileEntry, language: CodeL
         CenterMessage("正在打开…")
         return
     }
-    val pager = remember(d, style.colors.syntax) { TextPager(d, language, style.colors.syntax, scope) }
+    val pager = remember(d, style.colors.syntax) { TextPager(d, language, style.colors.syntax, scope, openedAtNs) }
     LaunchedEffect(segments) { pager.invalidateTail(segments) }
 
     Column(Modifier.fillMaxSize()) {
@@ -303,6 +320,8 @@ internal fun TextPreview(backend: FileBackend, entry: FileEntry, language: CodeL
             // 不换行模式：整个列表放进一个横向滚动容器，宽度按最长的一段估出来（等宽字体，字符数 × 字宽）
             val contentWidth = if (wrap) viewport else maxOf(viewport, gutter + charWidth * (d.longestSegmentBytes + 2) + 16.dp)
             Box(if (wrap) Modifier.fillMaxSize() else Modifier.fillMaxSize().horizontalScroll(rememberScrollState())) {
+                // 长按可以选中并复制屏幕上的文字（选区只在当前可见的这些行里有效）
+                SelectionContainer {
                 LazyColumn(state = listState, modifier = Modifier.width(contentWidth).fillMaxSize()) {
                     items(count = segments, key = { it }) { index ->
                         val page = pager.get(index / TextDocument.PAGE_SEGMENTS)
@@ -311,6 +330,8 @@ internal fun TextPreview(backend: FileBackend, entry: FileEntry, language: CodeL
                             Box(Modifier.fillMaxWidth().height(rowHeight)) // 还没读到：占位，高度和一行一样，滚动条不跳
                         } else {
                             Row(Modifier.fillMaxWidth()) {
+                                // 行号不参与选择：复制出来的只有正文
+                                DisableSelection {
                                 Text(
                                     if (page.continuation[i]) "·" else page.numbers[i].toString(),
                                     modifier = Modifier.width(gutter).padding(end = charWidth),
@@ -319,6 +340,7 @@ internal fun TextPreview(backend: FileBackend, entry: FileEntry, language: CodeL
                                     textAlign = TextAlign.End,
                                     maxLines = 1,
                                 )
+                                }
                                 Text(
                                     page.lines[i],
                                     modifier = if (wrap) Modifier.weight(1f).padding(end = 8.dp) else Modifier,
@@ -329,6 +351,7 @@ internal fun TextPreview(backend: FileBackend, entry: FileEntry, language: CodeL
                             }
                         }
                     }
+                }
                 }
             }
         }

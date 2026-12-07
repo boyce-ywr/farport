@@ -47,6 +47,7 @@ cd ~/dev/waypoint
 ./gradlew :app:assembleRelease        # 需要 keystore/release.jks + password.txt
 ```
 
-M1 终端的模块结构、验收方法与实测数据见 [docs/m1-terminal.md](docs/m1-terminal.md)。
+M1 终端的模块结构、验收方法与实测数据见 [docs/m1-terminal.md](docs/m1-terminal.md)；
+M2 文件管理、预览矩阵与密钥库见 [docs/m2-files.md](docs/m2-files.md)。
 
 工程约定、代理与依赖获取方式见 [AGENTS.md](AGENTS.md)；技术决策见 [DECISIONS.md](DECISIONS.md)；第三方代码见 [THIRD_PARTY.md](THIRD_PARTY.md)。

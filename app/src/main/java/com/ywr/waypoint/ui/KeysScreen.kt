@@ -48,6 +48,7 @@ import com.ywr.waypoint.core.ssh.SshKeys
 import com.ywr.waypoint.data.SshKeyEntry
 import com.ywr.waypoint.feature.files.LocalPickerDialog
 import com.ywr.waypoint.feature.files.StorageAccess
+import com.ywr.waypoint.feature.files.inAppTextMenu
 import com.ywr.waypoint.session.BiometricGate
 import com.ywr.waypoint.ui.theme.MonoFamily
 import kotlinx.coroutines.Dispatchers
@@ -548,7 +549,7 @@ private fun KeyDetailDialog(
         onDismissRequest = onDismiss,
         title = { Text(key.name, maxLines = 1, overflow = TextOverflow.Ellipsis) },
         text = {
-            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Column(Modifier.verticalScroll(rememberScrollState()).inAppTextMenu(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 Text(key.typeLabel + if (key.encrypted) " · 私钥有口令" else " · 私钥没有口令", style = MaterialTheme.typography.bodySmall, color = scheme.onSurfaceVariant)
                 Text("指纹", style = MaterialTheme.typography.bodySmall, color = scheme.onSurfaceVariant)
                 SelectionContainer { Text(key.fingerprint, style = MaterialTheme.typography.bodySmall.copy(fontFamily = MonoFamily), color = scheme.onSurface) }

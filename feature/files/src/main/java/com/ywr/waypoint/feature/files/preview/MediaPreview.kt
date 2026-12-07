@@ -64,9 +64,10 @@ private class ReaderDataSource(private val reader: RandomReader) : MediaDataSour
  * 视频 / 音频预览。
  *
  * **为什么用系统的 `MediaPlayer` 而不是 Media3(ExoPlayer)**：体积。`MediaPlayer` 在系统框架里，
- * 对 APK 是 0 字节；Media3 的 exoplayer + ui 即使经过 R8 也要 1.2–1.6 MB（估算，未实测），相当于整个 App 目前体积的一半以上、
- * 15 MB 预算的一成。本应用只需要「点开、播放/暂停、拖动」，不需要自适应码率、DRM、播放列表，
- * 平台解码器覆盖的 MP4/MKV/WebM/MP3/AAC/FLAC/Ogg/Opus/WAV 已经够用；将来要字幕轨、倍速、流媒体协议再换。
+ * 对 APK 是 0 字节；Media3 实测（media3-exoplayer + media3-ui 1.11.1，R8 之后）让 release 包
+ * 从 2.55 MB 涨到 3.41 MB，**+0.86 MB**，相当于整个 App 的三分之一。本应用只需要「点开、播放/暂停、拖动」，
+ * 不需要自适应码率、DRM、播放列表；平台解码器覆盖的 MP4/MKV/WebM/MP3/AAC/FLAC/Ogg/Opus/WAV 已经够用，
+ * 而且 `MediaDataSource` 让 SFTP/SAF 上的文件也能边读边播。将来要字幕轨、倍速、流媒体协议再换。
  */
 @Composable
 internal fun MediaPreview(request: PreviewRequest) {

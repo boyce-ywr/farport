@@ -10,6 +10,8 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.contextmenu.data.TextContextMenuKeys
+import androidx.compose.foundation.text.contextmenu.modifier.filterTextContextMenuComponents
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -121,4 +123,17 @@ internal fun Modifier.pinchZoom(onZoom: (factor: Float) -> Unit, onEnd: () -> Un
         }
         if (zoomed) onEnd()
     }
+}
+
+/**
+ * 这棵子树里，文字选中后的菜单只保留 剪切 / 复制 / 粘贴 / 全选。
+ *
+ * 默认菜单会带上平台的「智能文本操作」（选中日期、网址、电话，多出一个按钮把内容交给日历 / 浏览器 / 拨号盘）
+ * 和别的应用注册的「处理文字」入口（翻译之类）。文件管理里的一切都应该留在应用内，所以用白名单滤掉。
+ * 对话框是独立的窗口，需要在对话框内容上单独再加一次。
+ */
+fun Modifier.inAppTextMenu(): Modifier = filterTextContextMenuComponents { component ->
+    val key = component.key
+    key == TextContextMenuKeys.CopyKey || key == TextContextMenuKeys.SelectAllKey ||
+        key == TextContextMenuKeys.CutKey || key == TextContextMenuKeys.PasteKey
 }

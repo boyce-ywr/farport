@@ -91,7 +91,7 @@ internal fun NameDialog(
                     isError = problem != null,
                     keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
                     keyboardActions = KeyboardActions(onDone = { submit() }),
-                    modifier = Modifier.fillMaxWidth().focusRequester(focus),
+                    modifier = Modifier.fillMaxWidth().focusRequester(focus).inAppTextMenu(),
                 )
                 if (problem != null) {
                     Text(problem, modifier = Modifier.padding(top = 6.dp), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
@@ -204,7 +204,7 @@ internal fun PropertiesDialog(backend: FileBackend, entry: FileEntry, onDismiss:
         title = { Text(fresh.name, maxLines = 2, overflow = TextOverflow.Ellipsis) },
         text = {
             SelectionContainer {
-                Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Column(Modifier.verticalScroll(rememberScrollState()).inAppTextMenu(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     PropertyRow("位置", "${backend.displayName}  ${PosixPath.parent(fresh.path) ?: "/"}")
                     PropertyRow("类型", if (fresh.isDirectory) "文件夹" else FileKinds.of(fresh).label + fresh.extension.let { if (it.isEmpty()) "" else "（.$it）" })
                     if (fresh.isDirectory) {

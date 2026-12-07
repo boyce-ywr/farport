@@ -329,6 +329,9 @@ class FileTab internal constructor(val backend: FileBackend, private val workspa
 
     private class LoadProbe(val startNs: Long, val count: Int, val listMs: Long, val sortMs: Long, val path: String)
 
+    /** 列表此刻是否在屏幕上（由界面维护）。被预览盖住时的后台刷新不计「首屏耗时」。 */
+    internal var listAttached = false
+
     val selecting: Boolean get() = selection.isNotEmpty()
 
     internal fun start(initialPath: String?) {
@@ -413,7 +416,7 @@ class FileTab internal constructor(val backend: FileBackend, private val workspa
                 listState = LazyListState(restoreIndex.coerceIn(0, (arranged.size - 1).coerceAtLeast(0)), keepOffset)
                 connectStep = null
                 loading = false
-                probe = LoadProbe(startNs, list.size, listMs, sortMs, target)
+                probe = if (listAttached) LoadProbe(startNs, list.size, listMs, sortMs, target) else null
                 // 选中的东西如果已经不在了就去掉
                 if (selection.isNotEmpty()) {
                     val alive = list.associateBy { it.path }

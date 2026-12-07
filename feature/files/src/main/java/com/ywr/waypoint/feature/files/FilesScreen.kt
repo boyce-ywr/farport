@@ -33,6 +33,7 @@ import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -91,7 +92,7 @@ fun FilesScreen(
         }
     }
 
-    BoxWithConstraints(modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
+    BoxWithConstraints(modifier.fillMaxSize().background(MaterialTheme.colorScheme.background).inAppTextMenu()) {
         val twoPane = maxWidth >= TWO_PANE_MIN_WIDTH
         val preview = workspace.previews.lastOrNull()
         Column(Modifier.fillMaxSize()) {
@@ -653,6 +654,10 @@ internal fun FileList(
     val calendar = remember { Calendar.getInstance() }
     val now = remember(list) { System.currentTimeMillis() }
     val selecting = alwaysSelecting || tab.selecting
+    DisposableEffect(tab) {
+        tab.listAttached = true
+        onDispose { tab.listAttached = false }
+    }
     LazyColumn(
         state = tab.listState,
         modifier = Modifier.fillMaxSize().drawWithContent {
@@ -845,7 +850,8 @@ private fun StatusBar(tab: FileTab) {
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
         )
-        val right = buildString {
+        // 多选时把整行让给选中信息
+        val right = if (tab.selecting) "" else buildString {
             tab.space?.let { append("可用 ${Formats.size(it.freeBytes)} / ${Formats.size(it.totalBytes)}") }
             tab.lastLoad?.let {
                 if (isNotEmpty()) append("  ·  ")
