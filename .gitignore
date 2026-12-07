@@ -29,4 +29,9 @@ password.txt
 Thumbs.db
 
 # FreeRDP 交叉编译产物（体积大、可复现，见 third_party/freerdp/README.md）
-third_party/freerdp/out/
+third_party/freerdp/out/*
+!third_party/freerdp/out/jniLibs/
+third_party/freerdp/out/jniLibs/*
+!third_party/freerdp/out/jniLibs/arm64-v8a/
+third_party/freerdp/out/jniLibs/arm64-v8a/*
+!third_party/freerdp/out/jniLibs/arm64-v8a/libwaypoint-rdp.so
