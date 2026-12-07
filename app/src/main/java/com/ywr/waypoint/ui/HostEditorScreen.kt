@@ -12,6 +12,8 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.text.selection.SelectionContainer
@@ -31,6 +33,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
@@ -149,12 +152,18 @@ fun HostEditorScreen(
         }
         OutlinedTextField(user, { user = it }, label = { Text("用户名") }, singleLine = true, modifier = Modifier.fillMaxWidth())
 
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            RadioButton(auth == AuthMethod.Password, { auth = AuthMethod.Password })
-            Text("密码", color = MaterialTheme.colorScheme.onSurface)
-            Spacer(Modifier.width(16.dp))
-            RadioButton(auth == AuthMethod.PublicKey, { auth = AuthMethod.PublicKey })
-            Text("公钥", color = MaterialTheme.colorScheme.onSurface)
+        Row(Modifier.selectableGroup(), verticalAlignment = Alignment.CenterVertically) {
+            for ((method, label) in listOf(AuthMethod.Password to "密码", AuthMethod.PublicKey to "公钥")) {
+                Row(
+                    Modifier
+                        .selectable(auth == method, role = Role.RadioButton) { auth = method }
+                        .padding(end = 20.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    RadioButton(auth == method, onClick = null, modifier = Modifier.padding(12.dp))
+                    Text(label, color = MaterialTheme.colorScheme.onSurface)
+                }
+            }
         }
 
         if (auth == AuthMethod.Password) {

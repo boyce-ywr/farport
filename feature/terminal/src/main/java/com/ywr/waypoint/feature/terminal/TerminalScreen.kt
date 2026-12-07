@@ -146,6 +146,7 @@ fun TerminalScreen(
             fontSize = fontSizeSp.sp,
             state = viewState,
             modifier = Modifier.weight(1f).fillMaxWidth().padding(horizontal = 2.dp),
+            onBack = onBack,
         )
 
         KeyBar(input, fontFamily, onPaste = ::pasteFromClipboard, onKeyboard = viewState::showKeyboard)

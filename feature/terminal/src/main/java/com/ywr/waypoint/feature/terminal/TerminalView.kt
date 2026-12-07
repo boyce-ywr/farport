@@ -76,6 +76,8 @@ fun TerminalView(
     fontSize: TextUnit,
     state: TerminalViewState,
     modifier: Modifier = Modifier,
+    /** 硬件/导航栏 Back 键。Compose 默认会把 Back 当成「焦点退出」吃掉第一次按键，所以这里自己处理。 */
+    onBack: (() -> Unit)? = null,
 ) {
     val density = LocalDensity.current
     val resolver = LocalFontFamilyResolver.current
@@ -193,7 +195,15 @@ fun TerminalView(
         modifier
             .onSizeChanged { viewSize = it }
             .onPreviewKeyEvent { ev ->
-                if (ev.type == KeyEventType.KeyDown) input.onKeyDown(ev.nativeKeyEvent) else false
+                val native = ev.nativeKeyEvent
+                when {
+                    native.keyCode == android.view.KeyEvent.KEYCODE_BACK && onBack != null -> {
+                        if (ev.type == KeyEventType.KeyUp && !native.isCanceled) onBack()
+                        true
+                    }
+                    ev.type == KeyEventType.KeyDown -> input.onKeyDown(native)
+                    else -> false
+                }
             }
             .terminalTextInput(input)
             .focusRequester(focusRequester)

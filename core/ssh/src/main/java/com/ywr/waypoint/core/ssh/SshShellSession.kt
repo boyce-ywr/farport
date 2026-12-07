@@ -144,7 +144,7 @@ class SshShellSession(
                 val exit = channel.exitStatus
                 _state.value = SessionState.Disconnected(
                     when {
-                        exit == null -> if (session.isOpen) "远端关闭了终端" else "连接已断开"
+                        exit == null -> if (session.isOpen) "远端关闭了终端" else "网络中断或服务端断开"
                         exit == 0 -> null
                         else -> "远端 shell 退出（code $exit）"
                     },
