@@ -114,9 +114,6 @@ private class TerminalInputConnection(view: View, private val input: TerminalInp
     override fun sendKeyEvent(event: KeyEvent): Boolean {
         if (event.action == KeyEvent.ACTION_DOWN) {
             if (input.onKeyDown(event)) return true
-        } else if (event.action == KeyEvent.ACTION_MULTIPLE && event.keyCode == KeyEvent.KEYCODE_UNKNOWN) {
-            event.characters?.let { input.commitText(it) }
-            return true
         } else if (event.action == KeyEvent.ACTION_UP) {
             return true
         }

@@ -19,7 +19,8 @@ android {
             }
         }
         ndk {
-            abiFilters += "arm64-v8a"
+            // x86_64 只给 debug/redroid 联调用，App 的 release 包按 abiFilters 只打 arm64-v8a
+            abiFilters += listOf("arm64-v8a", "x86_64")
         }
     }
 

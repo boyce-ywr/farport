@@ -12,8 +12,8 @@ android {
         applicationId = "com.ywr.waypoint"
         minSdk = 26
         targetSdk = 36
-        versionCode = 1
-        versionName = "0.1.0-m0"
+        versionCode = 2
+        versionName = "0.2.0-m1"
 
         ndk {
             abiFilters += "arm64-v8a"   // 体积预算：只出 arm64
@@ -25,8 +25,10 @@ android {
         buildConfig = true
     }
 
+    // 口令从 keystore/password.txt 读，不进仓库（见 .gitignore）。
+    // 本机没有 keystore 时 release 不签名（产出 app-release-unsigned.apk，只用于量体积）。
+    val releaseKeystore = file("../keystore/release.jks")
     signingConfigs {
-        // 口令从 keystore/password.txt 读，不进仓库（见 .gitignore）
         create("release") {
             val pw = file("../keystore/password.txt")
                 .takeIf { it.exists() }?.readText()?.trim().orEmpty()
@@ -40,6 +42,9 @@ android {
     buildTypes {
         debug {
             isMinifyEnabled = false
+            // 只给 debug 加 x86_64：redroid 靶机是 x86_64，本地 PTY 的 JNI 库要能直接加载。
+            // release 仍只出 arm64-v8a（D4）。
+            ndk { abiFilters += "x86_64" }
         }
         release {
             isMinifyEnabled = true
@@ -48,7 +53,7 @@ android {
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro",
             )
-            signingConfig = signingConfigs.getByName("release")
+            if (releaseKeystore.exists()) signingConfig = signingConfigs.getByName("release")
         }
     }
 
@@ -67,12 +72,18 @@ android {
 }
 
 dependencies {
+    implementation(project(":core:session"))
+    implementation(project(":core:ssh"))
+    implementation(project(":core:creds"))
+    implementation(project(":feature:terminal"))
+
     val composeBom = platform("androidx.compose:compose-bom:2026.09.00")
     implementation(composeBom)
 
     implementation("androidx.compose.ui:ui")
     implementation("androidx.compose.ui:ui-tooling-preview")
     implementation("androidx.compose.material3:material3")
+    implementation("androidx.compose.foundation:foundation")
     implementation("androidx.compose.material:material-icons-core")
     implementation("androidx.activity:activity-compose:1.13.0")
     implementation("androidx.lifecycle:lifecycle-runtime-compose:2.9.4")

@@ -9,7 +9,7 @@
 
 | 文件 | 改动 | 原因 |
 | --- | --- | --- |
-| `build.gradle.kts` | 重写构建脚本（Groovy → KTS，去掉 maven-publish，只编 arm64-v8a，固定 NDK） | 接入本仓库的 AGP 9 / compileSdk 37 工程 |
+| `build.gradle.kts` | 重写构建脚本（Groovy → KTS，去掉 maven-publish，只编 arm64-v8a + x86_64（后者仅 debug 联调用），固定 NDK） | 接入本仓库的 AGP 9 / compileSdk 37 工程 |
 | `TerminalEmulator.java` | `TERMINAL_TRANSCRIPT_ROWS_MAX` 50000 → 200000 | 产品要求 scrollback 上限 20 万行 |
 | `TerminalBuffer.java` `resize()` | 列数变化的慢路径里只预分配屏幕行，transcript 行改为按需分配 | 上游会一次性 `new` 出全部 `totalRows` 行，20 万行 × 80 列约 160 MB，旋转屏幕即 OOM |
 | `TerminalBuffer.java` `setLineWrap()` | 改用 `allocateFullLineIfNecessary()` | 配合上一条的按需分配 |
