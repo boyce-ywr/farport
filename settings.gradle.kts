@@ -21,6 +21,7 @@ dependencyResolutionManagement {
 
 rootProject.name = "waypoint"
 include(":app")
+include(":core:base")
 include(":core:session")
 include(":core:ssh")
 include(":core:creds")
@@ -31,3 +32,4 @@ include(":feature:terminal")
 include(":feature:files")
 include(":feature:remote")
 include(":third_party:termux-terminal")
+include(":testing")
