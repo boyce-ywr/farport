@@ -4,8 +4,10 @@
 
 | 名称 | 用途 | 版本/来源 | 许可证 | 处理方式 |
 | --- | --- | --- | --- | --- |
-| termux/termux-app · `terminal-emulator` | VT100/xterm 解析层 | 待 fork 时固定 commit | Apache-2.0 | fork 进 `third_party/termux-terminal`，保留 LICENSE 与 NOTICE，改动写清 |
-| Apache MINA sshd | SSH / SFTP | 依赖坐标形式引入 | Apache-2.0 | 直接依赖 |
+| termux/termux-app · `terminal-emulator` | VT100/xterm 解析层 + PTY JNI | commit `8629e632fcb9`（2026-09-26） | Apache-2.0 | fork 进 `third_party/termux-terminal`，保留 LICENSE 与 NOTICE，改动见该目录 `FORK.md` |
+| Apache MINA sshd | SSH / SFTP | `org.apache.sshd:sshd-core:2.20.1`（含 sshd-common） | Apache-2.0 | 直接依赖（`:core:ssh`）；R8 整包 keep，release 体积影响见 PR |
+| net.i2p.crypto eddsa | ed25519 签名/密钥（MINA 通过它支持 ssh-ed25519） | `net.i2p.crypto:eddsa:0.3.0` | CC0-1.0 | 直接依赖（`:core:ssh`），约 60 KB；选它而不是 BouncyCastle 是为了体积 |
+| SLF4J API / jcl-over-slf4j | MINA 的日志门面（无绑定，运行时为 NOP） | `org.slf4j:slf4j-api:1.7.36`、`jcl-over-slf4j:1.7.36`（随 MINA 传递） | MIT / Apache-2.0 | 传递依赖 |
 | FreeRDP | RDP 协议栈（JNI） | 3.x | Apache-2.0 | M3 再引入，产物按需下载 |
 | JetBrains Mono | 终端等宽字体 | 待引入 | OFL-1.1 | 子集化后打包，保留许可证 |
 | Haven（`sh.haven.app`） | **仅行为参考** | 5.94.92 反编译研究 | 未确认 | **不复制任何代码进仓库**，仅在 docs/ 里记录行为结论 |

@@ -1,0 +1,269 @@
+package com.ywr.waypoint.feature.terminal
+
+import android.view.inputmethod.InputMethodManager
+import androidx.compose.foundation.focusable
+import androidx.compose.foundation.gestures.Orientation
+import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.gestures.rememberScrollableState
+import androidx.compose.foundation.gestures.scrollable
+import androidx.compose.foundation.layout.Box
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.Stable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
+import androidx.compose.ui.graphics.nativeCanvas
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalFontFamilyResolver
+import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.resolveAsTypeface
+import androidx.compose.ui.unit.IntSize
+import androidx.compose.ui.unit.TextUnit
+import com.termux.terminal.TerminalEmulator
+import kotlin.math.floor
+
+/** 终端视图的 UI 状态：滚动位置与选区。跨重组保留，跟会话走。 */
+@Stable
+class TerminalViewState {
+    /** 从底部往上卷的像素数，0 = 贴底跟随输出。 */
+    var scrollPx by mutableFloatStateOf(0f)
+    var selection by mutableStateOf<Selection?>(null)
+
+    internal var requestKeyboard: (() -> Unit)? = null
+
+    /** 弹出软键盘（快捷条上的「键盘」按钮调用）。 */
+    fun showKeyboard() {
+        requestKeyboard?.invoke()
+    }
+
+    fun selectedText(controller: TerminalController): String? {
+        val s = selection ?: return null
+        return synchronized(controller.lock) {
+            controller.emulator.getSelectedText(s.startCol, s.startRow, s.endCol, s.endRow)
+        }
+    }
+}
+
+/**
+ * 自绘终端：Compose Canvas + 原生 Paint 画字，手势滚动（含惯性），长按选区，点按弹键盘。
+ * 备用屏（vim/less）里滚动手势换成方向键；程序开了鼠标跟踪时换成滚轮事件。
+ */
+@Composable
+fun TerminalView(
+    controller: TerminalController,
+    input: TerminalInput,
+    palette: TerminalPalette,
+    fontFamily: FontFamily,
+    fontSize: TextUnit,
+    state: TerminalViewState,
+    modifier: Modifier = Modifier,
+    /** 硬件/导航栏 Back 键。Compose 默认会把 Back 当成「焦点退出」吃掉第一次按键，所以这里自己处理。 */
+    onBack: (() -> Unit)? = null,
+) {
+    val density = LocalDensity.current
+    val resolver = LocalFontFamilyResolver.current
+    val typeface by remember(fontFamily, resolver) { resolver.resolveAsTypeface(fontFamily) }
+    val textPx = with(density) { fontSize.toPx() }
+    val renderer = remember(typeface, textPx) { TerminalRenderer(typeface, textPx) }
+    val view = LocalView.current
+    val haptics = LocalHapticFeedback.current
+    val focusRequester = remember { FocusRequester() }
+    var viewSize by remember { mutableStateOf(IntSize.Zero) }
+
+    fun maxScrollPx(): Float = synchronized(controller.lock) {
+        controller.emulator.screen.activeTranscriptRows * renderer.cellHeight
+    }
+
+    DisposableEffect(controller, input, renderer) {
+        controller.onScreenUpdate = { scrolled ->
+            if (state.scrollPx > 0f && scrolled > 0) {
+                state.scrollPx = (state.scrollPx + scrolled * renderer.cellHeight).coerceAtMost(maxScrollPx())
+            }
+            state.selection?.let { sel ->
+                if (scrolled > 0) state.selection = sel.copy(startRow = sel.startRow - scrolled, endRow = sel.endRow - scrolled)
+            }
+        }
+        input.onUserInput = {
+            state.scrollPx = 0f
+            state.selection = null
+        }
+        state.requestKeyboard = {
+            focusRequester.requestFocus()
+            view.post {
+                view.context.getSystemService(InputMethodManager::class.java)?.showSoftInput(view, 0)
+            }
+        }
+        onDispose {
+            controller.onScreenUpdate = null
+            input.onUserInput = null
+            state.requestKeyboard = null
+        }
+    }
+
+    LaunchedEffect(renderer, viewSize) {
+        if (viewSize.width > 0 && viewSize.height > 0) {
+            val cols = (viewSize.width / renderer.cellWidth).toInt()
+            val rows = (viewSize.height / renderer.cellHeight).toInt()
+            controller.onViewSize(cols, rows, renderer.cellWidth.toInt(), renderer.cellHeight.toInt())
+            state.scrollPx = state.scrollPx.coerceIn(0f, maxScrollPx())
+        }
+    }
+
+    LaunchedEffect(Unit) { focusRequester.requestFocus() }
+
+    // 备用屏/鼠标模式下把滚动折算成按键的余量
+    val altAccum = remember { floatArrayOf(0f) }
+    val scrollState = rememberScrollableState { delta ->
+        val alt: Boolean
+        val mouse: Boolean
+        synchronized(controller.lock) {
+            alt = controller.emulator.isAlternateBufferActive
+            mouse = controller.emulator.isMouseTrackingActive
+        }
+        if (alt || mouse) {
+            altAccum[0] += delta
+            val h = renderer.cellHeight
+            while (altAccum[0] >= h || altAccum[0] <= -h) {
+                val up = altAccum[0] > 0
+                altAccum[0] += if (up) -h else h
+                if (mouse) {
+                    synchronized(controller.lock) {
+                        controller.emulator.sendMouseEvent(
+                            if (up) TerminalEmulator.MOUSE_WHEELUP_BUTTON else TerminalEmulator.MOUSE_WHEELDOWN_BUTTON,
+                            controller.columns / 2 + 1, controller.rows / 2 + 1, true,
+                        )
+                    }
+                } else {
+                    input.sendKey(if (up) android.view.KeyEvent.KEYCODE_DPAD_UP else android.view.KeyEvent.KEYCODE_DPAD_DOWN)
+                }
+            }
+            delta
+        } else {
+            val old = state.scrollPx
+            val new = (old + delta).coerceIn(0f, maxScrollPx())
+            state.scrollPx = new
+            new - old
+        }
+    }
+
+    fun cellAt(pos: Offset): Pair<Int, Int> {
+        val col = (pos.x / renderer.cellWidth).toInt().coerceIn(0, controller.columns - 1)
+        val transcript = synchronized(controller.lock) { controller.emulator.screen.activeTranscriptRows }
+        val row = floor((pos.y - state.scrollPx) / renderer.cellHeight).toInt().coerceIn(-transcript, controller.rows - 1)
+        return col to row
+    }
+
+    fun wordAt(col: Int, row: Int): Selection = synchronized(controller.lock) {
+        val screen = controller.emulator.screen
+        val line = screen.allocateFullLineIfNecessary(screen.externalToInternalRow(row))
+        fun isWord(c: Int): Boolean {
+            if (c < 0 || c >= controller.columns) return false
+            val idx = line.findStartOfColumn(c)
+            return idx < line.spaceUsed && line.mText[idx] != ' '
+        }
+        if (!isWord(col)) return@synchronized Selection(col, row, col, row)
+        var a = col
+        var b = col
+        while (isWord(a - 1)) a--
+        while (isWord(b + 1)) b++
+        Selection(a, row, b, row)
+    }
+
+    val selectingFromLongPress = remember { booleanArrayOf(false) }
+    val anchor = remember { intArrayOf(0, 0) }
+
+    Box(
+        modifier
+            .onSizeChanged { viewSize = it }
+            .onPreviewKeyEvent { ev ->
+                val native = ev.nativeKeyEvent
+                when {
+                    native.keyCode == android.view.KeyEvent.KEYCODE_BACK && onBack != null -> {
+                        if (ev.type == KeyEventType.KeyUp && !native.isCanceled) onBack()
+                        true
+                    }
+                    ev.type == KeyEventType.KeyDown -> input.onKeyDown(native)
+                    else -> false
+                }
+            }
+            .terminalTextInput(input)
+            .focusRequester(focusRequester)
+            .focusable()
+            .scrollable(scrollState, Orientation.Vertical)
+            .pointerInput(renderer, controller) {
+                detectTapGestures(
+                    onTap = { pos ->
+                        if (selectingFromLongPress[0]) {
+                            selectingFromLongPress[0] = false
+                            return@detectTapGestures
+                        }
+                        if (state.selection != null) {
+                            state.selection = null
+                            return@detectTapGestures
+                        }
+                        val mouse = synchronized(controller.lock) { controller.emulator.isMouseTrackingActive }
+                        if (mouse) {
+                            val (c, r) = cellAt(pos)
+                            if (r >= 0) synchronized(controller.lock) {
+                                controller.emulator.sendMouseEvent(TerminalEmulator.MOUSE_LEFT_BUTTON, c + 1, r + 1, true)
+                                controller.emulator.sendMouseEvent(TerminalEmulator.MOUSE_LEFT_BUTTON, c + 1, r + 1, false)
+                            }
+                        }
+                        state.showKeyboard()
+                    },
+                )
+            }
+            .pointerInput(renderer, controller) {
+                detectDragGesturesAfterLongPress(
+                    onDragStart = { pos ->
+                        selectingFromLongPress[0] = true
+                        val (c, r) = cellAt(pos)
+                        val w = wordAt(c, r)
+                        anchor[0] = w.startCol
+                        anchor[1] = w.startRow
+                        state.selection = w
+                        haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                    },
+                    onDrag = { change, _ ->
+                        change.consume()
+                        val (c, r) = cellAt(change.position)
+                        state.selection = Selection.of(anchor[0], anchor[1], c, r)
+                    },
+                )
+            }
+            .drawBehind {
+                // 读 version：输出变化只触发重绘，不触发重组
+                controller.version
+                val sp = state.scrollPx
+                val sel = state.selection
+                drawIntoCanvas { canvas ->
+                    synchronized(controller.lock) {
+                        renderer.draw(
+                            canvas.nativeCanvas, controller.emulator, palette, sp,
+                            size.width.toInt(), size.height.toInt(), sel, showCursor = true,
+                        )
+                    }
+                }
+                controller.onFrameDrawn()
+            },
+    )
+}
