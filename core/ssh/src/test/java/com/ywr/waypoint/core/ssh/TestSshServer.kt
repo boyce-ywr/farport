@@ -1,0 +1,85 @@
+package com.ywr.waypoint.core.ssh
+
+import org.apache.sshd.common.config.keys.KeyUtils
+import org.apache.sshd.common.keyprovider.KeyPairProvider
+import org.apache.sshd.server.Environment
+import org.apache.sshd.server.ExitCallback
+import org.apache.sshd.server.SshServer
+import org.apache.sshd.server.channel.ChannelSession
+import org.apache.sshd.server.command.Command
+import org.apache.sshd.server.shell.ShellFactory
+import java.io.InputStream
+import java.io.OutputStream
+import java.security.KeyPair
+import java.security.PublicKey
+import java.util.concurrent.CopyOnWriteArrayList
+import java.util.concurrent.LinkedBlockingQueue
+
+/**
+ * 离线 SSH 靶机：MINA 自带服务端 + 一个「回显 shell」。
+ * 收到的字节原样回写；收到 `exit\r` 以 code 0 退出；记录 PTY 尺寸与 window-change。
+ */
+class TestSshServer(
+    hostKey: KeyPair = KeyUtils.generateKeyPair(KeyPairProvider.SSH_ED25519, 256),
+    private val password: String = "s3cret",
+    private val authorizedKey: PublicKey? = null,
+) : AutoCloseable {
+    val sizes = CopyOnWriteArrayList<Pair<Int, Int>>()
+    val received = LinkedBlockingQueue<ByteArray>()
+    @Volatile var ptyType: String? = null
+
+    val server: SshServer = SshServer.setUpDefaultServer().apply {
+        host = "127.0.0.1"
+        port = 0
+        keyPairProvider = KeyPairProvider.wrap(hostKey)
+        setPasswordAuthenticator { _, pw, _ -> pw == password }
+        setPublickeyAuthenticator { _, key, _ -> authorizedKey != null && KeyUtils.compareKeys(key, authorizedKey) }
+        shellFactory = ShellFactory { EchoShell() }
+        start()
+    }
+
+    val port: Int get() = server.port
+
+    override fun close() {
+        server.stop(true)
+    }
+
+    private inner class EchoShell : Command {
+        private lateinit var input: InputStream
+        private lateinit var output: OutputStream
+        private lateinit var exit: ExitCallback
+        private var thread: Thread? = null
+
+        override fun setInputStream(`in`: InputStream) { input = `in` }
+        override fun setOutputStream(out: OutputStream) { output = out }
+        override fun setErrorStream(err: OutputStream) {}
+        override fun setExitCallback(callback: ExitCallback) { exit = callback }
+
+        override fun start(channel: ChannelSession, env: Environment) {
+            ptyType = env.env[Environment.ENV_TERM]
+            sizes += env.env[Environment.ENV_COLUMNS]!!.toInt() to env.env[Environment.ENV_LINES]!!.toInt()
+            env.addSignalListener({ _, _ ->
+                sizes += env.env[Environment.ENV_COLUMNS]!!.toInt() to env.env[Environment.ENV_LINES]!!.toInt()
+            }, org.apache.sshd.server.Signal.WINCH)
+            output.write("ready\r\n".toByteArray()); output.flush()
+            thread = Thread {
+                val buf = ByteArray(1024)
+                val line = StringBuilder()
+                try {
+                    while (true) {
+                        val n = input.read(buf)
+                        if (n < 0) break
+                        received += buf.copyOf(n)
+                        output.write(buf, 0, n); output.flush()
+                        line.append(String(buf, 0, n))
+                        if (line.endsWith("exit\r")) { exit.onExit(0); return@Thread }
+                        if (line.length > 64) line.delete(0, line.length - 8)
+                    }
+                } catch (_: Exception) {}
+                exit.onExit(0)
+            }.apply { isDaemon = true; start() }
+        }
+
+        override fun destroy(channel: ChannelSession) { thread?.interrupt() }
+    }
+}
