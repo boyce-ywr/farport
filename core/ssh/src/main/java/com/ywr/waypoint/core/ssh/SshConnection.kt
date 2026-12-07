@@ -1,0 +1,226 @@
+package com.ywr.waypoint.core.ssh
+
+import org.apache.sshd.client.channel.ClientChannelEvent
+import org.apache.sshd.client.keyverifier.ServerKeyVerifier
+import org.apache.sshd.client.session.ClientSession
+import org.apache.sshd.common.AttributeRepository
+import org.apache.sshd.common.SshException
+import org.apache.sshd.common.config.keys.KeyUtils
+import java.io.ByteArrayOutputStream
+import java.io.Closeable
+import java.io.IOException
+import java.io.OutputStream
+import java.net.ConnectException
+import java.net.NoRouteToHostException
+import java.net.SocketTimeoutException
+import java.net.UnknownHostException
+import java.security.PublicKey
+import java.time.Duration
+import java.util.EnumSet
+import java.util.concurrent.TimeoutException
+import java.util.concurrent.atomic.AtomicBoolean
+
+/**
+ * 一条到某台主机的、已认证的 SSH 连接，可被多个使用方共享：终端（shell 通道）、
+ * 文件管理（SFTP 子系统）、辅助命令（exec 通道）都在同一条 TCP 连接上各开各的通道。
+ *
+ * - 使用方通过 [acquire] 拿到一个 [Lease]，用完 `close()`；最后一个 Lease 归还时连接才真正关闭
+ * - 连接断了之后再 [acquire] 会重新连接并认证（旧 Lease 归还时不影响新连接）
+ * - 主机指纹确认、认证材料获取与 M1 的 [SshShellSession] 行为一致，只是从它里面搬到了这里
+ */
+class SshConnection(
+    val target: SshTarget,
+    private val knownHosts: KnownHosts,
+    private val interaction: SshInteraction,
+    private val authProvider: () -> SshAuth,
+    private val connectTimeout: Duration = Duration.ofSeconds(15),
+) {
+    private class Holder(val session: ClientSession) {
+        var users = 0
+    }
+
+    /** 一次使用权。[close] 幂等。 */
+    inner class Lease internal constructor(private val holder: Any, val session: ClientSession) : Closeable {
+        private val released = AtomicBoolean()
+        override fun close() {
+            if (released.compareAndSet(false, true)) release(holder as Holder)
+        }
+    }
+
+    private val connectLock = Any()
+    private val stateLock = Any()
+    private var current: Holder? = null
+    @Volatile private var closed = false
+    private var hostKeyRejected = false
+    private var onStep: (String) -> Unit = {}
+
+    /** 当前是否有一条活着的连接（不触发连接）。 */
+    val isConnected: Boolean
+        get() = synchronized(stateLock) { current?.session?.isOpen == true }
+
+    /**
+     * 阻塞直到拿到一条已认证的连接；已有活连接时直接复用，不会再弹指纹/密码。
+     * @param onStep 连接过程中的阶段文案（「认证 xxx」「等待确认主机指纹」），在调用线程上回调
+     * @throws SshConnectException 连接或认证失败，[SshConnectException.message] 是可直接展示的中文原因
+     */
+    fun acquire(onStep: (String) -> Unit = {}): Lease {
+        synchronized(connectLock) {
+            if (closed) throw SshConnectException("连接已关闭")
+            synchronized(stateLock) {
+                val h = current
+                if (h != null && h.session.isOpen && h.session.isAuthenticated) {
+                    h.users++
+                    return Lease(h, h.session)
+                }
+                if (h != null && h.users == 0) current = null
+            }
+            this.onStep = onStep
+            hostKeyRejected = false
+            var session: ClientSession? = null
+            try {
+                onStep("连接 ${target.host}:${target.port}")
+                val verifier = ServerKeyVerifier { _, _, key -> verifyHostKey(key) }
+                session = SshEnvironment.client()
+                    .connect(
+                        target.username, target.host, target.port,
+                        AttributeRepository.ofKeyValuePair(SshEnvironment.SESSION_VERIFIER, verifier),
+                    )
+                    .verify(connectTimeout)
+                    .session
+
+                onStep("认证 ${target.username}")
+                val auth = authProvider()
+                try {
+                    when (auth) {
+                        is SshAuth.Password -> session.addPasswordIdentity(String(auth.password))
+                        is SshAuth.PublicKey ->
+                            session.addPublicKeyIdentity(SshKeys.parsePrivateKey(auth.privateKey, auth.passphrase))
+                    }
+                } finally {
+                    auth.wipe()
+                }
+                session.auth().verify(Duration.ofSeconds(30))
+                if (closed) throw SshConnectException("连接已关闭")
+                val holder = Holder(session).apply { users = 1 }
+                synchronized(stateLock) { current = holder }
+                return Lease(holder, session)
+            } catch (e: Exception) {
+                runCatching { session?.close(true) }
+                if (e is SshConnectException) throw e
+                throw SshConnectException(describe(e, hostKeyRejected), e)
+            } finally {
+                this.onStep = {}
+            }
+        }
+    }
+
+    private fun release(holder: Holder) {
+        val toClose = synchronized(stateLock) {
+            holder.users--
+            if (holder.users > 0) return
+            if (current === holder) current = null
+            holder.session
+        }
+        runCatching { toClose.close(true) }
+    }
+
+    /** 彻底关闭：断开当前连接，之后 [acquire] 一律失败。 */
+    fun close() {
+        closed = true
+        val s = synchronized(stateLock) { current?.session.also { current = null } }
+        runCatching { s?.close(true) }
+    }
+
+    private fun verifyHostKey(key: PublicKey): Boolean {
+        val match = knownHosts.check(target, key)
+        if (match == KnownHosts.Match.Trusted) return true
+        val previous = (match as? KnownHosts.Match.Changed)?.previous?.fingerprint
+        onStep("等待确认主机指纹")
+        val decision = interaction.confirmHostKey(
+            HostKeyRequest(target, KeyUtils.getKeyType(key), KnownHosts.fingerprintOf(key), previous),
+        )
+        return when (decision) {
+            HostKeyDecision.TrustAndSave -> {
+                knownHosts.save(target, key)
+                true
+            }
+            HostKeyDecision.TrustOnce -> true
+            HostKeyDecision.Reject -> {
+                hostKeyRejected = true
+                false
+            }
+        }
+    }
+
+    /** 把异常翻译成给用户看的一句话。 */
+    fun describe(e: Throwable): String = describe(e, false)
+
+    private fun describe(e: Throwable, hostKeyRejected: Boolean): String {
+        if (hostKeyRejected) return "主机指纹未被信任，已断开"
+        if (e is SshConnectException) return e.message ?: "连接失败"
+        val root = generateSequence(e) { it.cause }.last()
+        return when {
+            root is UnknownHostException -> "找不到主机 ${target.host}"
+            root is ConnectException -> "连接被拒绝（${target.host}:${target.port}）"
+            root is NoRouteToHostException -> "网络不可达"
+            root is SocketTimeoutException || root is TimeoutException ||
+                (e is SshException && e.message?.contains("timeout", true) == true) -> "连接超时"
+            e is IllegalArgumentException -> e.message ?: "私钥无效"
+            e.message?.contains("No more authentication methods", true) == true -> "认证失败（用户名、密码或密钥不对）"
+            else -> e.message ?: root.javaClass.simpleName
+        }
+    }
+
+    class ExecResult(val exitCode: Int?, val stdout: ByteArray, val stderr: ByteArray) {
+        val ok: Boolean get() = exitCode == 0
+        fun stdoutText(): String = String(stdout, Charsets.UTF_8)
+        fun stderrText(): String = String(stderr, Charsets.UTF_8)
+    }
+
+    /**
+     * D8 的「SSH 执行」辅助通道：在同一条连接上开一个 exec 通道跑一条命令，等它结束。
+     * 输出各自最多保留 [maxOutputBytes] 字节（超出部分丢弃），避免意外的大输出撑爆内存。
+     */
+    fun exec(
+        command: String,
+        timeout: Duration = Duration.ofSeconds(30),
+        maxOutputBytes: Int = 1 shl 20,
+    ): ExecResult = acquire().use { lease ->
+        val out = BoundedOutput(maxOutputBytes)
+        val err = BoundedOutput(maxOutputBytes)
+        lease.session.createExecChannel(command).use { ch ->
+            ch.setOut(out)
+            ch.setErr(err)
+            ch.open().verify(connectTimeout)
+            val events = ch.waitFor(EnumSet.of(ClientChannelEvent.CLOSED), timeout)
+            if (ClientChannelEvent.TIMEOUT in events) throw IOException("远端命令超时：$command")
+            ExecResult(ch.exitStatus, out.toByteArray(), err.toByteArray())
+        }
+    }
+
+    private class BoundedOutput(private val limit: Int) : OutputStream() {
+        private val buf = ByteArrayOutputStream()
+
+        @Synchronized
+        override fun write(b: Int) {
+            if (buf.size() < limit) buf.write(b)
+        }
+
+        @Synchronized
+        override fun write(b: ByteArray, off: Int, len: Int) {
+            val room = limit - buf.size()
+            if (room > 0) buf.write(b, off, minOf(len, room))
+        }
+
+        @Synchronized
+        fun toByteArray(): ByteArray = buf.toByteArray()
+    }
+
+    companion object {
+        /** 把任意字符串变成 POSIX shell 里的一个安全参数（单引号包裹）。 */
+        fun shellQuote(s: String): String = "'" + s.replace("'", "'\\''") + "'"
+    }
+}
+
+/** 连接/认证失败；[message] 可直接给用户看。 */
+class SshConnectException(message: String, cause: Throwable? = null) : IOException(message, cause)

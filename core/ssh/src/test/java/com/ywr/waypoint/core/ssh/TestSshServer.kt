@@ -35,6 +35,8 @@ class TestSshServer(
         setPasswordAuthenticator { _, pw, _ -> pw == password }
         setPublickeyAuthenticator { _, key, _ -> authorizedKey != null && KeyUtils.compareKeys(key, authorizedKey) }
         shellFactory = ShellFactory { EchoShell() }
+        // exec 通道：把命令原样写回 stdout；命令是 `fail` 时以 code 3 退出
+        setCommandFactory { _, command -> EchoCommand(command) }
         start()
     }
 
@@ -42,6 +44,23 @@ class TestSshServer(
 
     override fun close() {
         server.stop(true)
+    }
+
+    private class EchoCommand(private val command: String) : Command {
+        private lateinit var output: OutputStream
+        private lateinit var exit: ExitCallback
+
+        override fun setInputStream(`in`: InputStream) {}
+        override fun setOutputStream(out: OutputStream) { output = out }
+        override fun setErrorStream(err: OutputStream) {}
+        override fun setExitCallback(callback: ExitCallback) { exit = callback }
+
+        override fun start(channel: ChannelSession, env: Environment) {
+            output.write(command.toByteArray()); output.flush()
+            exit.onExit(if (command == "fail") 3 else 0)
+        }
+
+        override fun destroy(channel: ChannelSession) {}
     }
 
     private inner class EchoShell : Command {
