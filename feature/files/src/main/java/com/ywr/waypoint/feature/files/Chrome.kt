@@ -1,0 +1,124 @@
+package com.ywr.waypoint.feature.files
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.calculateZoom
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+
+/** 顶栏/工具条上的文字按钮，和终端状态条的 ChromeButton 同一个长相。 */
+@Composable
+internal fun ChromeAction(
+    text: String,
+    modifier: Modifier = Modifier,
+    emphasized: Boolean = false,
+    enabled: Boolean = true,
+    onClick: () -> Unit,
+) {
+    val scheme = MaterialTheme.colorScheme
+    Text(
+        text,
+        modifier = modifier
+            .clip(RoundedCornerShape(6.dp))
+            .clickable(enabled = enabled, onClick = onClick)
+            .padding(horizontal = 8.dp, vertical = 8.dp),
+        style = MaterialTheme.typography.bodyMedium,
+        color = when {
+            !enabled -> scheme.onSurfaceVariant.copy(alpha = 0.5f)
+            emphasized -> scheme.primary
+            else -> scheme.onSurface
+        },
+        maxLines = 1,
+    )
+}
+
+/** 小标签（编码、语言、只读等）。 */
+@Composable
+internal fun Tag(text: String, modifier: Modifier = Modifier, color: Color = MaterialTheme.colorScheme.onSurfaceVariant, onClick: (() -> Unit)? = null) {
+    Text(
+        text,
+        modifier = modifier
+            .clip(RoundedCornerShape(5.dp))
+            .background(MaterialTheme.colorScheme.surfaceVariant)
+            .then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier)
+            .padding(horizontal = 6.dp, vertical = 2.dp),
+        style = MaterialTheme.typography.bodySmall.copy(fontFamily = LocalFilesStyle.current.mono),
+        color = color,
+        maxLines = 1,
+        overflow = TextOverflow.Ellipsis,
+    )
+}
+
+/** 空态 / 错误态 / 加载态的居中说明。 */
+@Composable
+internal fun CenterMessage(
+    title: String,
+    modifier: Modifier = Modifier,
+    detail: String? = null,
+    isError: Boolean = false,
+    action: String? = null,
+    onAction: () -> Unit = {},
+) {
+    Box(modifier.fillMaxSize().padding(24.dp), contentAlignment = Alignment.Center) {
+        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+            Text(
+                title,
+                style = MaterialTheme.typography.bodyLarge,
+                color = if (isError) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface,
+                textAlign = TextAlign.Center,
+            )
+            if (detail != null) {
+                Text(
+                    detail,
+                    modifier = Modifier.padding(top = 6.dp),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    textAlign = TextAlign.Center,
+                )
+            }
+            if (action != null) ChromeAction(action, Modifier.padding(top = 8.dp), emphasized = true, onClick = onAction)
+        }
+    }
+}
+
+/**
+ * 双指捏合缩放，**不拦截单指滚动**：只有两根手指都按下时才消费事件，
+ * 所以可以直接套在 LazyColumn / 横向滚动容器外面（文本字号、PDF 缩放都用它）。
+ */
+internal fun Modifier.pinchZoom(onZoom: (factor: Float) -> Unit, onEnd: () -> Unit = {}): Modifier = pointerInput(Unit) {
+    awaitEachGesture {
+        awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+        var zoomed = false
+        while (true) {
+            val event = awaitPointerEvent(PointerEventPass.Initial)
+            val pressed = event.changes.count { it.pressed }
+            if (pressed >= 2) {
+                val zoom = event.calculateZoom()
+                if (zoom != 1f) {
+                    onZoom(zoom)
+                    zoomed = true
+                }
+                event.changes.forEach { it.consume() }
+            }
+            if (pressed == 0) break
+        }
+        if (zoomed) onEnd()
+    }
+}
