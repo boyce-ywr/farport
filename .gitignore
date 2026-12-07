@@ -27,3 +27,6 @@ password.txt
 # macOS / Linux 杂项
 .DS_Store
 Thumbs.db
+
+# FreeRDP 交叉编译产物（体积大、可复现，见 third_party/freerdp/README.md）
+third_party/freerdp/out/

@@ -1,0 +1,137 @@
+package com.ywr.waypoint.core.rdp
+
+import java.io.File
+import java.io.IOException
+import java.io.InputStream
+import java.security.MessageDigest
+import java.util.zip.ZipInputStream
+
+/**
+ * libwaypoint-rdp.so 的来源与加载。主 APK 不带它（D7/D10：体积），三种来源按顺序找：
+ *
+ * 1. APK 里自带（调试包可以用 `-Pwaypoint.rdp.bundle=true` 打进去，或将来做成独立 ABI 包）→ `System.loadLibrary`
+ * 2. 应用私有目录里已安装的「RDP 组件包」→ `System.load`
+ * 3. 都没有：界面引导用户「下载」或「从文件导入」组件包（[install]）
+ *
+ * 组件包 = 只含 `libwaypoint-rdp.so` 的 zip，由 `third_party/freerdp/build.sh` 产出。
+ * 安装时校验整包 SHA-256 必须在 [KNOWN_PACKS] 里（构建是可复现的，见 third_party/freerdp/README.md），
+ * 不认识的包一律拒绝——这是会被 dlopen 进进程的原生代码。
+ */
+class RdpLibrary(
+    private val baseDir: File,
+    val abi: String,
+    private val knownPacks: List<Pack> = KNOWN_PACKS,
+) {
+    data class Pack(val abi: String, val sha256: String, val freerdp: String, val size: Long)
+
+    sealed interface Status {
+        data class Ready(val version: String, val source: String) : Status
+        data object NotInstalled : Status
+        data class Failed(val reason: String) : Status
+    }
+
+    private val installed: File get() = File(baseDir, "$abi/$LIB_FILE")
+
+    @Volatile var status: Status = Status.NotInstalled
+        private set
+
+    val isInstalled: Boolean get() = installed.isFile
+
+    /** 尝试加载；已加载过直接返回。不抛异常。 */
+    @Synchronized
+    fun load(): Status {
+        (status as? Status.Ready)?.let { return it }
+        status = try {
+            System.loadLibrary(LIB_NAME)
+            Status.Ready(RdpNative.nativeVersion(), "APK 内置")
+        } catch (_: UnsatisfiedLinkError) {
+            if (!installed.isFile) {
+                Status.NotInstalled
+            } else {
+                try {
+                    System.load(installed.absolutePath)
+                    Status.Ready(RdpNative.nativeVersion(), "组件包")
+                } catch (e: UnsatisfiedLinkError) {
+                    Status.Failed("RDP 组件加载失败：${e.message}")
+                }
+            }
+        }
+        return status
+    }
+
+    /**
+     * 从 zip 流安装组件包：先整包落到临时文件算 SHA-256，校验通过再解出 so。
+     * 已加载过旧版本时新文件要等下次启动才生效（同一进程不能卸载 so）。
+     */
+    @Synchronized
+    fun install(source: InputStream, onProgress: (Long) -> Unit = {}): Pack {
+        val dir = File(baseDir, abi).apply { mkdirs() }
+        val tmp = File(dir, "pack.zip.part")
+        val digest = MessageDigest.getInstance("SHA-256")
+        var total = 0L
+        tmp.outputStream().use { out ->
+            val buf = ByteArray(64 * 1024)
+            while (true) {
+                val n = source.read(buf)
+                if (n < 0) break
+                digest.update(buf, 0, n)
+                out.write(buf, 0, n)
+                total += n
+                if (total > MAX_PACK_BYTES) throw IOException("组件包过大")
+                onProgress(total)
+            }
+        }
+        val sha = digest.digest().joinToString("") { "%02x".format(it) }
+        val pack = knownPacks.firstOrNull { it.sha256 == sha }
+        if (pack == null) {
+            tmp.delete()
+            throw IOException("不认识的组件包（SHA-256 $sha），为安全起见拒绝安装")
+        }
+        if (pack.abi != abi) {
+            tmp.delete()
+            throw IOException("这是 ${pack.abi} 的组件包，本机需要 $abi")
+        }
+        val target = installed
+        val part = File(dir, "$LIB_FILE.part")
+        ZipInputStream(tmp.inputStream()).use { zin ->
+            var found = false
+            while (true) {
+                val e = zin.nextEntry ?: break
+                if (e.name != LIB_FILE) continue
+                part.outputStream().use { zin.copyTo(it) }
+                found = true
+                break
+            }
+            if (!found) throw IOException("组件包里没有 $LIB_FILE")
+        }
+        tmp.delete()
+        target.delete()
+        if (!part.renameTo(target)) throw IOException("无法写入 ${target.path}")
+        // 只读：dlopen 进来的文件不应再被改写
+        target.setWritable(false, false)
+        return pack
+    }
+
+    fun uninstall() {
+        installed.setWritable(true)
+        installed.delete()
+    }
+
+    companion object {
+        const val LIB_NAME = "waypoint-rdp"
+        const val LIB_FILE = "lib$LIB_NAME.so"
+        const val FREERDP_VERSION = "3.34.2"
+        private const val MAX_PACK_BYTES = 32L shl 20
+
+        /** 已知的组件包（third_party/freerdp/build.sh 的输出；改了构建要同步更新这里和 README）。 */
+        val KNOWN_PACKS = listOf(
+            Pack("arm64-v8a", "36a014f07637a437f4a350911f0000e2eb4ef35b78d2a2feef3197d1f2359af9", FREERDP_VERSION, 2_378_304),
+            Pack("x86_64", "15b94d381f3c8a1662f1a9ae2f770edfae71a5555093571ec0e35b1cc4946e5d", FREERDP_VERSION, 2_612_249),
+        )
+
+        /** 组件包的默认下载地址模板（`{abi}` 会被替换）；设置里可以改成自己的镜像。 */
+        const val DEFAULT_URL = "https://github.com/boyce-ywr/waypoint/releases/download/rdp-$FREERDP_VERSION/rdp-pack-{abi}.zip"
+
+        fun packFileName(abi: String) = "rdp-pack-$abi.zip"
+    }
+}
