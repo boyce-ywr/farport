@@ -17,6 +17,7 @@ import com.ywr.farport.data.HostProfile
 import com.ywr.farport.data.Protocol
 import com.ywr.farport.data.KeyRepository
 import com.ywr.farport.data.Settings
+import com.ywr.farport.data.routeOf
 import com.ywr.farport.feature.terminal.LocalShellSession
 import com.ywr.farport.feature.terminal.TerminalController
 import com.ywr.farport.feature.terminal.TerminalInput
@@ -79,6 +80,9 @@ class SessionManager(
     val knownHosts = KnownHosts(File(app.filesDir, "known_hosts"))
 
     private val connections = HashMap<String, Pair<HostProfile, SshConnection>>()
+
+    /** 由 App 注入：当前保存的全部主机（解析跳板链用）。 */
+    var allHosts: () -> List<HostProfile> = { emptyList() }
 
     /** 文件管理那边有几个 SFTP 位置开着（也算「有活动会话」，要保活）。 */
     private var sftpTabs = 0
@@ -148,8 +152,12 @@ class SessionManager(
         }
     }
 
-    private fun via(host: HostProfile): HostProfile? =
-        host.remote.viaHostId?.let { id -> hostLookup(id) ?: throw IllegalArgumentException(tx(R.string.the_ssh_host_used_for_the)) }
+    private fun via(host: HostProfile): HostProfile? {
+        val id = host.remote.viaHostId ?: return null
+        val via = hostLookup(id) ?: throw IllegalArgumentException(tx(R.string.the_ssh_host_used_for_the))
+        routeOf(host, allHosts()) // 隧道主机的跳板链有问题（成环 / 超长 / 被删）在打开会话前就报
+        return via
+    }
 
     /** 由 App 注入：按 id 找主机配置（SessionManager 不持有主机列表）。 */
     var hostLookup: (String) -> HostProfile? = { null }
@@ -229,15 +237,31 @@ class SessionManager(
     /** 这台 SSH 主机的共享连接（远程开机经它中继发包 / 探测端口时用）。 */
     fun sshConnection(host: HostProfile): SshConnection = connectionFor(host)
 
+    /**
+     * 这台 SSH 主机的共享连接。**所有 SSH 连接都从这里建**（终端、SFTP、VNC / RDP 隧道、远程开机的中继与探测），
+     * 所以跳板机在这里统一接上：先按配置解析整条跳板链（成环 / 超长 / 跳板被删在这里就报），再从本机这一侧
+     * 逐台拿到（或复用）各跳的共享连接，把上一跳交给下一跳。跳板本身也是一台普通的已保存主机，它的连接与
+     * 直接打开它的终端 / 文件管理共用。
+     *
+     * @throws IllegalArgumentException 跳板配置有问题（[com.ywr.farport.core.ssh.JumpChainException] 也是它的子类），消息可直接展示
+     */
     @Synchronized
     private fun connectionFor(host: HostProfile): SshConnection {
+        val chain = routeOf(host, allHosts())
+        // 递归：跳板的连接同样走这里（同一把锁，可重入），它自己的跳板链也就一并接好了
+        val jump = chain.lastOrNull()?.let(::connectionFor)
         connections[host.id]?.let { (profile, conn) ->
-            // 主机配置没变就复用；改过地址/认证方式的话旧连接作废（远程开机配置不影响 SSH 连接）
-            if (profile.copy(wol = null) == host.copy(wol = null)) return conn
+            // 主机配置没变、上一跳还是同一条连接就复用；改过地址/认证方式/跳板，或跳板的连接换了，旧连接作废
+            // （远程开机配置不影响 SSH 连接）
+            if (profile.copy(wol = null) == host.copy(wol = null) && conn.jump === jump) return conn
             conn.close()
         }
         val target = SshTarget(host.host, host.port, host.username)
-        val conn = SshConnection(target, knownHosts, interaction, authProvider = { authFor(host, target) }, route = proxyRoute)
+        val conn = SshConnection(
+            target, knownHosts, interaction, authProvider = { authFor(host, target) },
+            // 有跳板时代理只作用在第一跳上（SshConnection 有 jump 就不用 route）
+            route = proxyRoute, jump = jump, label = host.displayName,
+        )
         connections[host.id] = host to conn
         return conn
     }

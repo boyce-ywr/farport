@@ -42,6 +42,7 @@ import com.ywr.farport.data.HostUsage
 import com.ywr.farport.data.HostViews
 import com.ywr.farport.data.Protocol
 import com.ywr.farport.data.RemoteFilter
+import com.ywr.farport.data.routeOf
 import com.ywr.farport.session.ActiveSession
 import com.ywr.farport.ui.ChoiceRow
 import com.ywr.farport.ui.StatusDot
@@ -134,11 +135,11 @@ fun TerminalPage(
         }
         if (groups.frequent.isNotEmpty()) {
             item(key = "t:frequent") { GroupTitle(tx(R.string.shell_group_frequent)) }
-            hostItems(groups.frequent, usage, sessions, wakeStates, wakeClock, actions, { pendingDelete = it }, subtitle = { addressMeta(it, usage) })
+            hostItems(groups.frequent, usage, sessions, wakeStates, wakeClock, actions, { pendingDelete = it }, subtitle = { addressMeta(it, usage) }, allHosts = hosts)
         }
         if (groups.others.isNotEmpty()) {
             item(key = "t:others") { GroupTitle(tx(if (groups.frequent.isEmpty()) R.string.shell_group_hosts else R.string.shell_group_other_hosts)) }
-            hostItems(groups.others, usage, sessions, wakeStates, wakeClock, actions, { pendingDelete = it }, subtitle = { it.address })
+            hostItems(groups.others, usage, sessions, wakeStates, wakeClock, actions, { pendingDelete = it }, subtitle = { it.address }, allHosts = hosts)
         }
         if (ssh.isEmpty()) {
             item(key = "t:empty-title") { GroupTitle(tx(R.string.shell_group_hosts)) }
@@ -243,12 +244,12 @@ fun RemotePage(
             hostItems(
                 groups.frequent, usage, sessions, wakeStates, wakeClock, actions, { pendingDelete = it },
                 subtitle = { h -> h.protocol.label + " · " + (usage.lastUsed(h.id).takeIf { it > 0 }?.let { relativeTime(it) } ?: h.address) },
-                mono = false, fixBadge = needsFix,
+                mono = false, fixBadge = needsFix, allHosts = hosts,
             )
         }
         if (groups.others.isNotEmpty()) {
             item(key = "r:others") { GroupTitle(tx(if (groups.frequent.isEmpty()) R.string.shell_group_hosts else R.string.shell_group_other_hosts)) }
-            hostItems(groups.others, usage, sessions, wakeStates, wakeClock, actions, { pendingDelete = it }, subtitle = { it.address }, fixBadge = needsFix, typeBadge = true)
+            hostItems(groups.others, usage, sessions, wakeStates, wakeClock, actions, { pendingDelete = it }, subtitle = { it.address }, fixBadge = needsFix, typeBadge = true, allHosts = hosts)
         }
         if (all.isEmpty()) {
             item(key = "r:empty") {
@@ -283,6 +284,8 @@ private fun LazyListScope.hostItems(
     mono: Boolean = true,
     fixBadge: (HostProfile) -> String? = { null },
     typeBadge: Boolean = false,
+    /** 全部已保存主机：算链路徽标（跳板 / 隧道主机链）用。 */
+    allHosts: List<HostProfile>,
 ) {
     items(list, key = { it.id }) { h ->
         val live = sessions.lastOrNull { it.hostId == h.id }
@@ -298,6 +301,7 @@ private fun LazyListScope.hostItems(
                 onClick = { actions.connect(h) },
                 clickLabel = tx(R.string.connect),
                 menu = hostMenu(h, usage, actions, requestDelete),
+                route = routeChip(h, allHosts),
             )
             wakeStates[h.id]?.let { st ->
                 WakeStatusBar(
@@ -331,6 +335,16 @@ fun DeleteHostDialog(h: HostProfile, onConfirm: () -> Unit, onDismiss: () -> Uni
         onDismiss = onDismiss,
     )
 }
+
+/**
+ * 连接卡片的链路徽标（终端页、远控页、主机库共用）：直连为 null；链有问题（被删 / 成环 / 超长）为坏链徽标，
+ * 点连接时会说清是哪里不对。
+ */
+fun routeChip(h: HostProfile, hosts: List<HostProfile>): RouteChip? =
+    runCatching { routeOf(h, hosts) }.fold(
+        onSuccess = { chain -> if (chain.isEmpty()) null else RouteChip(chain.joinToString(" → ") { it.displayName }) },
+        onFailure = { RouteChip("", broken = true) },
+    )
 
 private fun addressMeta(h: HostProfile, usage: HostUsage): String =
     h.address + (usage.lastUsed(h.id).takeIf { it > 0 }?.let { " · " + relativeTime(it) }.orEmpty())

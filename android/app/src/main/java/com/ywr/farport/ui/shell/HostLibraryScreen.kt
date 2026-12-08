@@ -84,6 +84,7 @@ fun HostLibraryScreen(
                 onClick = { actions.editHost(h, h.protocol) },
                 clickLabel = tx(R.string.edit),
                 menu = hostMenu(h, usage, actions) { pendingDelete = it },
+                route = routeChip(h, hosts),
             )
         }
         item(key = "end") { Spacer(Modifier.height(16.dp)) }

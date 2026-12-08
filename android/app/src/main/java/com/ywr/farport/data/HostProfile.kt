@@ -3,6 +3,10 @@ package com.ywr.farport.data
 import android.content.Context
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateMapOf
+import com.ywr.farport.R
+import com.ywr.farport.core.base.tx
+import com.ywr.farport.core.ssh.JumpChain
+import com.ywr.farport.core.ssh.JumpChainException
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
@@ -101,7 +105,19 @@ data class HostProfile(
     val remote: RemoteOptions = RemoteOptions(),
     /** 远程开机配置；null = 没配。 */
     val wol: WolConfig? = null,
+    /**
+     * 跳板机（ProxyJump，只对 SSH 主机有效）：经哪台已保存的 SSH 主机连过来；null = 直连。
+     * 跳板自己也可以再有跳板，整条链最多 [com.ywr.farport.core.ssh.JumpChain.MAX_JUMPS] 台，规则见 `JumpChain`。
+     */
+    val jumpHostId: String? = null,
 ) {
+    /** 这台主机「经由」的 SSH 主机：SSH 主机是它的跳板，VNC / RDP 是隧道主机；直连为 null。远程开机的中继 / 探测默认走它。 */
+    val gatewayHostId: String?
+        get() = if (protocol == Protocol.Ssh) jumpHostId else remote.viaHostId
+
+    /** 界面上显示的名字。 */
+    val displayName: String get() = name.ifBlank { host }
+
     /**
      * 实际生效的远程开机配置：完整配置 [wol] 优先；只有旧版（#6）的 [RemoteOptions.mac] 时按缺省广播地址 / 端口本机直发。
      * 两者并存不覆盖：编辑器保存时把 [wol] 的 MAC 同步回 [RemoteOptions.mac]。
@@ -117,6 +133,34 @@ data class HostProfile(
             val hostPort = host + if (port == protocol.defaultPort) "" else ":$port"
             return if (username.isBlank()) hostPort else "$username@$hostPort"
         }
+}
+
+/**
+ * [host] 的完整链路（按 [hosts] 当前的配置）：从本机这一侧开始、依次经过的 SSH 主机，**不含** [host] 自己。
+ * SSH 主机 = 它的跳板链；VNC / RDP = 隧道主机的跳板链 + 隧道主机。整条链最多 [JumpChain.MAX_JUMPS] 台。
+ * 配置有问题（被删、成环、超长）抛 [JumpChainException]；链上有不是 SSH 的主机抛 [IllegalArgumentException]。
+ */
+fun routeOf(host: HostProfile, hosts: List<HostProfile>): List<HostProfile> {
+    val byId = hosts.associateBy { it.id } + (host.id to host)
+    val ids = JumpChain.resolve(
+        host.id,
+        jumpOf = { id -> byId[id]?.gatewayHostId },
+        exists = { it in byId },
+        nameOf = { id -> byId[id]?.displayName ?: id },
+    )
+    val chain = ids.map(byId::getValue)
+    chain.firstOrNull { it.protocol != Protocol.Ssh }?.let { throw IllegalArgumentException(tx(R.string.jump_host_not_ssh, it.displayName)) }
+    return chain
+}
+
+/**
+ * 编辑 [selfId]（新建为 null）时「经由哪台」下拉里可以选的 SSH 主机：排除自己、会成环的、选了会让链路
+ * （包括经由它的其他主机的链路）超过 [JumpChain.MAX_JUMPS] 台的。
+ */
+fun jumpCandidates(selfId: String?, hosts: List<HostProfile>): List<HostProfile> {
+    val byId = hosts.associateBy { it.id }
+    val ok = JumpChain.candidates(selfId, hosts.map { it.id }) { id -> byId[id]?.gatewayHostId }.toHashSet()
+    return hosts.filter { it.protocol == Protocol.Ssh && it.id in ok }
 }
 
 /** 主机列表，存 `filesDir/hosts.json`。主线程读写（数据量很小）。 */
@@ -165,6 +209,7 @@ class HostRepository(context: Context) {
                         )
                     } ?: RemoteOptions(),
                     wol = WolConfig.fromJson(o.optJSONObject("wol")),
+                    jumpHostId = o.optString("jump").takeIf { it.isNotEmpty() },
                 )
             }
         }.getOrDefault(emptyList())
@@ -199,6 +244,7 @@ class HostRepository(context: Context) {
                             )
                         }
                         h.wol?.let { put("wol", it.toJson()) }
+                        if (h.protocol == Protocol.Ssh && h.jumpHostId != null) put("jump", h.jumpHostId)
                     },
             )
         }

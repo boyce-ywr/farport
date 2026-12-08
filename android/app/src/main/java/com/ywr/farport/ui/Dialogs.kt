@@ -53,6 +53,13 @@ private fun HostKeyDialog(p: UiInteraction.Prompt.HostKey) {
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text(r.target.knownHostsName, fontFamily = MonoFamily, color = MaterialTheme.colorScheme.onSurface)
+                // 经跳板：逐跳确认，告诉用户这一跳是经哪几台连过去的
+                if (r.via.isNotEmpty()) {
+                    Text(
+                        tx(R.string.hostkey_via, (listOf(tx(R.string.this_device)) + r.via).joinToString(" → ")),
+                        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
                 if (changed) {
                     Text(
                         tx(R.string.the_recorded_fingerprint_doesn_t_match),

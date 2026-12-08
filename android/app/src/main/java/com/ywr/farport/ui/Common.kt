@@ -36,6 +36,10 @@ import androidx.compose.ui.unit.dp
 import com.ywr.farport.R
 import com.ywr.farport.core.base.tx
 
+/** 链路的文字形式：`本机 → A → B → 目标`（[chain] 是从本机这一侧开始的 SSH 主机，见 `routeOf`）。 */
+fun routeText(chain: List<com.ywr.farport.data.HostProfile>, target: String): String =
+    (listOf(tx(R.string.this_device)) + chain.map { it.displayName } + target).joinToString(" → ")
+
 /** 可点区域的下限（M4 无障碍）：视觉上可以小，但实际能点到的范围不小于 48dp。 */
 val MinTouch: Dp = 48.dp
 

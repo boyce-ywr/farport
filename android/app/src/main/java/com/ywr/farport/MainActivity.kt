@@ -264,6 +264,9 @@ private fun FarportRoot(app: FarportApp, onRecreate: () -> Unit) {
                 else -> return false
             }
         } catch (e: IllegalArgumentException) {
+            // 配置层的问题当场弹框：含跳板链有误（JumpChainException：跳板被删 / 成环 / 超过 3 台），消息点名是哪台。
+            // 网络层的跳板失败（连不上、认证失败、够不着下一跳、中途断开）由 SftpBackend 报成 Disconnected，
+            // 文件页的标签显示「跳板 A：…」「跳板 A 断开」，不会崩也不会静默。
             dialog = RootDialog.Failed(e.message ?: tx(R.string.can_t_connect))
             return false
         }
