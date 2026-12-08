@@ -12,6 +12,7 @@ import org.apache.sshd.client.keyverifier.ServerKeyVerifier
 import org.apache.sshd.client.session.ClientSession
 import org.apache.sshd.common.AttributeRepository
 import org.apache.sshd.common.SshException
+import org.apache.sshd.common.channel.exception.SshChannelOpenException
 import org.apache.sshd.common.config.keys.KeyUtils
 import org.apache.sshd.common.util.net.SshdSocketAddress
 import java.io.ByteArrayOutputStream
@@ -220,8 +221,11 @@ class SshConnection(
                 .use { it.open().verify(connectTimeout) }
             null
         } catch (e: Exception) {
+            // 跳板回的原因在 SshChannelOpenException 里（「Connection refused」「No route to host」之类），外面那层只是 future 的套话
+            val why = generateSequence<Throwable>(e) { it.cause }.firstOrNull { it is SshChannelOpenException }
+                ?: generateSequence<Throwable>(e) { it.cause }.last()
             if (!session.isOpen) null
-            else tx(R.string.ssh_jump_cannot_reach, j.label, target.host, target.port, e.message ?: e.javaClass.simpleName)
+            else tx(R.string.ssh_jump_cannot_reach, j.label, target.host, target.port, why.message ?: why.javaClass.simpleName)
         }
     }
 
