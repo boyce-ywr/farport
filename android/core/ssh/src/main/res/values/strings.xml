@@ -27,4 +27,11 @@
     <string name="ssh_the_remote_side_closed_the_terminal">The remote side closed the terminal</string>
     <string name="ssh_network_interrupted_or_the_server_disconnect">Network interrupted or the server disconnected</string>
     <string name="ssh_remote_shell_exited_code">Remote shell exited (code %1$s)</string>
+    <string name="ssh_jump_via">Via jump host %1$s → %2$s:%3$s</string>
+    <string name="ssh_jump_failed">Jump host %1$s: %2$s</string>
+    <string name="ssh_jump_cannot_reach">Jump host %1$s can\'t reach %2$s:%3$s (%4$s). Enter the address as seen from the jump host, and check its firewall and AllowTcpForwarding.</string>
+    <string name="ssh_jump_disconnected">Jump host %1$s disconnected</string>
+    <string name="ssh_jump_missing">The jump host of %1$s has been deleted. Pick another one under "Edit".</string>
+    <string name="ssh_jump_cycle">The jump chain loops back to %1$s. Fix the "Via" setting under "Edit".</string>
+    <string name="ssh_jump_too_many">At most %1$s jump hosts are supported in one chain</string>
 </resources>

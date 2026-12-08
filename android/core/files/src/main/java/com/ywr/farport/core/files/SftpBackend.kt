@@ -101,8 +101,10 @@ class SftpBackend(
     }
 
     private fun connectionLost(c: SftpClient, e: Exception): FileBackendException {
+        // 先问是不是跳板断了，再归还使用权（归还后跳板可能随之关闭，就分不清了）
+        val why = connection.disconnectReason() ?: e.message ?: e.javaClass.simpleName
         if (!c.isOpen) synchronized(lock) { if (link?.client === c) dropLink() }
-        return FileBackendException.Disconnected(tx(R.string.files_sftp_connection_lost, e.message ?: e.javaClass.simpleName), e)
+        return FileBackendException.Disconnected(tx(R.string.files_sftp_connection_lost, why), e)
     }
 
     private fun translate(path: String, e: SftpException): FileBackendException = when (e.status) {
@@ -193,7 +195,9 @@ class SftpBackend(
             } catch (e: SftpException) {
                 throw translate(p, e)
             } catch (e: IOException) {
-                throw FileBackendException.Disconnected(tx(R.string.files_sftp_connection_lost, e.message ?: e.javaClass.simpleName), e)
+                throw FileBackendException.Disconnected(
+                    tx(R.string.files_sftp_connection_lost, connection.disconnectReason() ?: e.message ?: e.javaClass.simpleName), e,
+                )
             }
 
             override fun close() {
