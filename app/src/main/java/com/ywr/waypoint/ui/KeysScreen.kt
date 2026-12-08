@@ -254,8 +254,7 @@ fun KeysScreen(app: WaypointApp, onBack: () -> Unit) {
             title = { Text(tx(R.string.export_private_key)) },
             text = {
                 Text(
-                    tx(R.string.the_private_key_is_normally_stored) +
-                        tx(R.string.anyone_who_gets_it_can_sign),
+                    tx(R.string.the_private_key_is_normally_stored),
                     style = MaterialTheme.typography.bodyMedium,
                 )
             },

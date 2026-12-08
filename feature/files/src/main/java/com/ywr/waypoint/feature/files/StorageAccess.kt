@@ -99,8 +99,7 @@ fun StorageAccessCard(
     ) {
         Text(tx(R.string.fm_the_file_manager_needs_storage_access), style = MaterialTheme.typography.bodyLarge, color = scheme.onSurface)
         Text(
-            tx(R.string.fm_with_all_files_access_you_can) +
-                tx(R.string.fm_if_you_d_rather_not_grant),
+            tx(R.string.fm_with_all_files_access_you_can),
             modifier = Modifier.padding(top = 6.dp),
             style = MaterialTheme.typography.bodySmall,
             color = scheme.onSurfaceVariant,

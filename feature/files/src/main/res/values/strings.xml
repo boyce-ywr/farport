@@ -112,8 +112,7 @@
     <string name="fm_extracted_file_s_to">Extracted to %2$s (files: %1$s)%3$s</string>
     <string name="fm_failed_to_write_the_preview_cache">Failed to write the preview cache</string>
     <string name="fm_the_file_manager_needs_storage_access">The file manager needs storage access</string>
-    <string name="fm_with_all_files_access_you_can">With \"All files access\" you can browse the whole internal storage and SD card directly (fastest: even a folder with 10,000 files opens instantly).</string>
-    <string name="fm_if_you_d_rather_not_grant">If you\'d rather not grant full access, you can grant just one folder.</string>
+    <string name="fm_with_all_files_access_you_can">With \"All files access\" you can browse the whole internal storage and SD card directly (fastest: even a folder with 10,000 files opens instantly). If you\'d rather not grant full access, you can grant just one folder.</string>
     <string name="fm_grant_all_files_access">Grant all files access</string>
     <string name="fm_grant_just_one_folder">Grant just one folder…</string>
     <string name="fm_later">Later</string>

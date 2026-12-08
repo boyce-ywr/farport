@@ -30,14 +30,14 @@ Haven（`sh.haven.app`）里那些与「管机器」无关的重家伙，一个�
 | 文件 | 本地（SAF + 全盘）+ SFTP + SSH 执行；浏览、排序、搜索、批量操作、压缩包浏览、APK 直接安装 |
 | 预览 | 文本/代码（编码检测、大文件分页、语法高亮）、图片、视频、音频、PDF、HTML（沙箱 WebView）、Markdown、APK 详情、压缩包 |
 
-M4 及以后：剪贴板贴图、音频重定向、驱动器映射、多显示器、RemoteApp、H.264 硬解、Shizuku 增强。
+M4 之后：剪贴板贴图、音频重定向、驱动器映射、多显示器、RemoteApp、H.264 硬解、Shizuku 增强。
 
 ## 里程碑
 
 - **M1**：可编译骨架 + 终端（本地 shell + SSH）+ 本地文件浏览与基础预览
 - **M2**：SFTP 后端 + 密钥/凭据管理完善 + 文件预览矩阵补全
 - **M3**：VNC（含 macOS ARD 认证）+ RDP（FreeRDP JNI）
-- **M4**：增强项，按需
+- **M4**：打磨成产品——图标与启动画面、设置页、首次启动引导、中英文、日志与崩溃、无障碍、空态与错误态；增强项按需
 
 ## 构建
 
@@ -50,5 +50,6 @@ cd ~/dev/waypoint
 M1 终端的模块结构、验收方法与实测数据见 [docs/m1-terminal.md](docs/m1-terminal.md)；
 M2 文件管理、预览矩阵与密钥库见 [docs/m2-files.md](docs/m2-files.md)。
 M3 远程桌面（VNC / RDP）见 [docs/m3-remote.md](docs/m3-remote.md)，FreeRDP 的构建见 [third_party/freerdp/README.md](third_party/freerdp/README.md)。
+M4 打磨（设置、引导、国际化、日志、代理、无障碍）见 [docs/m4-polish.md](docs/m4-polish.md)。
 
 工程约定、代理与依赖获取方式见 [AGENTS.md](AGENTS.md)；技术决策见 [DECISIONS.md](DECISIONS.md)；第三方代码见 [THIRD_PARTY.md](THIRD_PARTY.md)。

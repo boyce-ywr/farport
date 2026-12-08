@@ -112,8 +112,7 @@
     <string name="fm_extracted_file_s_to">已解压 %1$s 个文件到 %2$s%3$s</string>
     <string name="fm_failed_to_write_the_preview_cache">写入预览缓存失败</string>
     <string name="fm_the_file_manager_needs_storage_access">文件管理需要访问存储</string>
-    <string name="fm_with_all_files_access_you_can">授予「所有文件访问权限」后可以直接浏览整个内部存储和 SD 卡（速度最快，1 万个文件的目录也是瞬间打开）。</string>
-    <string name="fm_if_you_d_rather_not_grant">不想给全盘权限，也可以只授权某一个目录。</string>
+    <string name="fm_with_all_files_access_you_can">授予「所有文件访问权限」后可以直接浏览整个内部存储和 SD 卡（速度最快，1 万个文件的目录也是瞬间打开）。不想给全盘权限，也可以只授权某一个目录。</string>
     <string name="fm_grant_all_files_access">授予所有文件访问权限</string>
     <string name="fm_grant_just_one_folder">只授权一个目录…</string>
     <string name="fm_later">以后再说</string>

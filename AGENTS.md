@@ -39,6 +39,10 @@ adb -s 127.0.0.1:5570 install -r app/build/outputs/apk/debug/app-debug.apk
 - 等宽字体只通过 `MonoFamily` 拿，别处不许硬编码字体
 - 新增第三方依赖先登记 `THIRD_PARTY.md`，并在 PR 里写清体积影响
 - 每个功能模块自带单元测试；协议层（RFB/SSH/文件后端）必须有可离线跑的测试，不要依赖外网
+- **界面文字不许写在代码里**（M4 起）：一律放各模块的 `res/values/strings.xml`（英文，默认）和 `values-zh/strings.xml`（中文），代码里用 `tx(R.string.xxx, 参数…)` 取（`:core:base`，协议层没有 Context 也能用）。枚举 / 常量不要把文字存成字段，要按当前语言现取。交付前跑 `python3 tools/i18n_scan.py check`
+- 数字、日期的格式化用 `fmt()` / `Formats`（按应用内选的语言），不要用裸的 `String.format` / `"…".format()`
+- 日志只用 `WpLog`（`:core:base`）：落本地滚动文件、可由用户导出，所以**不许写密码、口令、私钥、token**；关键路径用 `WpLog.event("ssh", "connect", "ms" to …)` 这种键值对
+- 单测里要用到界面文字的模块加 `testImplementation(project(":testing"))`（`XmlTexts` 直接读 strings.xml，默认中文）
 
 ## 提交与 PR
 

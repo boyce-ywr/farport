@@ -142,8 +142,7 @@
     <string name="list_separator">、</string>
     <string name="host_s_still_use_it_they">\n\n还有 %1$s 台主机在用它：%2$s。删除后这些主机会连不上，需要重新选择密钥。</string>
     <string name="export_private_key">导出私钥？</string>
-    <string name="the_private_key_is_normally_stored">私钥平时以密文存在这台设备上，取不出来。导出之后它就是一份普通文本：</string>
-    <string name="anyone_who_gets_it_can_sign">任何拿到它的人都能登录所有信任这把公钥的服务器。\n\n只在需要把密钥搬到另一台设备时才导出，用完就删掉那份副本。</string>
+    <string name="the_private_key_is_normally_stored">私钥平时以密文存在这台设备上，取不出来。导出之后它就是一份普通文本：任何拿到它的人都能登录所有信任这把公钥的服务器。\n\n只在需要把密钥搬到另一台设备时才导出，用完就删掉那份副本。</string>
     <string name="i_understand_continue">我知道，继续</string>
     <string name="export_private_key_2">导出私钥「%1$s」</string>
     <string name="this_private_key_is_missing_from">密钥库里找不到这把私钥</string>

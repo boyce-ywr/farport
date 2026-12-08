@@ -1,5 +1,11 @@
 package com.ywr.waypoint.feature.files
 
+import androidx.compose.runtime.withFrameNanos
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.size
 import androidx.compose.material3.MaterialTheme
@@ -25,7 +31,15 @@ internal fun FilesIllustration(art: FilesArt, isError: Boolean, modifier: Modifi
     val scheme = MaterialTheme.colorScheme
     val line = scheme.onSurfaceVariant
     val accent = if (isError) scheme.error else LocalFilesStyle.current.colors.folder
+    // 和 App 里的插画一样推迟到首帧之后（文件管理不在冷启动路径上，但切到空目录的那一帧同样不该被装饰拖慢）
+    var ready by remember { mutableStateOf(false) }
+    LaunchedEffect(Unit) {
+        withFrameNanos { }
+        withFrameNanos { }
+        ready = true
+    }
     Canvas(modifier.size(size).clearAndSetSemantics { }) {
+        if (!ready) return@Canvas
         val u = this.size.minDimension / 120f
         fun stroke(width: Float = 3f, dash: FloatArray? = null) = Stroke(
             width * u, cap = StrokeCap.Round, join = StrokeJoin.Round,

@@ -1,5 +1,11 @@
 package com.ywr.waypoint.ui
 
+import androidx.compose.runtime.withFrameNanos
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -42,7 +48,10 @@ fun Illustration(art: Art, modifier: Modifier = Modifier, size: Dp = 112.dp) {
     val line = scheme.onSurfaceVariant
     val accent = scheme.primary
     val error = scheme.error
+    val ready = rememberAfterFirstFrame()
+    // 尺寸始终占着，只是内容晚一两帧出现：版面不会跳
     Canvas(modifier.size(size).clearAndSetSemantics { }) {
+        if (!ready) return@Canvas
         val u = this.size.minDimension / 120f
         glow(if (art == Art.Disconnected) error else accent, u)
         when (art) {
@@ -51,6 +60,23 @@ fun Illustration(art: Art, modifier: Modifier = Modifier, size: Dp = 112.dp) {
             Art.Welcome -> welcome(line, accent, u)
         }
     }
+}
+
+
+/**
+ * 首帧之后才为 true。插画这类纯装饰用它推迟到第二、三帧再画：路径描边 + 渐变第一次上屏要编译着色器，
+ * 在靶机（软件渲染）上实测会让冷启动首帧多出约 200 ms，而它们晚一两帧出现用户察觉不到。
+ */
+@Composable
+fun rememberAfterFirstFrame(): Boolean {
+    var ready by remember { mutableStateOf(false) }
+    LaunchedEffect(Unit) {
+        // 等两帧：第一个回调就在首帧里，那时再画仍然算进首帧
+        withFrameNanos { }
+        withFrameNanos { }
+        ready = true
+    }
+    return ready
 }
 
 private fun DrawScope.glow(color: Color, u: Float) {

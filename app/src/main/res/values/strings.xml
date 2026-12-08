@@ -142,8 +142,7 @@
     <string name="list_separator">", "</string>
     <string name="host_s_still_use_it_they">\n\nStill in use by these hosts (%1$s): %2$s. They won\'t be able to connect after deletion until you pick another key.</string>
     <string name="export_private_key">Export private key?</string>
-    <string name="the_private_key_is_normally_stored">The private key is normally stored encrypted on this device and can\'t be read out. Once exported it is just plain text:</string>
-    <string name="anyone_who_gets_it_can_sign">anyone who gets it can sign in to every server that trusts this public key.\n\nExport only when you need to move the key to another device, and delete that copy when done.</string>
+    <string name="the_private_key_is_normally_stored">The private key is normally stored encrypted on this device and can\'t be read out. Once exported it is just plain text: anyone who gets it can sign in to every server that trusts this public key.\n\nExport only when you need to move the key to another device, and delete that copy when done.</string>
     <string name="i_understand_continue">I understand, continue</string>
     <string name="export_private_key_2">Export private key \"%1$s\"</string>
     <string name="this_private_key_is_missing_from">This private key is missing from the key store</string>
