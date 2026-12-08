@@ -2,6 +2,7 @@ package com.ywr.waypoint.data
 
 import android.content.Context
 import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.runtime.mutableStateMapOf
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
@@ -36,15 +37,24 @@ data class RemoteOptions(
     val scalePercent: Int = 100,
     /** RdpSecurity 的名字。 */
     val security: String = "Auto",
+    /** 远程开机（Wake-on-LAN）用的网卡 MAC；空 = 不支持。 */
+    val mac: String = "",
 ) {
-    /** 实际生效的画质：没选过就用协议默认；RDP 只有「高 / 低」两档。 */
-    fun effectiveQuality(protocol: Protocol, rdpDefault: String = "Low"): String = when (protocol) {
-        // RDP 没选过（空）= 跟随设置页的「RDP 默认画质」（出厂是「低」，D14）
-        Protocol.Rdp -> when (quality) {
-            "High", "Low" -> quality
-            else -> if (rdpDefault == "High") "High" else "Low"
+    /**
+     * 实际生效的画质（RemoteQuality 的名字：Low / Medium / High / Ultra）。没选过（空）：VNC「高」；RDP 跟随设置页的
+     * 「RDP 默认画质」[rdpDefault]（出厂「低」，D14 / D16）。M3 存的 VNC「Lossless」= 现在的「Ultra」（4K 档）。
+     */
+    fun effectiveQuality(protocol: Protocol, rdpDefault: String = "Low"): String {
+        val q = if (quality == "Lossless") "Ultra" else quality
+        return when {
+            q in QUALITIES -> q
+            protocol == Protocol.Rdp -> if (rdpDefault in QUALITIES) rdpDefault else "Low"
+            else -> "High"
         }
-        else -> quality.ifEmpty { "High" }
+    }
+
+    companion object {
+        val QUALITIES = listOf("Low", "Medium", "High", "Ultra")
     }
 }
 
@@ -113,6 +123,7 @@ class HostRepository(context: Context) {
                             height = r.optInt("height"),
                             scalePercent = r.optInt("scale", 100),
                             security = r.optString("security", "Auto"),
+                            mac = r.optString("mac"),
                         )
                     } ?: RemoteOptions(),
                 )
@@ -134,7 +145,8 @@ class HostRepository(context: Context) {
                             put(
                                 "remote",
                                 JSONObject().put("via", r.viaHostId ?: "").put("quality", r.quality).put("domain", r.domain)
-                                    .put("width", r.width).put("height", r.height).put("scale", r.scalePercent).put("security", r.security),
+                                    .put("width", r.width).put("height", r.height).put("scale", r.scalePercent).put("security", r.security)
+                                    .put("mac", r.mac),
                             )
                         }
                     },
@@ -145,3 +157,49 @@ class HostRepository(context: Context) {
         tmp.renameTo(file)
     }
 }
+
+/**
+ * 主机的使用记录：置顶、最近一次连接时间。和 [HostProfile] 分开存——它们变了不能算「主机配置变了」
+ * （SessionManager 按配置是否相等决定复用 SSH 连接）。SharedPreferences「host_usage」。
+ */
+class HostUsage(context: Context) {
+    private val prefs = context.getSharedPreferences("host_usage", Context.MODE_PRIVATE)
+    private val pinned = mutableStateMapOf<String, Boolean>()
+    private val used = mutableStateMapOf<String, Long>()
+
+    init {
+        for ((k, v) in prefs.all) {
+            when {
+                k.startsWith("pin:") && v == true -> pinned[k.removePrefix("pin:")] = true
+                k.startsWith("used:") && v is Long -> used[k.removePrefix("used:")] = v
+            }
+        }
+    }
+
+    fun isPinned(id: String) = pinned[id] == true
+    fun lastUsed(id: String): Long = used[id] ?: 0L
+
+    fun setPinned(id: String, on: Boolean) {
+        if (on) pinned[id] = true else pinned.remove(id)
+        prefs.edit().apply { if (on) putBoolean("pin:$id", true) else remove("pin:$id") }.apply()
+    }
+
+    fun markUsed(id: String, at: Long = System.currentTimeMillis()) {
+        used[id] = at
+        prefs.edit().putLong("used:$id", at).apply()
+    }
+
+    fun forget(id: String) {
+        pinned.remove(id)
+        used.remove(id)
+        prefs.edit().remove("pin:$id").remove("used:$id").apply()
+    }
+
+    /** 首页排序：置顶在前（按最近使用），然后按最近使用，从没用过的按名字。 */
+    fun sorted(hosts: List<HostProfile>): List<HostProfile> = hosts.sortedWith(
+        compareByDescending<HostProfile> { isPinned(it.id) }
+            .thenByDescending { lastUsed(it.id) }
+            .thenBy { it.name.ifBlank { it.host }.lowercase() },
+    )
+}
+

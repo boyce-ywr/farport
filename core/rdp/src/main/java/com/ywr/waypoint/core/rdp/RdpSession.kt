@@ -8,7 +8,8 @@ import java.io.File
 sealed interface RdpState {
     data class Connecting(val step: String) : RdpState
     data class Connected(val width: Int, val height: Int) : RdpState
-    data class Disconnected(val reason: String, val authFailed: Boolean = false) : RdpState
+    /** [code]：FreeRDP 的错误码（0 = 正常断开 / 不是 FreeRDP 报的），界面按它分类。 */
+    data class Disconnected(val reason: String, val authFailed: Boolean = false, val code: Int = 0) : RdpState
     data object Closed : RdpState
 }
 
@@ -72,6 +73,20 @@ class RdpSession(
     private var statCount = 0
 
     private var connectTimer: WpLog.Timer? = null
+    /** 把一块更新拷进位图的耗时（EWMA，毫秒）。FreeRDP 的解码在 native 里、拿不到，这是 Kotlin 侧能量到的那部分。 */
+    @Volatile var copyMs = 0f
+        private set
+
+    /** 输入（按键 / 点击）→ 下一次画面更新（EWMA，毫秒）。RDP 拿不到协议层 RTT，用它近似。 */
+    @Volatile var inputLatencyMs: Int? = null
+        private set
+    @Volatile var lastInputLatencyMs: Int? = null
+        private set
+    @Volatile private var inputAt = 0L
+
+    /** 最近一次画面更新的时间（System.nanoTime）。 */
+    @Volatile var lastUpdateAt = 0L
+        private set
 
     private fun setState(s: RdpState) {
         state = s
@@ -112,10 +127,23 @@ class RdpSession(
         override fun onUpdate(x: Int, y: Int, w: Int, h: Int) {
             val b = bitmap ?: return
             val hd = handle
+            val t0 = System.nanoTime()
             if (hd == 0L || !RdpNative.nativeCopy(hd, b, x, y, w, h)) return
+            val now = System.nanoTime()
+            val cost = (now - t0) / 1e6f
+            copyMs = if (copyMs == 0f) cost else copyMs * 0.8f + cost * 0.2f
+            lastUpdateAt = now
+            val ia = inputAt
+            if (ia != 0L) {
+                inputAt = 0L
+                val lat = ((now - ia) / 1_000_000).toInt()
+                if (lat < 1500) {
+                    lastInputLatencyMs = lat
+                    inputLatencyMs = inputLatencyMs?.let { (it * 3 + lat) / 4 } ?: lat
+                }
+            }
             listener.onFrame(x, y, w, h)
             statCount++
-            val now = System.nanoTime()
             if (statStart == 0L) statStart = now
             if (now - statStart > 1_000_000_000L) {
                 updatesPerSecond = statCount * 1e9f / (now - statStart)
@@ -149,7 +177,7 @@ class RdpSession(
 
         override fun onDisconnected(error: Int, message: String?) {
             if (closed) return
-            setState(RdpState.Disconnected(RdpErrors.describe(error, message), RdpErrors.isAuthFailure(error)))
+            setState(RdpState.Disconnected(RdpErrors.describe(error, message), RdpErrors.isAuthFailure(error), error))
         }
     }
 
@@ -230,6 +258,7 @@ class RdpSession(
         val cx = x.coerceIn(0, b.width - 1)
         val cy = y.coerceIn(0, b.height - 1)
         val moved = cx != lastX || cy != lastY
+        if (buttons and 0x7 != 0 && buttons != this.buttons) inputAt = System.nanoTime()
         for (f in RdpInput.pointerEvents(this.buttons, buttons, moved)) RdpNative.nativeMouse(h, f, cx, cy)
         this.buttons = buttons
         lastX = cx
@@ -243,6 +272,7 @@ class RdpSession(
 
     fun keysym(keysym: Int, down: Boolean) {
         val h = handle.takeIf { it != 0L } ?: return
+        if (down && keysym !in 0xFFE1..0xFFEE) inputAt = System.nanoTime()
         if (RdpInput.isShortcutModifier(keysym)) {
             if (down) heldModifiers += keysym else heldModifiers -= keysym
         }

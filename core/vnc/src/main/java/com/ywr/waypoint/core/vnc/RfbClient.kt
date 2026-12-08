@@ -53,10 +53,15 @@ data class RfbServerInfo(
     val apple: Boolean get() = version == "3.889"
 }
 
+/** 握手的里程碑：选定安全类型（开始认证）→ 认证通过（开始初始化）→ 第一帧画面处理完。 */
+enum class RfbPhase { Auth, Init, FirstUpdate }
+
 /**
  * 解码线程上的回调。[onUpdate] 时持有 [Framebuffer.lock]，实现方应只做「把脏矩形拷进 Bitmap + 请求重绘」。
  */
 interface RfbListener {
+    /** 握手推进到了 [phase]（连接线程上调用）。 */
+    fun onPhase(phase: RfbPhase) {}
     fun onResize(fb: Framebuffer) {}
     fun onUpdate(fb: Framebuffer, dirty: List<Rect>)
     fun onCursor(cursor: RemoteCursor?) {}
@@ -93,7 +98,44 @@ class RfbClient(
     /** 编码统计（编码号 → 矩形数），给调试与测试用。 */
     val encodingCounts: Map<Int, Int> get() = HashMap(decoders.counts)
 
-    // ---- 统计：延迟 / 帧率 / 带宽 ----
+    /** 协商出的安全类型（-1 = 还没选）；失败时用来分类（ARD 被拒和 VNC 密码错的下一步不同）。 */
+    @Volatile var securityType = -1
+        private set
+
+    /** 当前画质（握手时按 [RfbConfig.quality]；之后可以 [setQuality] 在线换档）。 */
+    @Volatile var quality = config.quality
+        private set
+    @Volatile private var pendingQuality: RfbQuality? = null
+
+    /** 两次增量请求之间至少隔多久（帧率上限：30 fps = 33 ms；0 = 不限）。 */
+    @Volatile var minFrameIntervalMs = 0L
+
+    /** 后台：每秒只要一次画面（保持连接、看门狗不误报），省电省流量。 */
+    @Volatile var paused = false
+
+    /** 最近一次收到服务端消息的时间（System.nanoTime），看门狗用。 */
+    @Volatile var lastMessageAt = 0L
+        private set
+
+    /** 远端的显示器（ExtendedDesktopSize 给的屏幕布局）；只有一个或服务端不报时为空。 */
+    @Volatile var screens: List<Rect> = emptyList()
+        private set
+
+    // ---- 统计：延迟 / 帧率 / 带宽 / 解码 / 输入到画面 ----
+    /** 单次画面更新的解码耗时（EWMA，毫秒）。 */
+    @Volatile var decodeMs: Float = 0f
+        private set
+
+    /** 输入（按键 / 点击）到下一次画面变化的时间（EWMA，毫秒）；没量到为 null。 */
+    @Volatile var inputLatencyMs: Int? = null
+        private set
+
+    /** 最近一次「输入 → 画面变化」的原始值（测量脚本读日志用）。 */
+    @Volatile var lastInputLatencyMs: Int? = null
+        private set
+    @Volatile private var inputAt = 0L
+    private var lastRequestAt = 0L
+    private var firstUpdateSeen = false
     @Volatile var latencyMs: Int? = null
         private set
     @Volatile var updatesPerSecond: Float = 0f
@@ -117,7 +159,7 @@ class RfbClient(
 
         val versionLine = String(input.readBytes(12), Charsets.US_ASCII)
         val m = Regex("^RFB (\\d{3})\\.(\\d{3})\n$").find(versionLine)
-            ?: throw RfbProtocolException(tx(R.string.vnc_not_a_vnc_service_handshake, versionLine.trim().take(20)))
+            ?: throw RfbUnsupportedException(tx(R.string.vnc_not_a_vnc_service_handshake, versionLine.trim().take(20)))
         val major = m.groupValues[1].toInt()
         val minor = m.groupValues[2].toInt()
         // 3.889 是 Apple 的版本号，行为同 3.8；4.x/5.x（RealVNC、Intel AMT）也按 3.8 说话
@@ -126,11 +168,12 @@ class RfbClient(
             major == 3 && minor == 7 -> 7
             else -> 8
         }
-        if (major < 3) throw RfbProtocolException(tx(R.string.vnc_unsupported_rfb_version, major, minor))
+        if (major < 3) throw RfbUnsupportedException(tx(R.string.vnc_unsupported_rfb_version, major, minor))
         output.write("RFB 003.00$ours\n".toByteArray(Charsets.US_ASCII))
         output.flush()
 
         val secType = negotiateSecurity(ours)
+        listener.onPhase(RfbPhase.Init)
 
         // ClientInit / ServerInit
         output.write(if (config.shared) 1 else 0)
@@ -142,11 +185,12 @@ class RfbClient(
         framebuffer = Framebuffer(w, h)
         info = RfbServerInfo("${major}.${"%03d".format(minor)}", secType, name, w, h, serverFormat)
 
-        val fmt = if (config.quality == RfbQuality.Low) PixelFormat.RGB565 else PixelFormat.ARGB32
+        val fmt = formatFor(quality)
         decoders.format = fmt
         send(RfbMessages.setPixelFormat(fmt))
-        send(RfbMessages.setEncodings(encodingsFor(config.quality)))
+        send(RfbMessages.setEncodings(encodingsFor(quality)))
         send(RfbMessages.updateRequest(false, 0, 0, w, h))
+        lastRequestAt = System.nanoTime()
         flushQueue()
         return info
     }
@@ -156,19 +200,21 @@ class RfbClient(
         if (minor == 3) {
             // 3.3：服务端直接指定
             type = input.readS32()
-            if (type == SecurityType.INVALID) throw RfbAuthException(readReason(tx(R.string.vnc_the_server_refused_the_connection)))
+            if (type == SecurityType.INVALID) throw RfbAuthException(readReason(tx(R.string.vnc_the_server_refused_the_connection)), RfbAuthException.Kind.Refused)
             if (type != SecurityType.NONE && type != SecurityType.VNC_AUTH) {
-                throw RfbProtocolException(tx(R.string.vnc_the_rfb_3_3_server_requires, SecurityType.name(type)))
+                throw RfbUnsupportedException(tx(R.string.vnc_the_rfb_3_3_server_requires, SecurityType.name(type)))
             }
         } else {
             val n = input.readU8()
-            if (n == 0) throw RfbAuthException(readReason(tx(R.string.vnc_the_server_refused_the_connection)))
+            if (n == 0) throw RfbAuthException(readReason(tx(R.string.vnc_the_server_refused_the_connection)), RfbAuthException.Kind.Refused)
             val offered = IntArray(n) { input.readU8() }.toList()
             type = chooseSecurity(offered, creds.username() != null)
-                ?: throw RfbProtocolException(tx(R.string.vnc_the_server_only_offers_unsupported_security, offered.joinToString { SecurityType.name(it) }))
+                ?: throw RfbUnsupportedException(tx(R.string.vnc_the_server_only_offers_unsupported_security, offered.joinToString { SecurityType.name(it) }))
             output.write(type)
             output.flush()
         }
+        securityType = type
+        listener.onPhase(RfbPhase.Auth)
         when (type) {
             SecurityType.NONE -> if (minor >= 8) securityResult(minor)
             SecurityType.VNC_AUTH -> {
@@ -192,7 +238,12 @@ class RfbClient(
         val r = input.readS32()
         if (r == 0) return
         val reason = if (minor >= 8) readReason(tx(R.string.vnc_authentication_failed)) else tx(R.string.vnc_authentication_failed)
-        throw RfbAuthException(if (r == 2) tx(R.string.vnc_too_many_attempts_the_server_is, reason) else reason)
+        if (r == 2) throw RfbAuthException(tx(R.string.vnc_too_many_attempts_the_server_is, reason), RfbAuthException.Kind.TooManyAttempts)
+        // 有的服务端（TigerVNC）锁定时不用 2，而是在原因里写 too many
+        if (reason.contains("too many", ignoreCase = true) || reason.contains("blacklist", ignoreCase = true)) {
+            throw RfbAuthException(reason, RfbAuthException.Kind.TooManyAttempts)
+        }
+        throw RfbAuthException(reason)
     }
 
     /** Tight 安全类型（16）：不用隧道；认证子类型只认 None / VNC 密码。 */
@@ -200,7 +251,7 @@ class RfbClient(
         val tunnels = input.readU32().toInt()
         val tunnelCodes = List(tunnels) { readCapability() }
         if (tunnels > 0) {
-            if (0 !in tunnelCodes) throw RfbProtocolException(tx(R.string.vnc_tight_security_the_server_requires_tunnellin))
+            if (0 !in tunnelCodes) throw RfbUnsupportedException(tx(R.string.vnc_tight_security_the_server_requires_tunnellin))
             output.write(RfbMessage().s32(0).toByteArray())
             output.flush()
         }
@@ -213,7 +264,7 @@ class RfbClient(
         val pick = when {
             SecurityType.NONE in authCodes -> SecurityType.NONE
             SecurityType.VNC_AUTH in authCodes -> SecurityType.VNC_AUTH
-            else -> throw RfbProtocolException(tx(R.string.vnc_tight_security_no_supported_authentication_s, authCodes.joinToString()))
+            else -> throw RfbUnsupportedException(tx(R.string.vnc_tight_security_no_supported_authentication_s, authCodes.joinToString()))
         }
         output.write(RfbMessage().s32(pick).toByteArray())
         output.flush()
@@ -231,14 +282,14 @@ class RfbClient(
     private fun veNCrypt(minor: Int) {
         val maj = input.readU8()
         val min = input.readU8()
-        if (maj != 0 || min < 2) throw RfbProtocolException(tx(R.string.vnc_vencrypt_version_isn_t_supported, maj, min))
+        if (maj != 0 || min < 2) throw RfbUnsupportedException(tx(R.string.vnc_vencrypt_version_isn_t_supported, maj, min))
         output.write(byteArrayOf(0, 2))
         output.flush()
         if (input.readU8() != 0) throw RfbProtocolException(tx(R.string.vnc_vencrypt_version_negotiation_failed))
         val n = input.readU8()
         val subs = List(n) { input.readU32().toInt() }
         val pick = chooseVeNCrypt(subs, config.tunnelled, creds.username() != null)
-            ?: throw RfbProtocolException(
+            ?: throw RfbUnsupportedException(
                 tx(R.string.vnc_vencrypt_no_usable_sub_type_server, subs.joinToString()),
             )
         output.write(RfbMessage().s32(pick).toByteArray())
@@ -280,7 +331,7 @@ class RfbClient(
         )
         if (!creds.confirmCertificate(ci)) {
             runCatching { tls.close() }
-            throw RfbAuthException(tx(R.string.vnc_the_certificate_wasn_t_trusted_disconnected))
+            throw RfbAuthException(tx(R.string.vnc_the_certificate_wasn_t_trusted_disconnected), RfbAuthException.Kind.CertificateRejected)
         }
         socket = tls
         input = RfbInput(tls.inputStream)
@@ -295,7 +346,9 @@ class RfbClient(
         statWindowStart = System.nanoTime()
         try {
             while (!closed.get()) {
-                when (val type = input.readU8()) {
+                val type = input.readU8()
+                lastMessageAt = System.nanoTime()
+                when (type) {
                     0 -> framebufferUpdate()
                     1 -> colourMap()
                     2 -> listener.onBell()
@@ -327,6 +380,7 @@ class RfbClient(
         val bytesBefore = input.bytesRead
         var resized = false
         val fb = framebuffer
+        var changed = false
         synchronized(fb.lock) {
             for (i in 0 until n) {
                 val x = input.readU16()
@@ -340,8 +394,19 @@ class RfbClient(
                         resized = true
                     }
                     Encoding.EXTENDED_DESKTOP_SIZE -> {
-                        val screens = input.readU8()
-                        input.skip(3L + 16L * screens)
+                        val n = input.readU8()
+                        input.skip(3L)
+                        val list = ArrayList<Rect>(n)
+                        repeat(n) {
+                            input.skip(4) // id
+                            val sx = input.readU16()
+                            val sy = input.readU16()
+                            val sw = input.readU16()
+                            val sh = input.readU16()
+                            input.skip(4) // flags
+                            list += Rect(sx, sy, sw, sh)
+                        }
+                        if (y == 0) screens = if (list.size > 1) list else emptyList()
                         // x = 原因，y = 状态；状态非 0 表示我们的改尺寸请求被拒，尺寸不变
                         if (y == 0 && (w != fb.width || h != fb.height)) {
                             fb.resize(w, h)
@@ -354,12 +419,30 @@ class RfbClient(
             }
             if (resized) listener.onResize(fb)
             val dirty = fb.takeDirty()
-            if (dirty.isNotEmpty()) listener.onUpdate(fb, dirty)
+            if (dirty.isNotEmpty()) {
+                changed = true
+                listener.onUpdate(fb, dirty)
+            }
         }
         // 统计
         statUpdates++
         statBytes += input.bytesRead - bytesBefore
-        val now = System.nanoTime()
+        var now = System.nanoTime()
+        val costMs = (now - receivedAt) / 1e6f
+        decodeMs = if (decodeMs == 0f) costMs else decodeMs * 0.8f + costMs * 0.2f
+        val ia = inputAt
+        if (changed && ia != 0L) {
+            val lat = ((now - ia) / 1_000_000).toInt()
+            inputAt = 0L
+            if (lat < 1500) {
+                lastInputLatencyMs = lat
+                inputLatencyMs = inputLatencyMs?.let { (it * 3 + lat) / 4 } ?: lat
+            }
+        }
+        if (!firstUpdateSeen) {
+            firstUpdateSeen = true
+            listener.onPhase(RfbPhase.FirstUpdate)
+        }
         val dt = now - statWindowStart
         if (dt > 1_000_000_000L) {
             updatesPerSecond = statUpdates * 1e9f / dt
@@ -368,13 +451,60 @@ class RfbClient(
             statBytes = 0
             statWindowStart = now
         }
+        // 帧率上限 / 后台：离上一次请求不到间隔就先等（没有未完成的请求时服务端不会再发画面，等待期间不丢东西）
+        val interval = if (paused) 1000L else minFrameIntervalMs
+        val wait = interval - (now - lastRequestAt) / 1_000_000
+        if (wait > 0) {
+            try {
+                Thread.sleep(wait)
+            } catch (_: InterruptedException) {
+                close()
+                return
+            }
+            now = System.nanoTime()
+        }
+        // 在线换档：此刻没有未完成的请求（探测也回来了），改像素格式与编码不会和在途的画面错位
+        val q = pendingQuality
+        var full = false
+        if (q != null && probeSentAt == 0L) {
+            pendingQuality = null
+            if (q != quality) {
+                val newFmt = formatFor(q)
+                if (newFmt != formatFor(quality)) {
+                    send(RfbMessages.setPixelFormat(newFmt))
+                    decoders.format = newFmt
+                    full = true
+                }
+                send(RfbMessages.setEncodings(encodingsFor(q)))
+                quality = q
+            }
+        }
         // 下一帧：增量请求整屏（服务端有变化才回）；每 2 秒插一个 1×1 的非增量请求测往返延迟
-        if (probeSentAt == 0L && now - lastProbe > 2_000_000_000L) {
+        if (!full && probeSentAt == 0L && now - lastProbe > 2_000_000_000L) {
             lastProbe = now
             probeSentAt = System.nanoTime()
             send(RfbMessages.updateRequest(false, 0, 0, 1, 1))
         }
-        send(RfbMessages.updateRequest(true, 0, 0, fb.width, fb.height))
+        send(RfbMessages.updateRequest(!full, 0, 0, fb.width, fb.height))
+        lastRequestAt = now
+    }
+
+    /**
+     * 探测：最近 1.5 秒没收到任何消息、也没有在途的探测时，发一个 1×1 的非增量请求（服务端必定立即回）。
+     * 静止画面下增量请求不会有回音，靠它测 RTT、让看门狗知道链路还活着。任何线程都能调。
+     */
+    fun probe() {
+        if (closed.get() || !::framebuffer.isInitialized || probeSentAt != 0L) return
+        val now = System.nanoTime()
+        if (now - lastMessageAt < 1_500_000_000L) return
+        lastProbe = now
+        probeSentAt = now
+        send(RfbMessages.updateRequest(false, 0, 0, 1, 1))
+    }
+
+    /** 在线换档：在下一次请求画面之前生效（不重连）。 */
+    fun setQuality(q: RfbQuality) {
+        pendingQuality = q
     }
 
     private var lastProbe = 0L
@@ -425,11 +555,18 @@ class RfbClient(
     /** [buttons]：bit0 左、bit1 中、bit2 右、bit3/4 滚轮上/下、bit5/6 横向滚轮左/右。 */
     fun pointer(x: Int, y: Int, buttons: Int) {
         if (!::framebuffer.isInitialized) return
+        if (buttons and 0x7 != lastButtons and 0x7 && buttons and 0x7 != 0) inputAt = System.nanoTime()
+        lastButtons = buttons
         val fb = framebuffer
         send(RfbMessages.pointer(x.coerceIn(0, fb.width - 1), y.coerceIn(0, fb.height - 1), buttons))
     }
 
-    fun key(keysym: Int, down: Boolean) = send(RfbMessages.key(if (appleServer) appleKeysym(keysym) else keysym, down))
+    @Volatile private var lastButtons = 0
+
+    fun key(keysym: Int, down: Boolean) {
+        if (down && !Keysym.isModifier(keysym)) inputAt = System.nanoTime()
+        send(RfbMessages.key(if (appleServer) appleKeysym(keysym) else keysym, down))
+    }
 
     /** 握手完成且对方是 macOS 屏幕共享（见 [RfbServerInfo.apple]）。 */
     val appleServer: Boolean get() = ::info.isInitialized && info.apple
@@ -494,6 +631,8 @@ class RfbClient(
             Keysym.ALT_R -> Keysym.META_R
             else -> keysym
         }
+
+        fun formatFor(q: RfbQuality): PixelFormat = if (q == RfbQuality.Low) PixelFormat.RGB565 else PixelFormat.ARGB32
 
         /** 按画质给出的编码列表（顺序即偏好）。 */
         fun encodingsFor(q: RfbQuality): IntArray {

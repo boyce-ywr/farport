@@ -83,6 +83,16 @@ class Viewport {
         clamp()
     }
 
+    /** 把内容矩形放满视图（多显示器切换：只看其中一块屏）。进入自由模式。 */
+    fun fitRect(x: Int, y: Int, w: Int, h: Int) {
+        if (w <= 0 || h <= 0 || viewW <= 0f || viewH <= 0f) return
+        mode = ZoomMode.Free
+        scale = minOf(viewW / w, viewH / h).coerceIn(minScale, maxScale)
+        offsetX = viewW / 2 - (x + w / 2f) * scale
+        offsetY = viewH / 2 - (y + h / 2f) * scale
+        clamp()
+    }
+
     /** 平移（屏幕像素）。返回实际移动了多少（内容放得下的方向不能动，用于「平移不了就当滚轮」）。 */
     fun panBy(dx: Float, dy: Float): Pair<Float, Float> {
         val ox = offsetX

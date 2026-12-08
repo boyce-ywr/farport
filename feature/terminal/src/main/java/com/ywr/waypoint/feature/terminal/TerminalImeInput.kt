@@ -1,9 +1,7 @@
 package com.ywr.waypoint.feature.terminal
 
-import android.text.InputType
 import android.view.KeyEvent
 import android.view.View
-import android.view.inputmethod.BaseInputConnection
 import android.view.inputmethod.EditorInfo
 import android.view.inputmethod.InputConnection
 import androidx.compose.ui.Modifier
@@ -14,6 +12,9 @@ import androidx.compose.ui.platform.InspectorInfo
 import androidx.compose.ui.platform.PlatformTextInputMethodRequest
 import androidx.compose.ui.platform.PlatformTextInputModifierNode
 import androidx.compose.ui.platform.establishTextInputSession
+import com.ywr.waypoint.core.session.ImeKeySink
+import com.ywr.waypoint.core.session.KeyIme
+import com.ywr.waypoint.core.session.KeyImeConnection
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 
@@ -62,66 +63,25 @@ private class TerminalInputNode(var input: TerminalInput) :
 
 private class TerminalImeRequest(private val view: View, private val input: TerminalInput) : PlatformTextInputMethodRequest {
     override fun createInputConnection(outAttributes: EditorInfo): InputConnection {
-        outAttributes.inputType = InputType.TYPE_CLASS_TEXT or
-            InputType.TYPE_TEXT_VARIATION_VISIBLE_PASSWORD or
-            InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS
-        outAttributes.imeOptions = EditorInfo.IME_FLAG_NO_FULLSCREEN or
-            EditorInfo.IME_FLAG_NO_EXTRACT_UI or
-            EditorInfo.IME_ACTION_NONE
-        outAttributes.initialSelStart = 0
-        outAttributes.initialSelEnd = 0
-        return TerminalInputConnection(view, input)
+        KeyIme.configure(outAttributes)
+        return KeyImeConnection(view, TerminalImeSink(input))
     }
 }
 
 /**
- * - `commitText` / `finishComposingText`：把编辑区内容整段发出去后清空（拼音等组合输入在上屏时才发送）
- * - `deleteSurroundingText`：编辑区已空，就发 Backspace
- * - `sendKeyEvent`：IME 发来的按键（回车、退格、方向）直接走终端按键编码，不再绕一圈 View 分发
+ * 终端这一侧的 [ImeKeySink]：IME 逻辑（组字、退格、动作键）与远程桌面共用 [KeyImeConnection]（:core:session）。
+ * 输入法发来的按键直接走终端按键编码，不再绕一圈 View 分发。
  */
-private class TerminalInputConnection(view: View, private val input: TerminalInput) : BaseInputConnection(view, true) {
+private class TerminalImeSink(private val input: TerminalInput) : ImeKeySink {
+    override fun commitText(text: CharSequence) = input.commitText(text)
 
-    private fun flush() {
-        val e = editable ?: return
-        if (e.isNotEmpty() && getComposingSpanStart(e) == -1) {
-            input.commitText(e.toString())
-            e.clear()
-        }
+    override fun sendKey(keyCode: Int) = input.sendKey(keyCode)
+
+    override fun onKeyEvent(event: KeyEvent): Boolean = when (event.action) {
+        KeyEvent.ACTION_DOWN -> input.onKeyDown(event)
+        KeyEvent.ACTION_UP -> true
+        else -> false
     }
 
-    override fun commitText(text: CharSequence?, newCursorPosition: Int): Boolean {
-        super.commitText(text, newCursorPosition)
-        flush()
-        return true
-    }
-
-    override fun finishComposingText(): Boolean {
-        super.finishComposingText()
-        flush()
-        return true
-    }
-
-    override fun deleteSurroundingText(beforeLength: Int, afterLength: Int): Boolean {
-        val e = editable
-        if (e == null || e.isEmpty()) {
-            repeat(beforeLength.coerceAtMost(64)) { input.sendKey(KeyEvent.KEYCODE_DEL) }
-            repeat(afterLength.coerceAtMost(64)) { input.sendKey(KeyEvent.KEYCODE_FORWARD_DEL) }
-            return true
-        }
-        return super.deleteSurroundingText(beforeLength, afterLength)
-    }
-
-    override fun sendKeyEvent(event: KeyEvent): Boolean {
-        if (event.action == KeyEvent.ACTION_DOWN) {
-            if (input.onKeyDown(event)) return true
-        } else if (event.action == KeyEvent.ACTION_UP) {
-            return true
-        }
-        return super.sendKeyEvent(event)
-    }
-
-    override fun performEditorAction(editorAction: Int): Boolean {
-        input.commitText("\r")
-        return true
-    }
+    override fun onEditorAction() = input.commitText("\r")
 }

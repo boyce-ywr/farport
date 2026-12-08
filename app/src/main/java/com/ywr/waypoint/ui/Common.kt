@@ -1,6 +1,8 @@
 package com.ywr.waypoint.ui
 
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -89,14 +91,17 @@ fun StatusDot(color: Color) {
 
 /**
  * 列表行：圆角卡片、高密度（D11：矿物的密度 + 纸感的圆角）。整行是一个可点目标（≥48dp 高），
- * 读屏时行里的文字合并成一句；[description] 非空时用它替代。
+ * 读屏时行里的文字合并成一句；[description] 非空时用它替代。[onLongClick] 非空时长按出快捷菜单。
  */
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun ListCard(
     onClick: (() -> Unit)?,
     modifier: Modifier = Modifier,
     description: String? = null,
     clickLabel: String? = null,
+    onLongClick: (() -> Unit)? = null,
+    onLongClickLabel: String? = null,
     content: @Composable RowScope.() -> Unit,
 ) {
     Row(
@@ -105,7 +110,14 @@ fun ListCard(
             .padding(vertical = 3.dp)
             .clip(RoundedCornerShape(12.dp))
             .background(MaterialTheme.colorScheme.surface)
-            .then(if (onClick != null) Modifier.clickable(onClickLabel = clickLabel, onClick = onClick) else Modifier)
+            .then(
+                if (onClick != null || onLongClick != null) {
+                    Modifier.combinedClickable(
+                        onClickLabel = clickLabel, onLongClickLabel = onLongClickLabel,
+                        onLongClick = onLongClick, onClick = onClick ?: {},
+                    )
+                } else Modifier,
+            )
             .then(if (description != null) Modifier.semantics(mergeDescendants = true) { contentDescription = description } else Modifier)
             .heightIn(min = MinTouch + 12.dp)
             .padding(start = 14.dp, end = 6.dp, top = 6.dp, bottom = 6.dp),

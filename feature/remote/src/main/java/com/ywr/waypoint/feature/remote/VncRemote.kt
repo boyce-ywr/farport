@@ -11,6 +11,7 @@ import com.ywr.waypoint.core.vnc.RemoteCursor
 import com.ywr.waypoint.core.vnc.RfbConfig
 import com.ywr.waypoint.core.vnc.RfbCredentials
 import com.ywr.waypoint.core.vnc.RfbListener
+import com.ywr.waypoint.core.vnc.RfbPhase
 import com.ywr.waypoint.core.vnc.RfbQuality
 import com.ywr.waypoint.core.vnc.SecurityType
 import com.ywr.waypoint.core.vnc.VncSession
@@ -40,9 +41,13 @@ interface VncSecrets {
     fun savedPassword(): CharArray?
 }
 
+internal fun nowMs(): Long = System.nanoTime() / 1_000_000
+
 /**
  * VNC 远程桌面：[VncSession]（:core:vnc）+ 位图。解码线程每处理完一次 FramebufferUpdate，
  * 把脏矩形 `setPixels` 进 [RemoteFrame.bitmap]，再通知画布重绘。
+ *
+ * 断线重连交给上层的 [RemoteSession]（这里 VncSession 不自己重试）；画质在线切换不重连。
  */
 class VncRemote(
     override val displayName: String,
@@ -59,19 +64,31 @@ class VncRemote(
     private val trustKey: String,
 ) : RemoteDesktop {
     override val protocolLabel = "VNC"
-    private val _state = MutableStateFlow<RemoteState>(RemoteState.Connecting(tx(R.string.remote_preparing_to_connect)))
+    private val clock = PhaseClock(::nowMs)
+    private val _state = MutableStateFlow<RemoteState>(RemoteState.Connecting(tx(R.string.remote_preparing_to_connect), ConnectProgress.IDLE))
     override val state: StateFlow<RemoteState> = _state
     override val frame = RemoteFrame()
     override var onRemoteClipboard: ((String) -> Unit)? = null
     @Volatile override var drawsLocalPointer = true
         private set
-    override var quality = initialQuality
+    @Volatile override var quality = initialQuality
         private set
     override val qualityChoices = RemoteQuality.entries
+    override val autoTiers = listOf(RemoteQuality.Low, RemoteQuality.Medium, RemoteQuality.High)
+    override val qualitySwitchReconnects = false
 
+    override var frameRateCap: Int = 60
+        set(v) {
+            field = v
+            session?.client?.minFrameIntervalMs = intervalFor(v)
+        }
+
+    @Volatile private var background = false
     private var session: VncSession? = null
     @Volatile private var link: RemoteLink? = null
     @Volatile private var closed = false
+    @Volatile private var everConnected = false
+    @Volatile private var connectedInfo: String = ""
     /** 用户这次会话里输入过的密码：重连时不用再问（内存里，关闭会话时清零）。 */
     private var typedPassword: CharArray? = null
 
@@ -90,22 +107,43 @@ class VncRemote(
     private val credentials = object : RfbCredentials {
         override fun password(kind: Int): CharArray? {
             typedPassword?.let { return it.copyOf() }
-            secrets.savedPassword()?.let { return it }
+            // 取保存的密码可能要先过生物识别：等用户的时间不计入连接耗时
+            clock.userWait { secrets.savedPassword() }?.let { return it }
             val what = if (kind == SecurityType.ARD) tx(R.string.remote_macos_password_for, ardUser) else tx(R.string.remote_vnc_password)
-            val pw = prompts.password(tx(R.string.remote_connect_to, displayName), what) ?: return null
+            val pw = clock.userWait { prompts.password(tx(R.string.remote_connect_to, displayName), what) } ?: return null
             typedPassword = pw.copyOf()
             return pw
         }
 
         override fun username(): String? = ardUser?.takeIf { it.isNotBlank() }
 
-        override fun confirmCertificate(info: CertificateInfo): Boolean = prompts.confirmCertificate(
-            trustKey, tx(R.string.remote_vnc_server_certificate), info.sha256, null,
-            tx(R.string.remote_vnc_cert_detail, info.host, info.port, info.subject, info.issuer) + if (info.selfSigned) tx(R.string.remote_cert_self_signed) else "",
-        )
+        override fun confirmCertificate(info: CertificateInfo): Boolean = clock.userWait {
+            prompts.confirmCertificate(
+                trustKey, tx(R.string.remote_vnc_server_certificate), info.sha256, null,
+                tx(R.string.remote_vnc_cert_detail, info.host, info.port, info.subject, info.issuer) + if (info.selfSigned) tx(R.string.remote_cert_self_signed) else "",
+            )
+        }
     }
 
     private val listener = object : RfbListener {
+        override fun onPhase(phase: RfbPhase) {
+            when (phase) {
+                RfbPhase.Auth -> {
+                    clock.enter(ConnectPhase.Auth)
+                    publishConnecting(tx(R.string.remote_step_authenticating))
+                }
+                RfbPhase.Init -> {
+                    clock.enter(ConnectPhase.FirstFrame)
+                    publishConnecting(tx(R.string.remote_step_waiting_first_frame))
+                }
+                RfbPhase.FirstUpdate -> {
+                    clock.finish()
+                    val s = _state.value
+                    if (s is RemoteState.Connected) _state.value = s.copy(progress = clock.snapshot())
+                }
+            }
+        }
+
         override fun onResize(fb: Framebuffer) {
             synchronized(fb.lock) {
                 val old = frame.bitmap
@@ -141,8 +179,13 @@ class VncRemote(
         }
     }
 
+    private fun publishConnecting(step: String) {
+        if (closed) return
+        _state.value = RemoteState.Connecting(step, clock.snapshot())
+    }
+
     private fun rfbQuality(q: RemoteQuality) = when (q) {
-        RemoteQuality.Lossless -> RfbQuality.Lossless
+        RemoteQuality.Ultra -> RfbQuality.Lossless
         RemoteQuality.High -> RfbQuality.High
         RemoteQuality.Medium -> RfbQuality.Medium
         RemoteQuality.Low -> RfbQuality.Low
@@ -155,6 +198,8 @@ class VncRemote(
             it.start()
             return
         }
+        clock.begin()
+        clock.note = if (tunnelled) tx(R.string.remote_note_via_ssh_tunnel) else ""
         val s = VncSession(
             RfbConfig(host, port, rfbQuality(quality), tunnelled = tunnelled),
             credentials,
@@ -162,29 +207,46 @@ class VncRemote(
             images,
             transport = { onStep ->
                 link?.close()
-                val l = route.open(host, port, onStep)
+                clock.begin()
+                publishConnecting(tx(R.string.remote_connecting_to, host, port))
+                val l = route.open(host, port) { publishConnecting(it) }
                 link = l
                 VncSession.tcp(l.host, l.port)
             },
             onState = ::onVncState,
+            maxRetries = 0,
         )
+        s.quality = rfbQuality(quality)
         session = s
         s.start()
     }
 
     private fun onVncState(s: VncState) {
-        _state.value = when (s) {
-            is VncState.Connecting -> RemoteState.Connecting(if (s.attempt > 0) tx(R.string.remote_reconnect_attempt, s.step, s.attempt) else s.step)
+        if (closed && s !is VncState.Closed) return
+        when (s) {
+            is VncState.Connecting -> {
+                // 「连接 host:port」由 transport 自己报；这里只转发别的步骤（如「握手」）
+                if (s.step == tx(com.ywr.waypoint.core.vnc.R.string.vnc_handshake)) publishConnecting(tx(R.string.remote_step_negotiating))
+            }
             is VncState.Connected -> {
+                everConnected = true
+                val c = session?.client
+                c?.minFrameIntervalMs = intervalFor(frameRateCap)
+                c?.paused = background
                 val i = s.info
-                RemoteState.Connected(i.width, i.height, "RFB ${i.version} · ${SecurityType.name(i.securityType)}")
+                connectedInfo = "RFB ${i.version} · ${SecurityType.name(i.securityType)}"
+                _state.value = RemoteState.Connected(i.width, i.height, connectedInfo, clock.snapshot().takeIf { clock.finished })
             }
             is VncState.Disconnected -> {
-                if (s.authFailed) typedPassword?.fill('\u0000')
-                if (s.authFailed) typedPassword = null
-                RemoteState.Disconnected(s.reason, canRetry = !s.authFailed)
+                if (s.authFailed) {
+                    typedPassword?.fill('\u0000')
+                    typedPassword = null
+                }
+                link?.close()
+                link = null
+                _state.value = RemoteState.Disconnected(Failures.vnc(s.cause, s.reason, s.securityType, everConnected))
             }
-            VncState.Closed -> RemoteState.Closed
+            VncState.Closed -> _state.value = RemoteState.Closed
         }
     }
 
@@ -198,24 +260,36 @@ class VncRemote(
         link?.close()
         typedPassword?.fill('\u0000')
         typedPassword = null
+        _state.value = RemoteState.Closed
     }
 
     override fun setQuality(q: RemoteQuality) {
         if (q == quality) return
         quality = q
-        // 像素格式与编码在握手时协商：换画质 = 用新配置重连
-        val old = synchronized(this) { session.also { session = null } }
-        Thread({
-            old?.close()
-            link?.close()
-            if (!closed) start()
-        }, "vnc-quality").apply { isDaemon = true }.start()
+        // 在线换档：RFB 允许握手后改像素格式与编码；在下一次请求画面前生效，不重连
+        session?.quality = rfbQuality(q)
+        session?.client?.setQuality(rfbQuality(q))
     }
+
+    override fun setBackground(background: Boolean) {
+        this.background = background
+        session?.client?.paused = background
+        if (!background) refresh()
+    }
+
+    override fun idleMs(): Long? {
+        val c = session?.client ?: return null
+        if (_state.value !is RemoteState.Connected) return null
+        val t = c.lastMessageAt
+        return if (t == 0L) null else (System.nanoTime() - t) / 1_000_000
+    }
+
+    override fun monitors(): List<Monitor> = session?.client?.screens.orEmpty().map { Monitor(it.x, it.y, it.w, it.h) }
 
     override fun stats(): RemoteStats? {
         val c = session?.client ?: return null
         if (_state.value !is RemoteState.Connected) return null
-        return RemoteStats(c.latencyMs, c.updatesPerSecond, c.kilobytesPerSecond)
+        return RemoteStats(c.latencyMs, c.updatesPerSecond, c.kilobytesPerSecond, c.decodeMs, c.inputLatencyMs, c.lastInputLatencyMs)
     }
 
     override fun pointer(x: Int, y: Int, buttons: Int) {
@@ -251,5 +325,17 @@ class VncRemote(
 
     override fun refresh() {
         session?.client?.refresh()
+    }
+
+    override fun probe() {
+        session?.client?.probe()
+    }
+
+    override fun dropConnection() {
+        session?.client?.close()
+    }
+
+    private companion object {
+        fun intervalFor(fps: Int): Long = if (fps <= 0) 0 else 1000L / fps
     }
 }

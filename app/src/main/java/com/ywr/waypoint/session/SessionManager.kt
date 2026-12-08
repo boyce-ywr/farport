@@ -28,8 +28,15 @@ import com.ywr.waypoint.feature.remote.RdpRemote
 import com.ywr.waypoint.feature.remote.RdpSecrets
 import com.ywr.waypoint.feature.remote.RemoteDesktop
 import com.ywr.waypoint.feature.remote.RemoteLink
+import com.ywr.waypoint.feature.remote.RemotePrefs
 import com.ywr.waypoint.feature.remote.RemoteQuality
 import com.ywr.waypoint.feature.remote.RemoteRoute
+import com.ywr.waypoint.feature.remote.RemoteSession
+import android.net.ConnectivityManager
+import android.net.Network
+import android.os.Handler
+import android.os.Looper
+import android.util.Log
 import com.ywr.waypoint.feature.remote.VncRemote
 import com.ywr.waypoint.feature.remote.VncSecrets
 import android.os.Build
@@ -48,7 +55,8 @@ sealed class ActiveSession(val id: String, val hostId: String?) {
         override val displayName: String get() = controller.session.displayName
     }
 
-    class Remote(id: String, hostId: String?, val desktop: RemoteDesktop) : ActiveSession(id, hostId) {
+    class Remote(id: String, hostId: String?, val session: RemoteSession) : ActiveSession(id, hostId) {
+        val desktop: RemoteDesktop get() = session.desktop
         override val displayName: String get() = desktop.protocolLabel + " · " + desktop.displayName
     }
 }
@@ -76,6 +84,48 @@ class SessionManager(
     private var sftpTabs = 0
 
     fun get(id: String) = sessions.firstOrNull { it.id == id }
+
+    /** 远控偏好（指针模式、统计浮层、自动画质、帧率上限、按键映射…）。 */
+    val remotePrefs = RemotePrefs(app)
+
+    /** 这台主机开着的远程桌面会话（首页卡片的状态点用）。 */
+    fun remoteFor(hostId: String): ActiveSession.Remote? =
+        sessions.lastOrNull { it.hostId == hostId && it is ActiveSession.Remote } as? ActiveSession.Remote
+
+    // ── 网络切换（Wi-Fi ↔ 蜂窝、断网恢复）：通知所有远程桌面会话 ──
+    private val main = Handler(Looper.getMainLooper())
+    private var defaultNetwork: Network? = null
+    private var networkLost = false
+
+    init {
+        runCatching {
+            app.getSystemService(ConnectivityManager::class.java)?.registerDefaultNetworkCallback(
+                object : ConnectivityManager.NetworkCallback() {
+                    override fun onAvailable(network: Network) {
+                        main.post {
+                            val changed = (defaultNetwork != null && network != defaultNetwork) || networkLost
+                            defaultNetwork = network
+                            networkLost = false
+                            if (changed) {
+                                Log.i("WpRemote", "default network changed -> $network")
+                                sessions.filterIsInstance<ActiveSession.Remote>().forEach { it.session.onNetworkChanged() }
+                            }
+                        }
+                    }
+
+                    override fun onLost(network: Network) {
+                        main.post { if (network == defaultNetwork) networkLost = true }
+                    }
+                },
+            )
+        }
+    }
+
+    /**
+     * 会话内传文件用哪台 SSH 主机：隧道走的那台；否则地址相同的已保存 SSH 主机。没有返回 null。
+     */
+    fun sshFor(host: HostProfile, all: List<HostProfile>): HostProfile? =
+        host.remote.viaHostId?.let(hostLookup) ?: all.firstOrNull { it.protocol == Protocol.Ssh && it.host.equals(host.host, ignoreCase = true) }
 
     /** RDP 组件（libwaypoint-rdp.so）：APK 内置或按需安装的组件包。 */
     val rdpLibrary = RdpLibrary(File(app.filesDir, "rdp"), Build.SUPPORTED_ABIS.firstOrNull() ?: "arm64-v8a")
@@ -114,7 +164,7 @@ class SessionManager(
             host = host.host,
             port = host.port,
             ardUser = host.username.ifBlank { null },
-            initialQuality = runCatching { RemoteQuality.valueOf(host.remote.effectiveQuality(host.protocol)) }.getOrDefault(RemoteQuality.High),
+            initialQuality = RemoteQuality.parse(host.remote.effectiveQuality(host.protocol), RemoteQuality.High),
             // 经 SSH 隧道时代理用在 SSH 那一段上，隧道里面不再套代理
             route = routeFor(via),
             tunnelled = via != null,
@@ -136,8 +186,6 @@ class SessionManager(
             host = host.host, port = host.port, username = host.username, domain = r.domain,
             width = w, height = h, scalePercent = r.scalePercent,
             security = runCatching { RdpSecurity.valueOf(r.security) }.getOrDefault(RdpSecurity.Auto),
-            // D14：RDP 默认「低」（16 位色、不开 GFX）；只有明确选了「高」才 32 位 + GFX
-            colorDepth = if (r.effectiveQuality(Protocol.Rdp, settings.rdpDefaultQuality) == RemoteQuality.High.name) 32 else 16,
         )
         val desktop = RdpRemote(
             displayName = host.name.ifBlank { host.address },
@@ -150,16 +198,19 @@ class SessionManager(
             },
             prompts = interaction,
             trustKey = "rdp:${host.id}",
+            // D14：RDP 默认「低」（16 位色、不开 GFX）；色深与图形管线由 RdpRemote 按档位换算
+            initialQuality = RemoteQuality.parse(r.effectiveQuality(Protocol.Rdp, settings.rdpDefaultQuality), RemoteQuality.Low),
         )
         return addRemote(host.id, desktop)
     }
 
     private fun addRemote(hostId: String, desktop: RemoteDesktop): ActiveSession {
-        val s = ActiveSession.Remote(UUID.randomUUID().toString(), hostId, desktop)
+        val rs = RemoteSession(desktop, hostId, remotePrefs)
+        val s = ActiveSession.Remote(UUID.randomUUID().toString(), hostId, rs)
         WpLog.event("session", "open", "kind" to desktop.protocolLabel, "sessions" to sessions.size + 1)
         sessions += s
         updateService()
-        desktop.start()
+        rs.start()
         return s
     }
 
@@ -242,7 +293,7 @@ class SessionManager(
         when (s) {
             is ActiveSession.Terminal -> s.controller.close()
             // 远程桌面的关闭要等原生线程退出，不放在主线程
-            is ActiveSession.Remote -> Thread({ s.desktop.close() }, "remote-close").start()
+            is ActiveSession.Remote -> Thread({ s.session.close() }, "remote-close").start()
         }
         updateService()
     }

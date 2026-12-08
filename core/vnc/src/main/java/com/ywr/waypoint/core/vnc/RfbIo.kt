@@ -146,5 +146,25 @@ class RfbMessage(capacity: Int = 32) {
 /** 服务端发来不符合协议的数据。 */
 open class RfbProtocolException(message: String, cause: Throwable? = null) : IOException(message, cause)
 
-/** 认证失败（密码错、被拒）；[message] 可直接展示。 */
-class RfbAuthException(message: String) : RfbProtocolException(message)
+/** 认证失败（密码错、被拒）；[message] 可直接展示。[kind] 给界面分类（「密码不对」与「证书没信任」的下一步不同）。 */
+class RfbAuthException(message: String, val kind: Kind = Kind.Rejected) : RfbProtocolException(message) {
+    enum class Kind {
+        /** 凭据不对（SecurityResult 失败）。 */
+        Rejected,
+
+        /** 服务端因失败次数过多暂时拒绝。 */
+        TooManyAttempts,
+
+        /** 用户取消了输入。 */
+        Cancelled,
+
+        /** 用户没有信任 TLS 证书。 */
+        CertificateRejected,
+
+        /** 服务端在认证前就拒绝了连接（安全类型列表为空）。 */
+        Refused,
+    }
+}
+
+/** 服务端要求的协议版本 / 安全类型本客户端不支持。 */
+class RfbUnsupportedException(message: String) : RfbProtocolException(message)

@@ -10,6 +10,7 @@ import com.ywr.waypoint.core.creds.AesGcmCredentialStore
 import com.ywr.waypoint.core.creds.androidCredentialStore
 import com.ywr.waypoint.core.ssh.SshEnvironment
 import com.ywr.waypoint.data.HostRepository
+import com.ywr.waypoint.data.HostUsage
 import com.ywr.waypoint.data.KeyRepository
 import com.ywr.waypoint.data.Settings
 import com.ywr.waypoint.feature.files.FilesWorkspace
@@ -23,6 +24,8 @@ class WaypointApp : Application() {
     lateinit var creds: AesGcmCredentialStore
         private set
     lateinit var hosts: HostRepository
+        private set
+    lateinit var usage: HostUsage
         private set
     lateinit var keys: KeyRepository
         private set
@@ -78,6 +81,7 @@ class WaypointApp : Application() {
         applyFont()
         creds = androidCredentialStore(this).also { it.protectNewSecrets = settings.biometricLock }
         hosts = HostRepository(this)
+        usage = HostUsage(this)
         keys = KeyRepository(this)
         gate = BiometricGate(this)
         sessions = SessionManager(this, creds, settings, keys, UiInteraction(RemoteTrust(this)), gate).also { it.hostLookup = hosts::get }

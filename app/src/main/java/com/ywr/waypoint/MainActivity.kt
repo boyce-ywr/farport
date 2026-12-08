@@ -72,6 +72,12 @@ import com.ywr.waypoint.ui.SessionTabs
 import com.ywr.waypoint.ui.RdpInstallDialog
 import com.ywr.waypoint.feature.remote.RemoteChrome
 import com.ywr.waypoint.feature.remote.RemoteScreen
+import com.ywr.waypoint.feature.remote.WakeOnLan
+import com.ywr.waypoint.ui.sessionStatus
+import android.widget.Toast
+import androidx.compose.foundation.layout.displayCutout
+import androidx.compose.foundation.layout.ime
+import androidx.compose.foundation.layout.union
 import com.ywr.waypoint.ui.theme.MonoFamily
 import com.ywr.waypoint.ui.theme.WaypointTheme
 import com.ywr.waypoint.ui.theme.WpTheme
@@ -269,6 +275,7 @@ private fun WaypointRoot(app: WaypointApp, onRecreate: () -> Unit) {
     }
 
     fun connect(host: HostProfile) {
+        app.usage.markUsed(host.id)
         try {
             when (host.protocol) {
                 Protocol.Ssh -> open(sessions.openSsh(host))
@@ -281,6 +288,58 @@ private fun WaypointRoot(app: WaypointApp, onRecreate: () -> Unit) {
         } catch (e: IllegalArgumentException) {
             dialog = RootDialog.Failed(e.message ?: tx(R.string.can_t_connect))
         }
+    }
+
+    fun deleteHost(h: HostProfile) {
+        app.hosts.delete(h.id)
+        app.usage.forget(h.id)
+        sessions.forgetHost(h.id)
+        Thread {
+            listOf(h.passwordCredId, h.keyCredId, h.keyPassphraseCredId).forEach(app.creds::delete)
+        }.start()
+    }
+
+    /** 复制一条连接：配置原样复制（新 id），保存的密码 / 私钥也一并复制到新 id 下。 */
+    fun duplicateHost(h: HostProfile) {
+        val copy = h.copy(id = java.util.UUID.randomUUID().toString(), name = h.name.ifBlank { h.host } + tx(R.string.host_copy_suffix))
+        app.hosts.upsert(copy)
+        Thread {
+            runCatching {
+                app.gate.unlocking(tx(R.string.duplicate_creds_reason, h.name.ifBlank { h.host })) {
+                    for ((from, to) in listOf(
+                        h.passwordCredId to copy.passwordCredId,
+                        h.keyCredId to copy.keyCredId,
+                        h.keyPassphraseCredId to copy.keyPassphraseCredId,
+                    )) {
+                        val v = app.creds.get(from) ?: continue
+                        try {
+                            app.creds.put(to, v)
+                        } finally {
+                            v.fill(0)
+                        }
+                    }
+                }
+            }
+        }.start()
+        Toast.makeText(context, tx(R.string.duplicated_as, copy.name), Toast.LENGTH_SHORT).show()
+    }
+
+    fun wake(h: HostProfile) {
+        val mac = WakeOnLan.parseMac(h.remote.mac) ?: return
+        Thread {
+            val r = runCatching {
+                // 受限广播 + 目标所在 /24 的子网广播（目标填的是 IP 时）
+                val subnet = h.host.takeIf { it.count { c -> c == '.' } == 3 }?.let { WakeOnLan.subnetBroadcast(it, 24) }
+                WakeOnLan.send(mac, listOfNotNull(subnet))
+            }
+            android.os.Handler(android.os.Looper.getMainLooper()).post {
+                Toast.makeText(
+                    context,
+                    if (r.isSuccess) tx(R.string.wol_sent_toast, h.remote.mac) else tx(R.string.wol_send_failed, r.exceptionOrNull()?.message),
+                    Toast.LENGTH_LONG,
+                ).show()
+            }
+        }.start()
     }
 
     val pickTree = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
@@ -341,6 +400,11 @@ private fun WaypointRoot(app: WaypointApp, onRecreate: () -> Unit) {
                 onConnect = ::connect,
                 onSftp = ::openSftp,
                 onEditHost = { h -> screen = Screen.EditHost(h?.id) },
+                usage = app.usage,
+                hostStatus = { h -> sessions.sessions.lastOrNull { it.hostId == h.id }?.let { sessionStatus(it).first } },
+                onDuplicateHost = ::duplicateHost,
+                onDeleteHost = ::deleteHost,
+                onWake = ::wake,
                 onKeys = { screen = Screen.Keys(Screen.Home) },
                 onSettings = { screen = Screen.Settings },
                 onStorageGranted = { hasStorage = StorageAccess.hasAllFilesAccess(context) },
@@ -375,16 +439,13 @@ private fun WaypointRoot(app: WaypointApp, onRecreate: () -> Unit) {
                 hosts = app.hosts.hosts,
                 rdpDefaultQuality = app.settings.rdpDefaultQuality,
                 gate = app.gate,
-                onSave = { h ->
+                onSave = { h, andConnect ->
                     app.hosts.upsert(h)
                     screen = Screen.Home
+                    if (andConnect) connect(h)
                 },
                 onDelete = { h ->
-                    app.hosts.delete(h.id)
-                    sessions.forgetHost(h.id)
-                    Thread {
-                        listOf(h.passwordCredId, h.keyCredId, h.keyPassphraseCredId).forEach(app.creds::delete)
-                    }.start()
+                    deleteHost(h)
                     screen = Screen.Home
                 },
                 onCancel = { screen = Screen.Home },
@@ -405,6 +466,28 @@ private fun WaypointRoot(app: WaypointApp, onRecreate: () -> Unit) {
             val active = sessions.get(s.sessionId)
             if (active == null) {
                 screen = Screen.Home
+            } else if (active is ActiveSession.Remote) {
+                // 远程桌面：沉浸式全屏（系统栏由 RemoteScreen 隐藏），只避开刘海与输入法；会话切换走悬浮球 → 返回
+                val extras = WpTheme.extras
+                val host = active.hostId?.let(app.hosts::get)
+                val sftpHost = host?.let { sessions.sshFor(it, app.hosts.hosts) }
+                RemoteScreen(
+                    session = active.session,
+                    prefs = sessions.remotePrefs,
+                    chrome = RemoteChrome(extras.chrome.ok, extras.chrome.busy, extras.chrome.error, MaterialTheme.colorScheme.background),
+                    fontFamily = MonoFamily,
+                    onBack = { screen = Screen.Home },
+                    onClose = {
+                        sessions.close(active.id)
+                        screen = Screen.Home
+                    },
+                    onEditHost = host?.let { h -> { screen = Screen.EditHost(h.id) } },
+                    onOpenFiles = sftpHost?.let { h -> { openSftp(h) } },
+                    onInstallRdp = { dialog = RootDialog.RdpInstall(active.id) },
+                    disconnectedArt = { Illustration(Art.Disconnected, size = 88.dp) },
+                    modifier = Modifier.fillMaxSize()
+                        .windowInsetsPadding(WindowInsets.displayCutout.union(WindowInsets.ime)),
+                )
             } else {
                 val extras = WpTheme.extras
                 // 有对应的已保存主机时，断线卡片上多给一个「编辑连接」的出路（地址 / 认证写错了最常见）
@@ -430,20 +513,7 @@ private fun WaypointRoot(app: WaypointApp, onRecreate: () -> Unit) {
                             },
                             modifier = Modifier.weight(1f),
                         )
-                        is ActiveSession.Remote -> RemoteScreen(
-                            desktop = active.desktop,
-                            chrome = RemoteChrome(extras.chrome.ok, extras.chrome.busy, extras.chrome.error, MaterialTheme.colorScheme.background),
-                            fontFamily = MonoFamily,
-                            onBack = { screen = Screen.Home },
-                            onClose = {
-                                sessions.close(active.id)
-                                screen = Screen.Home
-                            },
-                            onInstallRdp = { dialog = RootDialog.RdpInstall(active.id) },
-                            onEditConnection = editHost,
-                            disconnectedArt = { Illustration(Art.Disconnected, size = 88.dp) },
-                            modifier = Modifier.weight(1f),
-                        )
+                        is ActiveSession.Remote -> {}
                     }
                 }
             }
