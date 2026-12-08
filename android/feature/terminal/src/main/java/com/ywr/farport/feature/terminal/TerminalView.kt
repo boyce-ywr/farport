@@ -119,7 +119,9 @@ fun TerminalView(
         }
     }
 
-    LaunchedEffect(renderer, viewSize) {
+    // controller 也是键：切到另一个会话（点标签、或关掉当前会话后自动切过去）时按现在的字号 / 屏幕重新对一次行列数，
+    // 否则在别的会话里改过字号、转过屏之后，切过来的这个还按旧的行列数画
+    LaunchedEffect(controller, renderer, viewSize) {
         if (viewSize.width > 0 && viewSize.height > 0) {
             val cols = (viewSize.width / renderer.cellWidth).toInt()
             val rows = (viewSize.height / renderer.cellHeight).toInt()

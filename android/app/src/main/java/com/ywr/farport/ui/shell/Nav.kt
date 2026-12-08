@@ -46,6 +46,23 @@ object Nav {
         is Screen.Permissions -> if (s.firstRun) Screen.Main else Screen.Settings
     }
 
+    /** 关闭会话之后停在哪：[screen] 是哪一屏；[pillar] 非空 = 一级页要切到这一页。 */
+    data class Landing(val screen: Screen, val pillar: Pillar? = null)
+
+    /**
+     * 「关闭会话」（会话顶栏的「关闭」、断线卡片上的「关闭会话」、列表页菜单里的「关闭」）之后停在哪。
+     * 与 [back] 是两回事：返回键留着会话回列表；关闭是关掉这一个，接着用别的。
+     *
+     * - 正看着被关的这个会话（[current] 就是它）：还有别的会话 → 切到 [next]（最近用过的那个，由
+     *   `SessionRoster` 给）；一个都不剩 → 回这类会话的列表页 [home]（终端回「终端」页，VNC / RDP 回「远控」页）。
+     * - 没在看它（在列表页的菜单里关的，或正在别的会话里）：留在原地。
+     */
+    fun afterClose(current: Screen, closedId: String, home: Pillar, next: String?): Landing = when {
+        current != Screen.Session(closedId) -> Landing(current)
+        next != null -> Landing(Screen.Session(next))
+        else -> Landing(Screen.Main, home)
+    }
+
     /**
      * 编码成一个字符串（`rememberSaveable` 用，切语言 recreate 后回到原来那一屏）。
      * 嵌套的 [Screen.EditHost.returnTo] / [Screen.Keys.returnTo] 放在最后，递归编码；主机 id 是 UUID，不含 `|`。
@@ -83,4 +100,29 @@ object Nav {
     }
 
     fun decodePillar(v: String?): Pillar = Pillar.entries.firstOrNull { it.name == v } ?: Pillar.Terminal
+}
+
+/**
+ * 关闭之后自动切到了下一个会话：新会话的「关闭」正好出现在手指底下，手抖的第二下会把它也关掉
+ * （改成自动切换之前第二下落在列表页上，没有这个问题）。所以切过去之后的一小段时间内，对**刚切到的那个**会话的
+ * 关闭不算数；过了这段时间，或者关的是别的会话（列表页的「关闭所有窗口」），照常关。
+ * 纯 Kotlin：时间由调用方给（界面上用开机毫秒数）。
+ */
+class CloseGuard(private val windowMs: Long = WINDOW_MS) {
+    private var guarded: String? = null
+    private var until = 0L
+
+    /** 关闭后自动切到了 [sessionId]。 */
+    fun switchedTo(sessionId: String, nowMs: Long) {
+        guarded = sessionId
+        until = nowMs + windowMs
+    }
+
+    /** 现在关 [sessionId] 是不是上一下关闭的连点。 */
+    fun isBounce(sessionId: String, nowMs: Long): Boolean = sessionId == guarded && nowMs < until
+
+    companion object {
+        /** 比系统的双击间隔（300 ms）略长；看清新会话再去点关闭，远不止这么久。 */
+        const val WINDOW_MS = 400L
+    }
 }

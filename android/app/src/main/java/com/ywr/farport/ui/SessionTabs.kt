@@ -13,11 +13,16 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.relocation.BringIntoViewRequester
+import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.key
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
@@ -31,7 +36,10 @@ import com.ywr.farport.feature.remote.RemoteState
 import com.ywr.farport.ui.theme.WpTheme
 
 /**
- * 会话标签条：所有开着的终端会话，一点就切（D17：跨页保留）。只有同时开着不止一个会话时才显示（一个会话时不占高度）。
+ * 会话标签条：所有开着的会话，一点就切（D17：跨页保留）。只有同时开着不止一个会话时才显示（一个会话时不占高度）。
+ *
+ * 标签照 [sessions] 画、选中态照 [activeSessionId] 画，页面内容也由同一个 id 取——关掉一个会话后标签条当场少一格，
+ * 选中的就是页面上显示的那个；标签多到要横滑时，选中的那格自己滚进可见范围。
  */
 @Composable
 fun SessionTabs(
@@ -46,8 +54,11 @@ fun SessionTabs(
         verticalAlignment = Alignment.CenterVertically,
     ) {
         for (s in sessions) {
-            val (dot, _) = sessionStatus(s)
-            Chip(label = s.displayName, dot = dot, active = s.id == activeSessionId) { onSession(s) }
+            // 按会话 id 定位：中间关掉一个时，后面的标签不沿用前一格的状态
+            key(s.id) {
+                val (dot, _) = sessionStatus(s)
+                Chip(label = s.displayName, dot = dot, active = s.id == activeSessionId) { onSession(s) }
+            }
         }
     }
 }
@@ -56,8 +67,11 @@ fun SessionTabs(
 @Composable
 private fun Chip(label: String, dot: Color, active: Boolean, onClick: () -> Unit) {
     val scheme = MaterialTheme.colorScheme
+    val bring = remember { BringIntoViewRequester() }
+    LaunchedEffect(active) { if (active) bring.bringIntoView() }
     Box(
         Modifier
+            .bringIntoViewRequester(bring)
             .defaultMinSize(minWidth = MinTouch, minHeight = MinTouch)
             .selectable(selected = active, role = Role.Tab, onClick = onClick)
             .padding(horizontal = 2.dp),
