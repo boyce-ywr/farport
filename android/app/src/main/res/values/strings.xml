@@ -461,5 +461,5 @@
     <string name="hosts_repaired_line">%1$s: kept %2$s, removed %3$s</string>
     <string name="hosts_repaired_hint">If you need the removed addresses, add them as separate hosts (long-press a host → Duplicate, then change the address).</string>
     <string name="host_keep_first_line">Keep first line only</string>
-    <string name="host_address_invalid">The address of %1$s is invalid: %2$s</string>
+    <string name="host_address_invalid">The address of %1$s is invalid: %2$s Fix it under \"Edit\".</string>
 </resources>
