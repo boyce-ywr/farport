@@ -1,10 +1,10 @@
 # 栖远 Farport
 
-**把 SSH 终端、tmux 和远程文件放在一个应用里，支持 macOS 和 Windows。**
+**把 SSH 终端、tmux 和远程文件放在一个应用里，支持 macOS、Windows 和安卓。**
 
 [English](README.en.md) · [下载安装](https://github.com/boyce-ywr/farport/releases/latest) · [使用说明](docs/usage.md) · [反馈问题](https://github.com/boyce-ywr/farport/issues)
 
-macOS 14+（Apple Silicon / Intel）· Windows 10 / 11（x64，[Windows 版说明](windows/README.md)）· [MIT 开源](LICENSE)
+macOS 14+（Apple Silicon / Intel）· Windows 10 / 11（x64，[Windows 版说明](windows/README.md)）· 安卓 8.0+（[安卓版说明](android/README.md)）· [MIT 开源](LICENSE)
 
 **预发布测试：** [0.1.11 ARM64 预发布](docs/releases/0.1.11.md) 使用独立的 `Farport Preview.app` 和配置目录，可与稳定版并存，不自动迁移旧版主机配置。默认下载入口仍指向稳定版。
 
@@ -90,6 +90,10 @@ HTML 可引用同级目录或子目录中的图片、CSS、SVG、字体和媒体
 > **首次打开请注意**：当前安装包尚未完成 Apple Developer ID 签名和公证，macOS 可能拦截。确认来源和校验和后，可按 [Apple 官方说明](https://support.apple.com/102445)，在“系统设置 → 隐私与安全性”中检查是否允许打开。不要关闭系统防护；若提示恶意软件或受公司策略限制，请停止并联系管理员。
 >
 > Apple Silicon 已运行验证；Intel 已构建并检查安装包，但尚未进行 Intel 真机运行测试。项目仍在早期迭代。
+
+### 安卓版
+
+安卓版在 [`android/`](android/README.md)：SSH 终端、SFTP 与文件管理、VNC/RDP 远控，全部预览留在应用内。构建、体积与性能红线见该目录的 `README.md` 与 `DECISIONS.md`。
 
 ### Windows 版
 

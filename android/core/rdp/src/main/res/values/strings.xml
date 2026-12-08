@@ -1,0 +1,43 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="rdp_security_auto">Auto</string>
+    <string name="rdp_host_must_not_be_empty">Host must not be empty</string>
+    <string name="rdp_invalid_port">Invalid port: %1$s</string>
+    <string name="rdp_err_disconnected">Disconnected</string>
+    <string name="rdp_host_not_found">Host not found</string>
+    <string name="rdp_connection_failed_port_unreachable_or_refuse">Connection failed (port unreachable or refused)</string>
+    <string name="rdp_tls_handshake_failed">TLS handshake failed</string>
+    <string name="rdp_authentication_failed_wrong_username_domain">Authentication failed (wrong username, domain or password)</string>
+    <string name="rdp_insufficient_privileges">Insufficient privileges</string>
+    <string name="rdp_cancelled">Cancelled</string>
+    <string name="rdp_security_negotiation_failed_try_setting_the">Security negotiation failed (try setting the security layer to TLS or RDP)</string>
+    <string name="rdp_transport_connection_failed">Transport connection failed</string>
+    <string name="rdp_the_password_has_expired_and_must">The password has expired and must be changed elsewhere first</string>
+    <string name="rdp_the_account_is_disabled">The account is disabled</string>
+    <string name="rdp_access_denied">Access denied</string>
+    <string name="rdp_the_account_is_locked_out">The account is locked out</string>
+    <string name="rdp_the_account_has_expired">The account has expired</string>
+    <string name="rdp_this_account_isn_t_allowed_to">This account isn\'t allowed to sign in remotely</string>
+    <string name="rdp_credentials_are_missing">Credentials are missing</string>
+    <string name="rdp_the_server_requires_nla_set_the">The server requires NLA (set the security layer to NLA or Auto)</string>
+    <string name="rdp_the_server_has_ntlm_disabled_kerberos">The server has NTLM disabled (Kerberos is required, which v1 doesn\'t support)</string>
+    <string name="rdp_disconnected_by_an_administrator">Disconnected by an administrator</string>
+    <string name="rdp_signed_out_by_an_administrator">Signed out by an administrator</string>
+    <string name="rdp_idle_timeout">Idle timeout</string>
+    <string name="rdp_replaced_by_another_connection">Replaced by another connection</string>
+    <string name="rdp_signed_out_on_the_remote_side">Signed out on the remote side</string>
+    <string name="rdp_connection_lost_error_0x">Connection lost (error 0x%1$s)</string>
+    <string name="rdp_failed_to_load_the_rdp_component">Failed to load the RDP component: %1$s</string>
+    <string name="rdp_the_component_pack_is_too_large">The component pack is too large</string>
+    <string name="rdp_unknown_component_pack_sha_256_refusing">Unknown component pack (SHA-256 %1$s); refusing to install it for safety</string>
+    <string name="rdp_this_pack_is_for_but_this">This pack is for %1$s, but this device needs %2$s</string>
+    <string name="rdp_the_component_pack_doesn_t_contain">The component pack doesn\'t contain %1$s</string>
+    <string name="rdp_can_t_write">Can\'t write %1$s</string>
+    <string name="rdp_source_apk">bundled in APK</string>
+    <string name="rdp_source_pack">imported pack</string>
+    <string name="rdp_not_connected">Not connected</string>
+    <string name="rdp_the_rdp_component_isn_t_installed">The RDP component isn\'t installed</string>
+    <string name="rdp_connecting_to">Connecting to %1$s:%2$s</string>
+    <string name="rdp_rdp_initialisation_failed">RDP initialisation failed</string>
+    <string name="rdp_invalid_connection_parameters">Invalid connection parameters (%1$s)</string>
+</resources>

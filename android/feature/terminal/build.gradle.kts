@@ -1,0 +1,34 @@
+plugins {
+    id("com.android.library")
+    id("org.jetbrains.kotlin.plugin.compose")
+}
+
+android {
+    namespace = "com.ywr.farport.feature.terminal"
+    compileSdk = 37
+    buildToolsVersion = "36.0.0"
+    defaultConfig { minSdk = 26 }
+    buildFeatures { compose = true }
+    compileOptions {
+        sourceCompatibility = JavaVersion.VERSION_17
+        targetCompatibility = JavaVersion.VERSION_17
+    }
+    testOptions {
+        // TerminalEmulator 依赖少量 android.* 静态方法（Log、SystemClock），单测里返回默认值即可
+        unitTests.isReturnDefaultValues = true
+    }
+}
+
+dependencies {
+    api(project(":core:session"))
+    implementation(project(":third_party:termux-terminal"))
+
+    val composeBom = platform("androidx.compose:compose-bom:2026.09.00")
+    implementation(composeBom)
+    implementation("androidx.compose.ui:ui")
+    implementation("androidx.compose.foundation:foundation")
+    implementation("androidx.compose.material3:material3")
+
+    testImplementation(project(":testing"))
+    testImplementation("junit:junit:4.13.2")
+}

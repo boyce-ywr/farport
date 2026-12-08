@@ -1,0 +1,7 @@
+{
+  global:
+    JNI_OnLoad;
+    Java_com_ywr_waypoint_core_rdp_RdpNative_*;
+  local:
+    *;
+};

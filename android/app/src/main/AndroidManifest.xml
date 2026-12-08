@@ -1,0 +1,65 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+
+    <uses-permission android:name="android.permission.INTERNET" />
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <!-- 首次启动引导里的「电池优化白名单」：熄屏后 SSH / 远控会话不被 Doze 掐断。
+         侧载分发（D2），可以直接弹系统确认框；用户不同意也只是功能降级。 -->
+    <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />
+
+    <!-- 文件管理（D2：自用侧载，不上 Play，所以可以要这两项）：
+         - MANAGE_EXTERNAL_STORAGE：Android 11+ 的「所有文件访问权限」，全盘直读（LocalBackend）
+         - READ/WRITE_EXTERNAL_STORAGE：Android 8–10 上的等价物
+         - REQUEST_INSTALL_PACKAGES：APK 预览页里通过 PackageInstaller 直接安装 -->
+    <uses-permission android:name="android.permission.MANAGE_EXTERNAL_STORAGE" />
+    <uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE" android:maxSdkVersion="29" />
+    <uses-permission android:name="android.permission.WRITE_EXTERNAL_STORAGE" android:maxSdkVersion="29" />
+    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
+    <!-- APK 预览页要查「设备上是否已装同包名的应用、版本和签名是否一致」；Android 11+ 默认看不到别的包。
+         同样只因为侧载分发才能要（Play 对它有专门审核）。 -->
+    <uses-permission
+        android:name="android.permission.QUERY_ALL_PACKAGES"
+        xmlns:tools="http://schemas.android.com/tools"
+        tools:ignore="QueryAllPackagesPermission" />
+    <!-- 生物识别锁（androidx.biometric） -->
+    <uses-permission android:name="android.permission.USE_BIOMETRIC" />
+
+    <!-- largeHeap：scrollback 上限 20 万行时 emulator 缓冲可达上百 MB（见 PR 说明） -->
+    <application
+        android:name=".FarportApp"
+        android:allowBackup="false"
+        android:icon="@mipmap/ic_launcher"
+        android:label="@string/app_name"
+        android:largeHeap="true"
+        android:requestLegacyExternalStorage="true"
+        android:supportsRtl="true"
+        android:theme="@style/Theme.Farport">
+
+        <!-- 启动时先用 Starting 主题（启动画面），installSplashScreen() 之后换成 Theme.Farport。
+             configChanges：横竖屏 / 分屏 / 深浅色切换都不重建 Activity（会话界面的状态不丢）。 -->
+        <activity
+            android:name=".MainActivity"
+            android:exported="true"
+            android:theme="@style/Theme.Farport.Starting"
+            android:launchMode="singleTop"
+            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboard|keyboardHidden|navigation|density|uiMode"
+            android:windowSoftInputMode="adjustResize">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity>
+
+        <service
+            android:name=".session.SessionService"
+            android:exported="false"
+            android:foregroundServiceType="specialUse">
+            <property
+                android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
+                android:value="Keeps user-initiated interactive SSH / local terminal / remote desktop (VNC, RDP) sessions and SFTP file transfers alive while the app is in background." />
+        </service>
+    </application>
+</manifest>

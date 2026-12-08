@@ -1,0 +1,55 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="files_a_folder_can_t_be_copied">A folder can\'t be copied into itself</string>
+    <string name="files_a_folder_can_t_be_moved">A folder can\'t be moved into itself</string>
+    <string name="files_not_found">Not found: %1$s</string>
+    <string name="files_permission_denied">Permission denied: %1$s</string>
+    <string name="files_an_item_with_this_name_already">An item with this name already exists: %1$s</string>
+    <string name="files_this_location_doesn_t_support">This location doesn\'t support %1$s</string>
+    <string name="files_cancelled">Cancelled</string>
+    <string name="files_backend_local">Device</string>
+    <string name="files_backend_saf">Granted folder</string>
+    <string name="files_kind_folder">Folder</string>
+    <string name="files_kind_text">Text</string>
+    <string name="files_kind_code">Code</string>
+    <string name="files_kind_image">Image</string>
+    <string name="files_kind_video">Video</string>
+    <string name="files_kind_audio">Audio</string>
+    <string name="files_kind_apk">App package</string>
+    <string name="files_kind_archive">Archive</string>
+    <string name="files_kind_unknown">Unknown type</string>
+    <string name="files_sort_name">Name</string>
+    <string name="files_sort_size">Size</string>
+    <string name="files_sort_time">Modified</string>
+    <string name="files_sort_type">Type</string>
+    <string name="files_the_folder_can_t_be_copied">The folder \"%1$s\" can\'t be copied into itself</string>
+    <string name="files_the_folder_can_t_be_moved">The folder \"%1$s\" can\'t be moved into itself</string>
+    <string name="files_device_storage">Device storage</string>
+    <string name="files_this_is_a_folder_and_can">This is a folder and can\'t be written to: %1$s</string>
+    <string name="files_the_root_directory_can_t_be">The root directory can\'t be deleted</string>
+    <string name="files_invalid_name">Invalid name: %1$s</string>
+    <string name="files_the_root_directory_can_t_be_2">The root directory can\'t be renamed</string>
+    <string name="files_not_a_folder">Not a folder: %1$s</string>
+    <string name="files_illegal_file_name">Illegal file name: %1$s</string>
+    <string name="files_unnamed">(unnamed)</string>
+    <string name="files_the_root_directory_can_t_be_3">The root directory can\'t be written to</string>
+    <string name="files_the_granted_root_folder_can_t">The granted root folder can\'t be deleted</string>
+    <string name="files_the_granted_root_folder_can_t_2">The granted root folder can\'t be renamed</string>
+    <string name="files_this_operation">this operation</string>
+    <string name="files_the_document_provider_reported_an_error">The document provider reported an error</string>
+    <string name="files_the_document_provider_refused_this_operation">The document provider refused this operation</string>
+    <string name="files_saf_display_name">Granted folder</string>
+    <string name="files_the_document_provider_didn_t_respond">The document provider didn\'t respond</string>
+    <string name="files_failed_to_create">Failed to create: %1$s</string>
+    <string name="files_this_location_has_been_closed">This location has been closed</string>
+    <string name="files_connection_failed">Connection failed</string>
+    <string name="files_opening_sftp">Opening SFTP</string>
+    <string name="files_the_server_doesn_t_have_the">The server doesn\'t have the SFTP subsystem enabled, or refused the request: %1$s</string>
+    <string name="files_sftp_connection_lost">SFTP connection lost: %1$s</string>
+    <string name="files_the_server_refused_the_operation">The server refused the operation (%1$s): %2$s</string>
+    <string name="files_not_a_valid_zip_file">Not a valid zip file: %1$s</string>
+    <!-- 日期写法（java.time 的 pattern）：月份名由 locale 给，24 小时制 -->
+    <string name="files_fmt_time_this_year" translatable="false">MMM d HH:mm</string>
+    <string name="files_fmt_time_other_year" translatable="false">MMM d, yyyy</string>
+    <string name="files_fmt_time_full" translatable="false">MMM d, yyyy HH:mm:ss</string>
+</resources>

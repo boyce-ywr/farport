@@ -91,6 +91,10 @@ Normal SSH use does not require Swift, Docker, or GitHub CLI. To manage tmux ses
 >
 > Apple Silicon has been tested at runtime. Intel packages have been built and checked, but have not been tested on an Intel Mac. Farport is still in early development.
 
+### Android
+
+The Android version lives in [`android/`](android/README.md): SSH terminal, SFTP and file management, VNC/RDP remote desktop, with every preview kept inside the app. Build, size and performance budgets are documented in that folder's `README.md` and `DECISIONS.md`.
+
 ### Windows
 
 The Windows client is a separate implementation (Tauri 2 + WebView2; SSH and SFTP use the OpenSSH that ships with Windows) with its own version numbers. **The current version is 0.1.11.**

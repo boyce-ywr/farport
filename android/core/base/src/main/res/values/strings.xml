@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="base_proxy_unreachable">Can\'t reach the proxy %1$s:%2$s (%3$s)</string>
+    <string name="base_proxy_closed">The proxy %1$s:%2$s closed the connection during the handshake</string>
+    <string name="base_proxy_not_socks5">%1$s:%2$s isn\'t a SOCKS5 proxy</string>
+    <string name="base_proxy_auth_required">The proxy requires authentication, which isn\'t supported yet</string>
+    <string name="base_proxy_socks_failed">The SOCKS5 proxy couldn\'t connect to %1$s:%2$s: %3$s</string>
+    <string name="base_proxy_http_failed">The HTTP proxy refused CONNECT to %1$s:%2$s: %3$s</string>
+    <string name="base_proxy_not_http">%1$s:%2$s isn\'t an HTTP proxy</string>
+    <string name="base_proxy_host_too_long">The host name is too long for SOCKS5</string>
+    <string name="base_socks_general_failure">general failure</string>
+    <string name="base_socks_not_allowed">not allowed by the proxy\'s rules</string>
+    <string name="base_socks_network_unreachable">network unreachable</string>
+    <string name="base_socks_host_unreachable">host unreachable</string>
+    <string name="base_socks_refused">connection refused</string>
+    <string name="base_socks_ttl_expired">timed out (TTL expired)</string>
+    <string name="base_socks_command_unsupported">command not supported</string>
+    <string name="base_socks_address_unsupported">address type not supported</string>
+    <string name="base_socks_unknown">error code %1$s</string>
+</resources>

@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <bool name="wp_light_bars">true</bool>
+
+    <style name="Theme.Farport" parent="android:Theme.Material.NoActionBar">
+        <item name="android:windowBackground">@color/wp_bg</item>
+        <item name="android:statusBarColor">@color/wp_bg</item>
+        <item name="android:navigationBarColor">@color/wp_bg</item>
+        <item name="android:windowLightStatusBar">@bool/wp_light_bars</item>
+    </style>
+
+    <!-- 启动画面（androidx.core:core-splashscreen）：底色 + 居中的航点标记，画完第一帧后换成 Theme.Farport。
+         深浅两套跟着 values / values-night 的颜色走。 -->
+    <style name="Theme.Farport.Starting" parent="Theme.SplashScreen">
+        <item name="windowSplashScreenBackground">@color/wp_bg</item>
+        <item name="windowSplashScreenAnimatedIcon">@drawable/ic_splash</item>
+        <item name="postSplashScreenTheme">@style/Theme.Farport</item>
+    </style>
+</resources>
