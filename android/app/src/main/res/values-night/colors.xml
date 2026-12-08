@@ -1,6 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <!-- A 版「矿物」底色 + 琥珀强调色（深色一套） -->
+    <!-- A 版「矿物」底色（深色一套） -->
     <color name="wp_bg">#0A0C0F</color>
-    <color name="wp_accent">#E0964A</color>
 </resources>

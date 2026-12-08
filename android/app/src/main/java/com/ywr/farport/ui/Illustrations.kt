@@ -29,14 +29,17 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.res.colorResource
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import com.ywr.farport.R
 
 /**
  * 空态 / 错误态的小插画（M4）。全部用 Canvas 现画：单色线条 + 一处强调色 + 背后一小团渐变光晕
  * （D11：D 版的渐变只在空态 / 启动页小面积使用）。不引入任何图片或图标库，深浅两套跟着主题 token 走。
+ * 首次启动页例外：中间是应用图标原样（Farport 标记，几何见 [MarkGeometry]，与应用图标同源）。
  *
  * 画布按 120×120 的设计坐标画，[Illustration] 负责缩放。纯装饰，读屏时跳过。
  */
@@ -48,20 +51,30 @@ fun Illustration(art: Art, modifier: Modifier = Modifier, size: Dp = 112.dp) {
     val line = scheme.onSurfaceVariant
     val accent = scheme.primary
     val error = scheme.error
+    val brand = Brand(colorResource(R.color.icon_bg_top), colorResource(R.color.icon_bg_bottom), colorResource(R.color.icon_glyph))
     val ready = rememberAfterFirstFrame()
     // 尺寸始终占着，只是内容晚一两帧出现：版面不会跳
     Canvas(modifier.size(size).clearAndSetSemantics { }) {
         if (!ready) return@Canvas
         val u = this.size.minDimension / 120f
-        glow(if (art == Art.Disconnected) error else accent, u)
+        glow(
+            when (art) {
+                Art.Disconnected -> error
+                Art.Welcome -> brand.glyph
+                Art.Connections -> accent
+            },
+            u,
+        )
         when (art) {
             Art.Connections -> connections(line, accent, u)
             Art.Disconnected -> disconnected(line, error, u)
-            Art.Welcome -> welcome(line, accent, u)
+            Art.Welcome -> welcome(line, brand, u)
         }
     }
 }
 
+/** 应用图标的三种颜色（values/colors.xml，深浅主题同值）。 */
+private class Brand(val tileTop: Color, val tileBottom: Color, val glyph: Color)
 
 /**
  * 首帧之后才为 true。插画这类纯装饰用它推迟到第二、三帧再画：路径描边 + 渐变第一次上屏要编译着色器，
@@ -98,29 +111,39 @@ private fun stroke(u: Float, width: Float = 3f, dash: FloatArray? = null) = Stro
     pathEffect = dash?.let { d -> PathEffect.dashPathEffect(FloatArray(d.size) { d[it] * u }) },
 )
 
-/** 航点标记：水滴形的针 + 里面一个终端提示符「>」。应用图标也是这个形状。 */
-private fun DrawScope.pin(cx: Float, top: Float, scale: Float, color: Color, u: Float, width: Float = 3f) {
-    val s = scale
-    val p = Path().apply {
-        moveTo((cx) * u, (top + 34f * s) * u)
-        cubicTo((cx - 4f * s) * u, (top + 28f * s) * u, (cx - 13f * s) * u, (top + 21f * s) * u, (cx - 13f * s) * u, (top + 13f * s) * u)
-        arcTo(
-            androidx.compose.ui.geometry.Rect((cx - 13f * s) * u, top * u, (cx + 13f * s) * u, (top + 26f * s) * u),
-            180f, 180f, false,
+/**
+ * Farport 标记：圆角板 + prompt「>」+ 光标，与应用图标同一个图形（几何取 [MarkGeometry]，由 gen_icon.py 生成）。
+ * [left]、[top]、[side] 是 120 制的设计坐标。
+ * - [tile] 给了：按应用图标原样画——渐变填满的板 + 一圈白色 10% 的细边（macOS 版的描边），笔画用 [glyph]。
+ * - [tile] 为 null：插画线稿——板只描边（[outline]），笔画同色。
+ */
+private fun DrawScope.mark(
+    left: Float, top: Float, side: Float, glyph: Color, u: Float,
+    tile: List<Color>? = null, outline: Color = glyph, outlineWidth: Float = 2.5f,
+) {
+    val o = Offset(left * u, top * u)
+    val px = side * u
+    fun at(p: Offset) = Offset(o.x + p.x * px, o.y + p.y * px)
+    val corner = CornerRadius(MarkGeometry.CORNER * px)
+    if (tile != null) {
+        val brush = Brush.linearGradient(tile, start = at(MarkGeometry.gradientStart), end = at(MarkGeometry.gradientEnd))
+        drawRoundRect(brush, o, Size(px, px), corner)
+        drawRoundRect(Color.White.copy(alpha = 0.10f), o, Size(px, px), corner, style = Stroke(1f * u))
+    } else {
+        val inset = outlineWidth * u / 2
+        drawRoundRect(
+            outline, Offset(o.x + inset, o.y + inset), Size(px - 2 * inset, px - 2 * inset),
+            CornerRadius(corner.x - inset), style = stroke(u, outlineWidth),
         )
-        cubicTo((cx + 13f * s) * u, (top + 21f * s) * u, (cx + 4f * s) * u, (top + 28f * s) * u, cx * u, (top + 34f * s) * u)
-        close()
     }
-    drawPath(p, color, style = stroke(u, width))
-    val chevron = Path().apply {
-        moveTo((cx - 4f * s) * u, (top + 8f * s) * u)
-        lineTo((cx + 3f * s) * u, (top + 13f * s) * u)
-        lineTo((cx - 4f * s) * u, (top + 18f * s) * u)
+    val prompt = Path().apply {
+        MarkGeometry.prompt.forEachIndexed { i, p -> at(p).let { if (i == 0) moveTo(it.x, it.y) else lineTo(it.x, it.y) } }
     }
-    drawPath(chevron, color, style = stroke(u, width))
+    drawPath(prompt, glyph, style = Stroke(MarkGeometry.PROMPT_WIDTH * px, cap = StrokeCap.Round, join = StrokeJoin.Round))
+    drawLine(glyph, at(MarkGeometry.cursor[0]), at(MarkGeometry.cursor[1]), MarkGeometry.CURSOR_WIDTH * px, StrokeCap.Round)
 }
 
-/** 连接列表空态：手机和一台机器，中间一条虚线航线，线上立着一枚航点。 */
+/** 连接列表空态：手机和一台机器，中间一条虚线航线，航线上方是 Farport 标记（线稿）。 */
 private fun DrawScope.connections(line: Color, accent: Color, u: Float) {
     // 手机
     drawRoundRect(line, Offset(14f * u, 52f * u), Size(22f * u, 40f * u), CornerRadius(5f * u), style = stroke(u))
@@ -136,7 +159,7 @@ private fun DrawScope.connections(line: Color, accent: Color, u: Float) {
         quadraticTo(58f * u, 44f * u, 76f * u, 64f * u)
     }
     drawPath(route, line, style = stroke(u, 2.5f, floatArrayOf(1f, 7f)))
-    pin(58f, 14f, 1f, accent, u)
+    mark(44f, 16f, 28f, accent, u)
 }
 
 /** 会话断线：一根断开的连线，两头各一个插头，中间错开，旁边几道「断开」的短线。 */
@@ -154,9 +177,9 @@ private fun DrawScope.disconnected(line: Color, error: Color, u: Float) {
     drawLine(error, Offset(66f * u, 58f * u), Offset(62f * u, 52f * u), 3f * u, StrokeCap.Round)
 }
 
-/** 首次启动：一枚大的航点，下面是两道落点的波纹。 */
-private fun DrawScope.welcome(line: Color, accent: Color, u: Float) {
-    pin(60f, 20f, 1.9f, accent, u, 3.5f)
+/** 首次启动：应用图标原样（渐变板 + 绿色 prompt 与光标），下面两道浅浅的波纹。 */
+private fun DrawScope.welcome(line: Color, brand: Brand, u: Float) {
+    mark(32f, 18f, 56f, brand.glyph, u, tile = listOf(brand.tileTop, brand.tileBottom))
     drawArc(line, 200f, 140f, false, Offset(40f * u, 82f * u), Size(40f * u, 12f * u), style = stroke(u, 2.5f))
     drawArc(line.copy(alpha = 0.5f), 205f, 130f, false, Offset(26f * u, 88f * u), Size(68f * u, 18f * u), style = stroke(u, 2.5f))
 }

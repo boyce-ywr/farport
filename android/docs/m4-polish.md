@@ -20,6 +20,8 @@
 
 ### 1. 应用图标与启动画面
 
+> 2026-12 起图标已改成与 macOS 版一致的 prompt + 光标（`ic_stat_waypoint` 改名 `ic_stat_farport`，`wp_accent` 删除），见 `docs/design/icon/icon-spec.md`；下面是 M4 当时的记录。
+
 - 自绘的「航点」标记：水滴形的针 + 里面一个终端提示符 `>`，单色线条。`ic_launcher_foreground`（桌面）、`ic_launcher_monochrome`（Android 13+ 主题图标）、
   `ic_splash`（启动画面）、`ic_stat_waypoint`（通知栏）是同一个形状；应用内的空态插画也用它。没有引入图标库，也没有位图。
 - 深浅两套靠 `values/colors.xml` 与 `values-night/colors.xml`：底色 `wp_bg`、线条 `wp_accent`，数值与 `Theme.kt` 的 token 相同（浅色赭红 `#B4552D`、深色琥珀 `#E0964A`）。

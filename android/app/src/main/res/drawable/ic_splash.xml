@@ -1,39 +1,33 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- 启动画面中央的标记：和应用图标同形。描边用一道很浅的纵向渐变（D11：渐变只在启动页 / 空态小面积出现），
-     两端都落在强调色附近，深浅两套分别由 @color/wp_accent 决定基色。
-     启动画面的图标区域是 108 视口里中间约 2/3，所以图形比桌面图标再收一圈。 -->
+<!-- 启动画面中央的标记：就是应用图标本身（同一块渐变底 + 同一组 prompt 与光标），自己画成直径 72 的圆——启动画面的图标区是 108 视口中间 2/3 的圆，系统再裁一次也不变
+     由 docs/design/icon/gen_icon.py 生成（python3 gen_icon.py res），几何从 scripts/icon.swift 换算，别手改。 -->
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:aapt="http://schemas.android.com/aapt"
     android:width="108dp"
     android:height="108dp"
     android:viewportWidth="108"
     android:viewportHeight="108">
-    <group
-        android:pivotX="54"
-        android:pivotY="54"
-        android:scaleX="0.82"
-        android:scaleY="0.82">
-        <path
-            android:pathData="M54,81 C49,73 37,62 37,48 A17,17 0 1 1 71,48 C71,62 59,73 54,81 Z"
-            android:strokeWidth="4.5"
-            android:strokeLineJoin="round"
-            android:strokeLineCap="round">
-            <aapt:attr name="android:strokeColor">
-                <gradient
-                    android:type="linear"
-                    android:startX="54"
-                    android:startY="30"
-                    android:endX="54"
-                    android:endY="82"
-                    android:startColor="@color/wp_accent"
-                    android:endColor="#99D07A3E" />
-            </aapt:attr>
-        </path>
-        <path
-            android:pathData="M48.5,41 L57.5,48 L48.5,55"
-            android:strokeColor="@color/wp_accent"
-            android:strokeWidth="4.5"
-            android:strokeLineJoin="round"
-            android:strokeLineCap="round" />
-    </group>
+    <path android:pathData="M54,18 A36,36 0 1 1 54,90 A36,36 0 1 1 54,18 Z">
+        <aapt:attr name="android:fillColor">
+            <gradient
+                android:type="linear"
+                android:startX="38.22"
+                android:startY="10.64"
+                android:endX="69.78"
+                android:endY="97.36"
+                android:startColor="@color/icon_bg_top"
+                android:endColor="@color/icon_bg_bottom" />
+        </aapt:attr>
+    </path>
+    <path
+        android:pathData="M33.62,41.4 L49,54.18 L33.62,66.96"
+        android:strokeColor="@color/icon_glyph"
+        android:strokeWidth="6.43"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round" />
+    <path
+        android:pathData="M57.93,66.6 L74.73,66.6"
+        android:strokeColor="@color/icon_glyph"
+        android:strokeWidth="5.72"
+        android:strokeLineCap="round" />
 </vector>

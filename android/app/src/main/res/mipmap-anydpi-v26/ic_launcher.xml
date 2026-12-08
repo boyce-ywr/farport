@@ -1,7 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- 自适应图标：底色 + 线条前景，深浅两套由 values / values-night 的颜色给；monochrome 给 Android 13+ 的主题图标 -->
+<!-- 自适应图标（与 macOS 版同一个图标）：渐变底 + 绿色 prompt 与光标；monochrome 给 Android 13+ 的主题图标。
+     ic_launcher 与 ic_launcher_round 内容相同，遮罩形状由启动器决定。几何与配色见 docs/design/icon/icon-spec.md -->
 <adaptive-icon xmlns:android="http://schemas.android.com/apk/res/android">
-    <background android:drawable="@color/wp_bg" />
+    <background android:drawable="@drawable/ic_launcher_background" />
     <foreground android:drawable="@drawable/ic_launcher_foreground" />
     <monochrome android:drawable="@drawable/ic_launcher_monochrome" />
 </adaptive-icon>

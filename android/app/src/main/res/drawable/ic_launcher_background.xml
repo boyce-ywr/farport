@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 应用图标底层：macOS 版的 -70° 渐变（板岩绿灰 → 近黑）。渐变线按 72dp 可见区计算，两端落在可见区的角上，与 macOS 版的色带位置一致
+     由 docs/design/icon/gen_icon.py 生成（python3 gen_icon.py res），几何从 scripts/icon.swift 换算，别手改。 -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:aapt="http://schemas.android.com/aapt"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <path android:pathData="M0,0 H108 V108 H0 Z">
+        <aapt:attr name="android:fillColor">
+            <gradient
+                android:type="linear"
+                android:startX="38.22"
+                android:startY="10.64"
+                android:endX="69.78"
+                android:endY="97.36"
+                android:startColor="@color/icon_bg_top"
+                android:endColor="@color/icon_bg_bottom" />
+        </aapt:attr>
+    </path>
+</vector>

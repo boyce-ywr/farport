@@ -1,7 +1,15 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <!-- 与 ui/theme/Theme.kt 的 token 同值（D11）。这里是浅色一套；深色一套在 values-night。
-         只有 Compose 还没起来的地方用到：窗口底色、启动画面、应用图标。 -->
+         只有 Compose 还没起来的地方用到：窗口底色、启动画面。 -->
     <color name="wp_bg">#F6F4F0</color>
-    <color name="wp_accent">#B4552D</color>
+
+    <!-- 应用图标 / 启动画面标记：与 macOS 版（scripts/icon.swift）同色，深浅主题下不变，所以不进 values-night。
+         见 docs/design/icon/icon-spec.md -->
+    <color name="icon_bg_top">#263B40</color>
+    <color name="icon_bg_bottom">#091217</color>
+    <color name="icon_glyph">#59E6BD</color>
+    <!-- 会话通知的 setColor（通知栏里小图标的圆底）：浅色系统主题下用这个深绿，白色剪影与它对比 ≥ 4.5:1；
+         深色系统主题下直接用 icon_glyph。见 SessionService.notificationAccent() -->
+    <color name="notification_accent_light">#0B7A5B</color>
 </resources>

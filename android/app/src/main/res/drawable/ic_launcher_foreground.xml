@@ -1,29 +1,20 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- 应用图标前景（自绘，单色线性）：航点标记 = 水滴形的针 + 里面一个终端提示符「>」。
-     颜色取 @color/wp_accent：浅色是赭红、深色是琥珀（D11 的强调色）。 -->
+<!-- 应用图标前景：绿色 prompt「>」+ 光标横线（方案 B）。图形最远点距中心 27.4dp，在 66dp 安全圈内
+     由 docs/design/icon/gen_icon.py 生成（python3 gen_icon.py res），几何从 scripts/icon.swift 换算，别手改。 -->
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
     android:width="108dp"
     android:height="108dp"
     android:viewportWidth="108"
     android:viewportHeight="108">
-    <!-- 线条图形在桌面图标的尺寸下偏细偏小：整体放大一圈（仍在自适应图标中间 66dp 的安全区内） -->
-    <group
-        android:pivotX="54"
-        android:pivotY="56"
-        android:scaleX="1.18"
-        android:scaleY="1.18"
-        android:translateY="-2">
-        <path
-            android:pathData="M54,81 C49,73 37,62 37,48 A17,17 0 1 1 71,48 C71,62 59,73 54,81 Z"
-            android:strokeColor="@color/wp_accent"
-            android:strokeWidth="5"
-            android:strokeLineJoin="round"
-            android:strokeLineCap="round" />
-        <path
-            android:pathData="M48.5,41 L57.5,48 L48.5,55"
-            android:strokeColor="@color/wp_accent"
-            android:strokeWidth="5"
-            android:strokeLineJoin="round"
-            android:strokeLineCap="round" />
-    </group>
+    <path
+        android:pathData="M33.62,41.4 L49,54.18 L33.62,66.96"
+        android:strokeColor="@color/icon_glyph"
+        android:strokeWidth="6.43"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round" />
+    <path
+        android:pathData="M57.93,66.6 L74.73,66.6"
+        android:strokeColor="@color/icon_glyph"
+        android:strokeWidth="5.72"
+        android:strokeLineCap="round" />
 </vector>
