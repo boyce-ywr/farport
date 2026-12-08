@@ -258,4 +258,21 @@
     <string name="fm_pdf_page_short">p. %1$s</string>
     <string name="fm_pdf_page_range">1 – %1$s</string>
     <string name="fm_pdf_go">Go</string>
+    <string name="fm_gallery_hide_strip">▾ Thumbnails</string>
+    <string name="fm_gallery_show_strip">▴ Thumbnails</string>
+    <string name="fm_gallery_video_muted_hint">Videos play muted; tap Unmute for sound</string>
+    <string name="fm_gallery_unmute">Unmute</string>
+    <string name="fm_gallery_mute">Mute</string>
+    <string name="fm_gallery_full_player">Full player</string>
+    <string name="fm_gallery_muted">MUTED</string>
+    <string name="fm_html_refresh">↻ Refresh</string>
+    <string name="fm_html_refresh_desc">Reload the page and its resources from the file</string>
+    <string name="fm_html_desktop_on">PC mode: on</string>
+    <string name="fm_html_desktop_off">PC mode: off</string>
+    <string name="fm_html_desktop_status">" · desktop UA, %1$s px wide"</string>
+    <string name="fm_html_zoom_out">Zoom out</string>
+    <string name="fm_html_zoom_in">Zoom in</string>
+    <string name="fm_html_zoom_fit">Fit to width</string>
+    <string name="fm_html_keep_scroll_on">Keep position: on</string>
+    <string name="fm_html_keep_scroll_off">Keep position: off</string>
 </resources>

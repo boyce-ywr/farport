@@ -31,6 +31,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.ywr.farport.core.files.FileEntry
 import com.ywr.farport.core.files.FileKind
 import com.ywr.farport.core.files.FileKinds
 import com.ywr.farport.core.files.Formats
@@ -68,20 +69,36 @@ fun PreviewPane(
     modifier: Modifier = Modifier,
 ) {
     key(request) {
-        var showInfo by remember { mutableStateOf(false) }
-        Column(modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
-            PreviewHeader(request, showBack, onClose) { showInfo = true }
-            HorizontalDivider(color = MaterialTheme.colorScheme.outline)
-            Box(Modifier.fillMaxSize()) { PreviewBody(workspace, request) }
+        // 同目录里有多张图片 / 视频：进连续浏览（左右滑换项）
+        if (request.stream.size > 1 && (request.kind == FileKind.Image || request.kind == FileKind.Video)) {
+            Box(modifier.fillMaxSize()) { GalleryPane(workspace, request, showBack, onClose) }
+        } else {
+            SinglePreview(workspace, request, showBack, onClose, modifier)
         }
-        if (showInfo) PropertiesDialog(request.backend, request.entry) { showInfo = false }
     }
 }
 
 @Composable
-private fun PreviewHeader(request: PreviewRequest, showBack: Boolean, onClose: () -> Unit, onInfo: () -> Unit) {
+private fun SinglePreview(workspace: FilesWorkspace, request: PreviewRequest, showBack: Boolean, onClose: () -> Unit, modifier: Modifier) {
+    var showInfo by remember { mutableStateOf(false) }
+    Column(modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
+        PreviewHeader(
+            entry = request.entry,
+            subtitle = "${request.kind.label} · ${Formats.size(request.entry.size)} · ${request.backend.displayName}",
+            counter = null,
+            showBack = showBack,
+            onClose = onClose,
+        ) { showInfo = true }
+        HorizontalDivider(color = MaterialTheme.colorScheme.outline)
+        Box(Modifier.fillMaxSize()) { PreviewBody(workspace, request) }
+    }
+    if (showInfo) PropertiesDialog(request.backend, request.entry) { showInfo = false }
+}
+
+/** 预览顶栏：返回 / 图标 / 文件名（浏览流里后面跟「· 3/17」）/ 属性。 */
+@Composable
+internal fun PreviewHeader(entry: FileEntry, subtitle: String, counter: String?, showBack: Boolean, onClose: () -> Unit, onInfo: () -> Unit) {
     val scheme = MaterialTheme.colorScheme
-    val entry = request.entry
     Row(
         Modifier.fillMaxWidth().background(scheme.surface).padding(horizontal = 4.dp, vertical = 2.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -89,9 +106,26 @@ private fun PreviewHeader(request: PreviewRequest, showBack: Boolean, onClose: (
         ChromeAction(if (showBack) "‹" else "✕", onClick = onClose)
         FileIcon(entry, FileKinds.of(entry), Modifier.padding(horizontal = 4.dp))
         Column(Modifier.weight(1f).padding(start = 4.dp)) {
-            Text(entry.name, style = MaterialTheme.typography.bodyMedium, color = scheme.onSurface, maxLines = 1, overflow = TextOverflow.MiddleEllipsis)
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    entry.name,
+                    modifier = Modifier.weight(1f, fill = false),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = scheme.onSurface,
+                    maxLines = 1,
+                    overflow = TextOverflow.MiddleEllipsis,
+                )
+                if (counter != null) {
+                    Text(
+                        " · $counter",
+                        style = MaterialTheme.typography.bodyMedium.copy(fontFamily = LocalFilesStyle.current.mono),
+                        color = scheme.primary,
+                        maxLines = 1,
+                    )
+                }
+            }
             Text(
-                "${request.kind.label} · ${Formats.size(entry.size)} · ${request.backend.displayName}",
+                subtitle,
                 style = MaterialTheme.typography.bodySmall.copy(fontFamily = LocalFilesStyle.current.mono),
                 color = scheme.onSurfaceVariant,
                 maxLines = 1,

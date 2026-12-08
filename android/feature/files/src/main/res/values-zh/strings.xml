@@ -258,4 +258,21 @@
     <string name="fm_pdf_page_short">第 %1$s 页</string>
     <string name="fm_pdf_page_range">1 – %1$s</string>
     <string name="fm_pdf_go">跳转</string>
+    <string name="fm_gallery_hide_strip">▾ 缩略图</string>
+    <string name="fm_gallery_show_strip">▴ 缩略图</string>
+    <string name="fm_gallery_video_muted_hint">视频静音播放，点「打开声音」听声音</string>
+    <string name="fm_gallery_unmute">打开声音</string>
+    <string name="fm_gallery_mute">静音</string>
+    <string name="fm_gallery_full_player">完整播放器</string>
+    <string name="fm_gallery_muted">静音中</string>
+    <string name="fm_html_refresh">↻ 刷新</string>
+    <string name="fm_html_refresh_desc">重新读取文件并重新加载页面与资源</string>
+    <string name="fm_html_desktop_on">PC 模式：开</string>
+    <string name="fm_html_desktop_off">PC 模式：关</string>
+    <string name="fm_html_desktop_status">" · 桌面 UA，%1$s px 宽"</string>
+    <string name="fm_html_zoom_out">缩小</string>
+    <string name="fm_html_zoom_in">放大</string>
+    <string name="fm_html_zoom_fit">适应宽度</string>
+    <string name="fm_html_keep_scroll_on">保留位置：开</string>
+    <string name="fm_html_keep_scroll_off">保留位置：关</string>
 </resources>

@@ -10,7 +10,11 @@ import android.media.ExifInterface
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectTapGestures
-import androidx.compose.foundation.gestures.detectTransformGestures
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.calculateCentroid
+import androidx.compose.foundation.gestures.calculatePan
+import androidx.compose.foundation.gestures.calculateZoom
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.fillMaxSize
@@ -105,9 +109,21 @@ internal object ImageDecoder {
     }
 }
 
-/** 图片预览：双指缩放、拖动平移、双击在「适应屏幕 / 放大」之间切换。 */
+/** 单张图片预览（不在浏览流里时）。 */
 @Composable
 internal fun ImagePreview(file: File) {
+    ZoomableImage(file, active = true, onZoomedChange = {})
+}
+
+/**
+ * 可缩放的图片：双指缩放、放大后单指平移、双击在「适应屏幕 / 放大」之间切换。
+ *
+ * 手势按 [GalleryGestures.role] 分派：没放大时的单指滑动**不消费**，留给外层的翻页器（浏览流里左右换项）；
+ * 两指一律是缩放。[active] 变成 false（被滑走）时复位缩放。[onZoomedChange] 告诉外层「放大了没」，
+ * 放大时外层停用翻页。
+ */
+@Composable
+internal fun ZoomableImage(file: File, active: Boolean, onZoomedChange: (Boolean) -> Unit) {
     var image by remember { mutableStateOf<DecodedImage?>(null) }
     var error by remember { mutableStateOf<String?>(null) }
     LaunchedEffect(file) {
@@ -130,6 +146,13 @@ internal fun ImagePreview(file: File) {
         else -> {
             var scale by remember { mutableFloatStateOf(1f) }
             var offset by remember { mutableStateOf(Offset.Zero) }
+            LaunchedEffect(active) {
+                if (!active) {
+                    scale = 1f
+                    offset = Offset.Zero
+                }
+            }
+            LaunchedEffect(scale > GalleryGestures.ZOOMED_EPSILON) { onZoomedChange(scale > GalleryGestures.ZOOMED_EPSILON) }
             BoxWithConstraints(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background).clipToBounds()) {
                 val w = constraints.maxWidth.toFloat()
                 val h = constraints.maxHeight.toFloat()
@@ -148,18 +171,36 @@ internal fun ImagePreview(file: File) {
                     modifier = Modifier
                         .fillMaxSize()
                         .pointerInput(img) {
-                            detectTransformGestures { centroid, pan, zoom, _ ->
-                                val next = (scale * zoom).coerceIn(1f, MAX_SCALE)
-                                // 以手指中心为锚点缩放
-                                val center = Offset(w / 2f, h / 2f)
-                                val anchored = (offset - (centroid - center)) * (next / scale) + (centroid - center)
-                                scale = next
-                                offset = clamp(anchored + pan, next)
+                            awaitEachGesture {
+                                awaitFirstDown(requireUnconsumed = false)
+                                do {
+                                    val event = awaitPointerEvent()
+                                    val pressed = event.changes.count { it.pressed }
+                                    when (GalleryGestures.role(pressed, scale)) {
+                                        GestureRole.Zoom -> {
+                                            val zoom = event.calculateZoom()
+                                            val pan = event.calculatePan()
+                                            val centroid = event.calculateCentroid(useCurrent = true)
+                                            val next = (scale * zoom).coerceIn(1f, MAX_SCALE)
+                                            // 以手指中心为锚点缩放
+                                            val center = Offset(w / 2f, h / 2f)
+                                            val anchored = (offset - (centroid - center)) * (next / scale) + (centroid - center)
+                                            scale = next
+                                            offset = clamp(anchored + pan, next)
+                                            event.changes.forEach { it.consume() }
+                                        }
+                                        GestureRole.Pan -> {
+                                            offset = clamp(offset + event.calculatePan(), scale)
+                                            event.changes.forEach { it.consume() }
+                                        }
+                                        GestureRole.Pager -> Unit // 不消费：交给外层翻页
+                                    }
+                                } while (event.changes.any { it.pressed })
                             }
                         }
                         .pointerInput(img) {
                             detectTapGestures(onDoubleTap = { tap ->
-                                if (scale > 1.01f) {
+                                if (scale > GalleryGestures.ZOOMED_EPSILON) {
                                     scale = 1f
                                     offset = Offset.Zero
                                 } else {
@@ -182,7 +223,7 @@ internal fun ImagePreview(file: File) {
                         if (img.sample > 1) append(tx(R.string.fm_image_sampled, img.sample))
                         if (img.rotation != 0) append(" · EXIF ${img.rotation}°")
                         append(" · ${Formats.size(file.length())}")
-                        if (scale > 1.01f) append(fmt(" · %.1f×", scale))
+                        if (scale > GalleryGestures.ZOOMED_EPSILON) append(fmt(" · %.1f×", scale))
                     },
                     modifier = Modifier
                         .align(Alignment.BottomCenter)

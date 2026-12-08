@@ -64,6 +64,7 @@ import com.ywr.farport.core.files.FileKinds
 import com.ywr.farport.core.files.Formats
 import com.ywr.farport.core.files.PosixPath
 import com.ywr.farport.core.files.SortKey
+import com.ywr.farport.feature.files.preview.MediaStream
 import com.ywr.farport.feature.files.preview.PreviewPane
 import java.util.Calendar
 
@@ -236,7 +237,8 @@ private fun BrowserPane(
         when {
             tab.selecting -> tab.toggle(entry)
             entry.isDirectory -> tab.navigate(entry.path)
-            else -> workspace.preview(tab.backend, entry)
+            // 图片 / 视频：带上同目录的媒体项，进连续浏览；顺序与列表此刻显示的一致
+            else -> workspace.preview(tab.backend, entry, stream = MediaStream.siblings(tab.searchResults ?: tab.entries, entry))
         }
     }
 
