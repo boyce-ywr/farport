@@ -19,7 +19,9 @@
   - 目标自己的问题（认证失败等）照常说目标的，不归咎于跳板
 - 配置界面：「经由（跳板机）」下拉**只列可用的 SSH 主机**——排除自己、会成环的、选了之后会让自己或「经由自己的主机」超过 3 台的；
   下方实时显示链路预览 `本机 → A → B → 目标`，链有问题（跳板被删、成环、超长）直接显示原因并拒绝保存。
-- 首页连接卡片：经跳板 / 隧道的连接显示 `⇢ A → B` 徽标；配置坏了显示红色「跳板配置有误」徽标（点连接会说清原因）。
+- 连接卡片：经跳板 / 隧道的连接在卡片第二行行首显示 `⇢ A → B` 徽标；配置坏了显示警示色「跳板配置有误」徽标（点连接会说清原因）。
+  徽标是 D17 新外壳的连接卡片组件 `HostRow`（`ui/shell/Components.kt`）的可选元素 `route: RouteChip?`，由 `routeChip()`（`ui/shell/HostPages.kt`）
+  统一计算，终端页、远控页、主机库三处共用同一实现。
 
 ## 实现
 
@@ -30,6 +32,8 @@
 | `SshConnectException.hop` | 出问题的那台跳板的名字；null = 目标本身 |
 | `SshConnection.disconnectReason()` | 链上第一台已断的跳板 →「跳板 X 断开」；`SshShellSession` 与 `SftpBackend` 断线时先问它 |
 | `app/.../data/HostProfile.kt` | `jumpHostId`（`hosts.json` 的 `jump` 字段，只对 SSH 主机有效）；`routeOf()` 解析整条链（SSH 的跳板链 / VNC·RDP 的隧道主机链），`jumpCandidates()` 给下拉 |
+| `app/.../ui/shell/Components.kt` `HostRow(route=)` | 连接卡片的链路徽标（D17 外壳）；`HostPages.routeChip()` 计算，终端页 / 远控页 / 主机库共用 |
+| `app/.../MainActivity.showLocation` | 文件页 / 会话抽屉打开 SFTP 位置：跳板链配置错误当场弹框点名；网络层的跳板失败由 SftpBackend 报到标签上（「跳板 A：…」「跳板 A 断开」） |
 | `app/.../session/SessionManager.kt` | `connectionFor()` 是**唯一建连处**：先 `routeOf` 校验，再递归拿到上一跳的共享连接交给下一跳。跳板也是普通的已保存主机，它的连接和直接打开它的终端 / 文件共用；任何一跳的配置变了（或它的连接换了），下游的连接作废重建 |
 
 设置页的代理（SOCKS5 / HTTP）只作用在链路的第一跳上；后面的跳都在 SSH 通道里。
@@ -46,7 +50,7 @@
   目标的 SSH 仍然要认证，转发端口在连接断开时立即关闭。
 - known_hosts 按「地址:端口」记：两条不同链路后面恰好有同一个内网地址（家里和公司都有 `192.168.1.10`）会互相顶指纹，和 OpenSSH 的行为一样，
   会提示「指纹变了」。
-- 删除一台正被别人当跳板的主机不会自动改别人的配置（不会静默变成直连）；那些主机首页显示红色徽标，连接时提示「跳板已被删除」。
+- 删除一台正被别人当跳板的主机不会自动改别人的配置（不会静默变成直连）；那些主机的连接卡片显示警示色徽标，连接时提示「跳板已被删除」。
 - 文件管理的 SFTP 标签按 `用户@地址:端口` 去重：两条不同链路后面同一个地址的主机会共用一个标签。
 
 ## 验证
@@ -105,18 +109,20 @@ sshd_b.log  Accepted publickey for ywr from 127.0.0.1 port 53464 ssh2: ED25519 �
 sshd_b.log  debug1: server_request_direct_tcpip: originator 127.0.0.1 port 49662, target 172.17.0.1 port 2232
 ```
 
-**② 真 App（debug APK）在 redroid（`127.0.0.1:5570`，容器 IP `172.17.0.4`）上**：密钥库生成一把 ed25519，公钥临时加进靶机
+**② 真 App（debug APK，D17 外壳合入前的构建）在 redroid（`127.0.0.1:5570`，容器 IP `172.17.0.4`）上**：密钥库生成一把 ed25519，公钥临时加进靶机
 `authorized_keys`；界面上新建 `jump-a`（直连）→ `jump-b`（经由 jump-a）→ `rig`（经由 jump-b），「保存并连接」。
 
 - 编辑器下拉列出 `jump-a` / `jump-b`，预览 `This device → jump-a → jump-b → 172.17.0.1`
 - 依次弹了三次指纹确认：`[172.17.0.1]:2242`；`[127.0.0.1]:2243`「Route: This device → jump-a」；`[172.17.0.1]:2232`「Route: This device → jump-a → jump-b」；
   App 的 `files/known_hosts` 里三行，地址与上面一致
-- 终端：`Connected · RTT 1 ms`，`echo APP-JUMP` 回显；**SFTP**：首页 rig 卡片「Files」列出目标上的家目录
-- 首页 rig 卡片显示 `⇢ jump-a → jump-b`，jump-b 卡片显示 `⇢ jump-a`
+- 终端：`Connected · RTT 1 ms`，`echo APP-JUMP` 回显；**SFTP**：rig 卡片「Files」列出目标上的家目录
+- 连接卡片：rig 卡片显示 `⇢ jump-a → jump-b`，jump-b 卡片显示 `⇢ jump-a`
 - 服务端日志：`sshd_a.log  Accepted publickey for ywr from 172.17.0.4 …`（redroid 只直连了 A，指纹是 App 那把钥匙 `SHA256:3OyHcMqe…`）；
   `sshd_b.log  Accepted … from 127.0.0.1`（经 A 的转发）；`sshd_b.log  server_request_direct_tcpip … target 172.17.0.1 port 2232`
 
 ### 未验证 / 已知缺口
+
+- rebase 到 D17 三支柱外壳之后，链路徽标搬进了新的 `HostRow`，这一版**没有再上 redroid 截图**（共用靶机上有别的会话的构建）；连接逻辑未变，徽标只做了编译与单测验证。
 
 - **App 内 VNC / RDP 经跳板链的隧道没有在 redroid 上走完**：配置到一半时，共用的 redroid（5570）被别的会话装上了另一个 farport 构建、
   把前台切走了，为了不干扰对方停了手。端口转发这条路径由 ① 对真实 OpenSSH 验证（`openTunnel` 就是 VNC / RDP 用的那个函数）+ `SshJumpTest` 覆盖。
