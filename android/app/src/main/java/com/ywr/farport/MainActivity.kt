@@ -244,6 +244,7 @@ private fun FarportRoot(app: FarportApp, onRecreate: () -> Unit) {
             val i = ws.tabs.indexOfFirst { it.backend.id == id }
             if (i >= 0) {
                 ws.activeIndex = i
+                shell.filesLocation = key
                 return true
             }
         }
@@ -266,6 +267,7 @@ private fun FarportRoot(app: FarportApp, onRecreate: () -> Unit) {
             dialog = RootDialog.Failed(e.message ?: tx(R.string.can_t_connect))
             return false
         }
+        shell.filesLocation = key
         return true
     }
 
@@ -364,6 +366,23 @@ private fun FarportRoot(app: FarportApp, onRecreate: () -> Unit) {
         }
     }
 
+    /**
+     * 会话里开着文件抽屉时的返回：终端视图拿着焦点，会先于 Compose 的返回处理收到返回键，所以在这里按
+     * `FilesScreen` 的顺序处理一遍（关预览 → 清选择 → 目录后退 → 收起抽屉）。返回 false = 抽屉没开。
+     */
+    fun drawerBack(): Boolean {
+        if (drawer == null) return false
+        val ws = app.files
+        val tab = ws.active
+        when {
+            ws.closePreview() -> {}
+            tab != null && tab.selecting -> tab.clearSelection()
+            tab != null && tab.back() -> {}
+            else -> drawer = null
+        }
+        return true
+    }
+
     fun finishOnboarding() {
         app.settings.onboardingDone = true
         WpLog.event(
@@ -397,7 +416,11 @@ private fun FarportRoot(app: FarportApp, onRecreate: () -> Unit) {
     // 系统返回键：二级页 / 会话回到进来的地方；一级页交给系统（退到桌面，会话由前台服务保活）
     BackHandler(enabled = screen != Screen.Main) {
         val s = screen
-        if (s is Screen.Permissions && s.firstRun) finishOnboarding() else screen = Nav.back(s) ?: Screen.Main
+        when {
+            s is Screen.Session && drawerBack() -> {}
+            s is Screen.Permissions && s.firstRun -> finishOnboarding()
+            else -> screen = Nav.back(s) ?: Screen.Main
+        }
     }
 
     // inAppTextMenu：全应用的文字选择菜单只留 剪切/复制/粘贴/全选，不出现把文字交给其它应用的入口
@@ -430,7 +453,7 @@ private fun FarportRoot(app: FarportApp, onRecreate: () -> Unit) {
                     Pillar.Files -> {
                         // 第一次进文件页：打开上次选的位置（默认本机）
                         LaunchedEffect(Unit) {
-                            if (app.files.tabs.isEmpty() || shell.filesLocation.isEmpty()) {
+                            if (app.files.tabs.isEmpty()) {
                                 val key = shell.filesLocation.ifEmpty { FileLocations.LOCAL }
                                 shell.filesLocation = key
                                 showLocation(key)
@@ -570,7 +593,7 @@ private fun FarportRoot(app: FarportApp, onRecreate: () -> Unit) {
                                 onFontSize = { app.settings.fontSizeSp = it },
                                 onEditConnection = editHost,
                                 disconnectedArt = { Illustration(Art.Disconnected, size = 88.dp) },
-                                onBack = { screen = Screen.Main },
+                                onBack = { if (!drawerBack()) screen = Screen.Main },
                                 onCloseSession = {
                                     sessions.close(active.id)
                                     screen = Screen.Main

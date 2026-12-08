@@ -12,6 +12,11 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.ime
+import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.union
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -22,7 +27,10 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
+import androidx.compose.ui.platform.LocalView
+import android.view.inputmethod.InputMethodManager
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -43,6 +51,11 @@ import com.ywr.farport.ui.TextAction
  */
 @Composable
 fun BoxScope.FilesDrawer(open: Boolean, title: String, workspace: FilesWorkspace?, onClose: () -> Unit) {
+    // 终端的输入法开着时先收起来：抽屉要的是整块下半屏
+    val view = LocalView.current
+    LaunchedEffect(open) {
+        if (open) view.context.getSystemService(InputMethodManager::class.java)?.hideSoftInputFromWindow(view.windowToken, 0)
+    }
     AnimatedVisibility(open, enter = fadeIn(), exit = fadeOut(), modifier = Modifier.matchParentSize()) {
         Box(
             Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.32f))
@@ -61,7 +74,9 @@ fun BoxScope.FilesDrawer(open: Boolean, title: String, workspace: FilesWorkspace
                 .fillMaxWidth()
                 .fillMaxHeight(0.78f)
                 .clip(RoundedCornerShape(topStart = Ui.RadiusLarge, topEnd = Ui.RadiusLarge))
-                .background(scheme.background),
+                .background(scheme.background)
+                // 抽屉贴着屏幕底：避开导航栏（与输入法），文件页底部的状态行不被盖住
+                .windowInsetsPadding(WindowInsets.navigationBars.union(WindowInsets.ime)),
         ) {
             Box(Modifier.fillMaxWidth().padding(top = 6.dp), contentAlignment = Alignment.Center) {
                 Box(Modifier.width(36.dp).height(4.dp).clip(RoundedCornerShape(Ui.RadiusSmall)).background(handleColor()))

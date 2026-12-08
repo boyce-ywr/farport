@@ -94,7 +94,12 @@ fun FilesPage(
 ) {
     val sftpHosts = HostViews.sftp(hosts)
     val active = workspace.active
-    val selected = active?.let { FileLocations.keyOf(it.backend.id, hosts, trees) } ?: state.filesLocation.ifEmpty { FileLocations.LOCAL }
+    // 选中的位置：选了「本机」但还没有存储权限时停在本机（就地给授权引导）；否则跟着工作区当前标签走
+    val selected = if (state.filesLocation == FileLocations.LOCAL && !hasStorage) {
+        FileLocations.LOCAL
+    } else {
+        active?.let { FileLocations.keyOf(it.backend.id, hosts, trees) } ?: state.filesLocation.ifEmpty { FileLocations.LOCAL }
+    }
     fun tabFor(key: String): FileTab? = FileLocations.backendId(key, hosts)?.let { id -> workspace.tabs.firstOrNull { it.backend.id == id } }
 
     Column(Modifier.fillMaxSize()) {

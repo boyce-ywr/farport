@@ -121,7 +121,7 @@ fun TerminalPage(
                 val host = hostId?.let { id -> hosts.firstOrNull { it.id == id } }
                 val target = lastViewed(hostId)?.let { id -> list.firstOrNull { it.id == id } } ?: list.last()
                 LiveTerminalRow(
-                    target, list.size,
+                    target, list.size, host?.let { it.name.ifBlank { it.host } },
                     onOpen = { actions.openSession(target) },
                     menu = buildList {
                         if (list.size > 1) list.forEachIndexed { i, s -> add(RowAction(tx(R.string.shell_window_n, i + 1, s.displayName)) { actions.openSession(s) }) }
@@ -162,7 +162,7 @@ fun TerminalPage(
 
 /** 进行中的一组终端（同一台主机的几个窗口）：状态点 + 名字；元信息 = 状态 · 延迟 · 窗口数。 */
 @Composable
-private fun LiveTerminalRow(s: ActiveSession.Terminal, windows: Int, onOpen: () -> Unit, menu: List<RowAction>) {
+private fun LiveTerminalRow(s: ActiveSession.Terminal, windows: Int, hostName: String?, onOpen: () -> Unit, menu: List<RowAction>) {
     val (dot, label) = sessionStatus(s)
     val state by s.controller.session.state.collectAsState()
     val rtt by s.controller.session.latencyMs.collectAsState()
@@ -172,7 +172,7 @@ private fun LiveTerminalRow(s: ActiveSession.Terminal, windows: Int, onOpen: () 
         append(" · ").append(tx(R.string.shell_windows, windows))
     }
     HostRow(
-        title = s.displayName, meta = meta, status = dot,
+        title = hostName ?: s.displayName, meta = meta, status = dot,
         onClick = onOpen, clickLabel = tx(R.string.shell_back_to_session), menu = menu,
     )
 }
