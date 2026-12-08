@@ -8,6 +8,7 @@ import android.graphics.Color
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
+import android.os.SystemClock
 import android.provider.DocumentsContract
 import android.widget.Toast
 import androidx.activity.ComponentActivity
@@ -40,8 +41,8 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
-import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -83,6 +84,7 @@ import com.ywr.farport.ui.OnboardingScreen
 import com.ywr.farport.ui.RdpInstallDialog
 import com.ywr.farport.ui.SessionTabs
 import com.ywr.farport.ui.SettingsScreen
+import com.ywr.farport.ui.shell.CloseGuard
 import com.ywr.farport.ui.shell.FileLocations
 import com.ywr.farport.ui.shell.FilesDrawer
 import com.ywr.farport.ui.shell.FilesPage
@@ -188,13 +190,12 @@ private fun FarportRoot(app: FarportApp, onRecreate: () -> Unit) {
     // 会话里的文件抽屉：开着时是哪个位置（FileLocations 的 key）；null = 收起
     var drawer by rememberSaveable { mutableStateOf<String?>(null) }
     var dialog by remember { mutableStateOf<RootDialog?>(null) }
+    val closeGuard = remember { CloseGuard() }
     val settingsScroll = rememberLazyListState()
     var hasStorage by remember { mutableStateOf(StorageAccess.hasAllFilesAccess(context)) }
     var trees by remember { mutableStateOf(grantedTrees(context)) }
     // 文件工作区是懒创建的：没打开过文件页就不去碰它
     var filesOpened by remember { mutableStateOf(app.filesCreated) }
-    // 每台主机（本机 = ""）最近看过的会话：终端页「进行中」点一下回到它
-    val lastViewed = remember { mutableStateMapOf<String, String>() }
     // 远控页的「就地修复」：哪些 RDP 主机没存密码（读凭据库要碰磁盘，放 IO 线程）
     var credsTick by remember { mutableIntStateOf(0) }
     var missingPassword by remember { mutableStateOf<Set<String>>(emptySet()) }
@@ -228,9 +229,29 @@ private fun FarportRoot(app: FarportApp, onRecreate: () -> Unit) {
 
     fun open(s: ActiveSession) {
         ensureNotificationPermission()
-        lastViewed[s.hostId.orEmpty()] = s.id
+        sessions.markViewed(s.id)
         drawer = null
         screen = Screen.Session(s.id)
+    }
+
+    /**
+     * 关闭一个会话（顶栏「关闭」、断线卡片「关闭会话」、列表页菜单里的「关闭」都走这里）：只关这一个，
+     * 然后按 [Nav.afterClose] 落脚——还有别的会话就切到最近用过的那个，没有就回这类会话的列表页。
+     * 连点两下只关一个：界面还没换屏时第二下拿到的是已经关掉的那个 id（`close` 幂等，什么也不做）；
+     * 已经换到下一个会话了，第二下落在新会话的「关闭」上，由 [CloseGuard] 挡掉。
+     */
+    fun closeSession(id: String) {
+        val now = SystemClock.uptimeMillis()
+        if (closeGuard.isBounce(id, now)) return
+        val closed = sessions.close(id) ?: return
+        val home = if (closed.session is ActiveSession.Remote) Pillar.Remote else Pillar.Terminal
+        val landing = Nav.afterClose(screen, id, home, closed.next?.id)
+        if (landing.screen == screen) return
+        // 文件抽屉是被关掉的那个会话的，不带到下一个会话里
+        drawer = null
+        landing.pillar?.let { shell.pillar = it }
+        (landing.screen as? Screen.Session)?.let { closeGuard.switchedTo(it.sessionId, now) }
+        screen = landing.screen
     }
 
     /**
@@ -399,7 +420,7 @@ private fun FarportRoot(app: FarportApp, onRecreate: () -> Unit) {
 
     val actions = ShellActions(
         openSession = ::open,
-        closeSession = { sessions.close(it.id) },
+        closeSession = { closeSession(it.id) },
         connect = ::connect,
         localShell = { open(sessions.openLocal()) },
         browseFiles = ::browseFiles,
@@ -440,7 +461,7 @@ private fun FarportRoot(app: FarportApp, onRecreate: () -> Unit) {
                         localShell = app.settings.localShell,
                         wakeStates = app.wake.states,
                         wakeClock = app.wake::now,
-                        lastViewed = { hostId -> lastViewed[hostId.orEmpty()] },
+                        lastViewed = { hostId -> sessions.latestTerminal(hostId)?.id },
                         actions = actions,
                     )
                     Pillar.Remote -> RemotePage(
@@ -551,28 +572,29 @@ private fun FarportRoot(app: FarportApp, onRecreate: () -> Unit) {
                         // 远程桌面：沉浸式全屏（系统栏由 RemoteScreen 隐藏），只避开刘海与输入法；会话切换走悬浮球 → 返回
                         val extras = WpTheme.extras
                         val sftpHost = host?.let { sessions.sshFor(it, hosts) }
-                        RemoteScreen(
-                            session = active.session,
-                            prefs = sessions.remotePrefs,
-                            chrome = RemoteChrome(extras.chrome.ok, extras.chrome.busy, extras.chrome.error, MaterialTheme.colorScheme.background),
-                            fontFamily = MonoFamily,
-                            onBack = { screen = Screen.Main },
-                            onClose = {
-                                sessions.close(active.id)
-                                screen = Screen.Main
-                            },
-                            onEditHost = host?.let { h -> { screen = Screen.EditHost(h.id) } },
-                            onOpenFiles = sftpHost?.let { h ->
-                                {
-                                    val key = FileLocations.sftp(h)
-                                    if (showLocation(key)) drawer = key
-                                }
-                            },
-                            onInstallRdp = { dialog = RootDialog.RdpInstall(active.id) },
-                            disconnectedArt = { Illustration(Art.Disconnected, size = 88.dp) },
-                            modifier = Modifier.fillMaxSize()
-                                .windowInsetsPadding(WindowInsets.displayCutout.union(WindowInsets.ime)),
-                        )
+                        // 关掉一个远程桌面后可能直接切到另一个：RemoteScreen 里的界面状态（画布、按键方案、对话框…）
+                        // 都是这一个会话的，按会话 id 重建，不把上一个会话的带过来
+                        key(active.id) {
+                            RemoteScreen(
+                                session = active.session,
+                                prefs = sessions.remotePrefs,
+                                chrome = RemoteChrome(extras.chrome.ok, extras.chrome.busy, extras.chrome.error, MaterialTheme.colorScheme.background),
+                                fontFamily = MonoFamily,
+                                onBack = { screen = Screen.Main },
+                                onClose = { closeSession(active.id) },
+                                onEditHost = host?.let { h -> { screen = Screen.EditHost(h.id) } },
+                                onOpenFiles = sftpHost?.let { h ->
+                                    {
+                                        val key = FileLocations.sftp(h)
+                                        if (showLocation(key)) drawer = key
+                                    }
+                                },
+                                onInstallRdp = { dialog = RootDialog.RdpInstall(active.id) },
+                                disconnectedArt = { Illustration(Art.Disconnected, size = 88.dp) },
+                                modifier = Modifier.fillMaxSize()
+                                    .windowInsetsPadding(WindowInsets.displayCutout.union(WindowInsets.ime)),
+                            )
+                        }
                     } else if (active is ActiveSession.Terminal) {
                         val extras = WpTheme.extras
                         // 有对应的已保存主机时，断线卡片上多给一个「编辑连接」的出路（地址 / 认证写错了最常见）
@@ -597,10 +619,7 @@ private fun FarportRoot(app: FarportApp, onRecreate: () -> Unit) {
                                 onEditConnection = editHost,
                                 disconnectedArt = { Illustration(Art.Disconnected, size = 88.dp) },
                                 onBack = { if (!drawerBack()) screen = Screen.Main },
-                                onCloseSession = {
-                                    sessions.close(active.id)
-                                    screen = Screen.Main
-                                },
+                                onCloseSession = { closeSession(active.id) },
                                 onOpenFiles = filesKey?.let { key -> { if (showLocation(key)) drawer = key } },
                                 modifier = Modifier.weight(1f),
                             )

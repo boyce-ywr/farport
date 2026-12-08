@@ -3,7 +3,6 @@ package com.ywr.farport.session
 import com.ywr.farport.core.base.tx
 import com.ywr.farport.R
 import android.content.Context
-import androidx.compose.runtime.mutableStateListOf
 import com.ywr.farport.core.creds.CredentialStore
 import com.ywr.farport.core.creds.getString
 import com.ywr.farport.core.files.SftpBackend
@@ -77,7 +76,9 @@ class SessionManager(
     val interaction: UiInteraction,
     private val gate: BiometricGate,
 ) {
-    val sessions = mutableStateListOf<ActiveSession>()
+    /** 开着的会话 + 谁最近用过（关掉一个之后切到哪个，由它说）。 */
+    private val roster = SessionRoster<ActiveSession> { it.id }
+    val sessions: List<ActiveSession> get() = roster.open
     val knownHosts = KnownHosts(File(app.filesDir, "known_hosts"))
 
     private val connections = HashMap<String, Pair<HostProfile, SshConnection>>()
@@ -88,7 +89,13 @@ class SessionManager(
     /** 文件管理那边有几个 SFTP 位置开着（也算「有活动会话」，要保活）。 */
     private var sftpTabs = 0
 
-    fun get(id: String) = sessions.firstOrNull { it.id == id }
+    fun get(id: String) = roster.get(id)
+
+    /** 切到这个会话看了：记成最近用过的。 */
+    fun markViewed(id: String) = roster.touch(id)
+
+    /** [hostId] 这台主机（null = 本机 shell）开着的终端里最近用过的那个：列表页「进行中」点一下回到它。 */
+    fun latestTerminal(hostId: String?): ActiveSession? = roster.latest { it is ActiveSession.Terminal && it.hostId == hostId }
 
     /** 远控偏好（指针模式、统计浮层、自动画质、帧率上限、按键映射…）。 */
     val remotePrefs = RemotePrefs(app)
@@ -228,7 +235,7 @@ class SessionManager(
         val rs = RemoteSession(desktop, hostId, remotePrefs)
         val s = ActiveSession.Remote(UUID.randomUUID().toString(), hostId, rs)
         WpLog.event("session", "open", "kind" to desktop.protocolLabel, "sessions" to sessions.size + 1)
-        sessions += s
+        roster.add(s)
         updateService()
         rs.start()
         return s
@@ -321,21 +328,26 @@ class SessionManager(
     private fun add(hostId: String?, controller: TerminalController): ActiveSession {
         val s = ActiveSession.Terminal(UUID.randomUUID().toString(), hostId, controller)
         WpLog.event("session", "open", "kind" to if (hostId == null) "local" else "ssh", "sessions" to sessions.size + 1)
-        sessions += s
+        roster.add(s)
         updateService()
         return s
     }
 
-    fun close(id: String) {
-        val s = get(id) ?: return
-        sessions.remove(s)
+    /**
+     * 关闭一个会话：从列表里拿掉（标签条随之收缩）、断开并释放（还在连接中的一并取消）。
+     * 返回关掉的会话与「接下来该看哪个」（剩下的里面最近用过的，没有就是 null）。
+     * 幂等：[id] 已经关过了返回 null，什么也不做——连点两次关闭不会多关一个，也不会重复释放。
+     */
+    fun close(id: String): SessionRoster.Removed<ActiveSession>? {
+        val removed = roster.remove(id) ?: return null
         WpLog.event("session", "close", "sessions" to sessions.size)
-        when (s) {
+        when (val s = removed.session) {
             is ActiveSession.Terminal -> s.controller.close()
             // 远程桌面的关闭要等原生线程退出，不放在主线程
             is ActiveSession.Remote -> Thread({ s.session.close() }, "remote-close").start()
         }
         updateService()
+        return removed
     }
 
     fun setSftpTabCount(count: Int) {
