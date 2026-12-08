@@ -142,3 +142,9 @@ owner 评价 v1 的交互「太 low、功能堆在一起」，明确要求「文
 
 后果：release +1.86 MB（见 THIRD_PARTY.md）；字形坐标来自 pdfbox、位图来自 pdfium，两者都以 CropBox + /Rotate 为准，单测里用 pdfbox 现造的 PDF 校验对齐；pdfbox 打不开的文件（有用户口令、证书加密、损坏）只降级为「能看、不能选 / 搜 / 看目录」，界面上明说。
 
+
+## D20 旧仓 waypoint 的处理
+
+Waypoint 已用 `git subtree` 并入 `farport`（`android/`），全部历史可查（抽查 M1–v1.0.0 的关键提交都在），因此旧私有仓 `boyce-ywr/waypoint` **已归档（archived，只读）**，不再接受推送，避免两边继续分叉。
+v1.0.0 的发布说明留档在 `docs/waypoint-v1.0.0-release-notes.md`；v1.0.0 的 APK 是改名前（包名 `com.ywr.waypoint`）的产物，不再单独发布，后续以 Farport 的 release 为准。
+若确实要物理删除该仓库，需要给 `gh` 加 `delete_repo` 权限后执行（所有权在 owner 手上）。
