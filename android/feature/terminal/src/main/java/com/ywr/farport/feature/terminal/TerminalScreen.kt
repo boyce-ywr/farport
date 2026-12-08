@@ -74,6 +74,8 @@ fun TerminalScreen(
     onEditConnection: (() -> Unit)? = null,
     /** 断线卡片上的插画，由 App 给（本模块不画图）。 */
     disconnectedArt: @Composable () -> Unit = {},
+    /** 非空：状态条上多一个「文件」，打开这台主机的文件抽屉（会话内的文件面板，不和终端抢屏）。 */
+    onOpenFiles: (() -> Unit)? = null,
 ) {
     val context = LocalContext.current
     val clipboard = remember(context) { context.getSystemService(ClipboardManager::class.java) }
@@ -145,6 +147,9 @@ fun TerminalScreen(
             }
             if (state is SessionState.Disconnected) {
                 ChromeButton(tx(R.string.term_reconnect), emphasized = true) { controller.reconnect() }
+            }
+            if (onOpenFiles != null) {
+                ChromeButton(tx(R.string.term_files), description = tx(R.string.term_a11y_files), onClick = onOpenFiles)
             }
             ChromeButton("A−", description = tx(R.string.term_a11y_font_smaller)) { onFontSize((fontSizeSp - 1f).coerceAtLeast(MIN_FONT_SP)) }
             ChromeButton("A+", description = tx(R.string.term_a11y_font_larger)) { onFontSize((fontSizeSp + 1f).coerceAtMost(MAX_FONT_SP)) }

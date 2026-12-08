@@ -3,143 +3,115 @@ package com.ywr.farport
 import android.Manifest
 import android.app.UiModeManager
 import android.content.Context
-import android.graphics.Color
 import android.content.pm.PackageManager
+import android.graphics.Color
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.provider.DocumentsContract
+import android.widget.Toast
 import androidx.activity.ComponentActivity
+import androidx.activity.SystemBarStyle
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
-import androidx.activity.SystemBarStyle
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.displayCutout
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.ime
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.union
 import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.Saver
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
-import com.ywr.farport.core.base.WpLog
-import com.ywr.farport.core.base.tx
-import com.ywr.farport.data.ThemeMode
-import com.ywr.farport.ui.Art
-import com.ywr.farport.ui.Illustration
-import com.ywr.farport.ui.LicensesScreen
-import com.ywr.farport.ui.OnboardingScreen
-import com.ywr.farport.ui.SettingsScreen
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
+import com.ywr.farport.core.base.WpLog
+import com.ywr.farport.core.base.tx
+import com.ywr.farport.core.creds.putString
 import com.ywr.farport.core.files.LocalBackend
 import com.ywr.farport.core.files.SftpBackend
+import com.ywr.farport.core.rdp.RdpLibrary
 import com.ywr.farport.data.HostProfile
 import com.ywr.farport.data.Protocol
-import com.ywr.farport.feature.files.FilesScreen
+import com.ywr.farport.data.ThemeMode
 import com.ywr.farport.feature.files.StorageAccess
-import com.ywr.farport.feature.files.StorageAccessCard
 import com.ywr.farport.feature.files.inAppTextMenu
-import com.ywr.farport.feature.terminal.TerminalScreen
-import com.ywr.farport.session.ActiveSession
-import com.ywr.farport.ui.GrantedTree
-import com.ywr.farport.ui.HomeScreen
-import com.ywr.farport.ui.HostEditorScreen
-import com.ywr.farport.ui.InteractionPrompts
-import com.ywr.farport.ui.KeysScreen
-import com.ywr.farport.ui.ListCard
-import com.ywr.farport.ui.SessionTabs
-import com.ywr.farport.ui.RdpInstallDialog
 import com.ywr.farport.feature.remote.RemoteChrome
 import com.ywr.farport.feature.remote.RemoteScreen
-import com.ywr.farport.ui.sessionStatus
-import android.widget.Toast
-import androidx.compose.foundation.layout.displayCutout
-import androidx.compose.foundation.layout.ime
-import androidx.compose.foundation.layout.union
-import com.ywr.farport.ui.theme.MonoFamily
+import com.ywr.farport.feature.terminal.TerminalScreen
+import com.ywr.farport.session.ActiveSession
+import com.ywr.farport.ui.Art
+import com.ywr.farport.ui.GrantedTree
+import com.ywr.farport.ui.HostEditorScreen
+import com.ywr.farport.ui.Illustration
+import com.ywr.farport.ui.InteractionPrompts
+import com.ywr.farport.ui.KeysScreen
+import com.ywr.farport.ui.LicensesScreen
+import com.ywr.farport.ui.OnboardingScreen
+import com.ywr.farport.ui.RdpInstallDialog
+import com.ywr.farport.ui.SessionTabs
+import com.ywr.farport.ui.SettingsScreen
+import com.ywr.farport.ui.shell.FileLocations
+import com.ywr.farport.ui.shell.FilesDrawer
+import com.ywr.farport.ui.shell.FilesPage
+import com.ywr.farport.ui.shell.HostLibraryScreen
+import com.ywr.farport.ui.shell.Nav
+import com.ywr.farport.ui.shell.Pillar
+import com.ywr.farport.ui.shell.PillarBar
+import com.ywr.farport.ui.shell.RemotePage
+import com.ywr.farport.ui.shell.Screen
+import com.ywr.farport.ui.shell.ShellActions
+import com.ywr.farport.ui.shell.ShellUiState
+import com.ywr.farport.ui.shell.TerminalPage
 import com.ywr.farport.ui.theme.FarportTheme
+import com.ywr.farport.ui.theme.MonoFamily
 import com.ywr.farport.ui.theme.WpTheme
-import com.ywr.farport.R
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
-private sealed interface Screen {
-    data object Home : Screen
-    data class EditHost(val hostId: String?) : Screen
-    data class Terminal(val sessionId: String) : Screen
-    data object Files : Screen
-
-    /** [returnTo]：从哪儿进的密钥库，返回时回哪儿（首页，或正在编辑的那台主机）。 */
-    data class Keys(val returnTo: Screen) : Screen
-    data object Settings : Screen
-    data object Licenses : Screen
-
-    /** 权限引导；[firstRun] = 首次启动（走完进首页），否则是从设置进来的（返回设置）。 */
-    data class Permissions(val firstRun: Boolean) : Screen
-
-    companion object {
-        /**
-         * 当前在哪一屏要跟着 Activity 重建活下来（切换语言会 recreate；会话本身是进程级的，不受影响）。
-         * 编码成一个字符串：`term:<id>`、`edit:<id>`、`keys:<返回到哪>`…
-         */
-        fun encode(s: Screen): String = when (s) {
-            Home -> "home"
-            is EditHost -> "edit:" + s.hostId.orEmpty()
-            is Terminal -> "term:" + s.sessionId
-            Files -> "files"
-            is Keys -> "keys:" + encode(s.returnTo)
-            Settings -> "settings"
-            Licenses -> "licenses"
-            is Permissions -> "perm:" + s.firstRun
-        }
-
-        fun decode(v: String): Screen {
-            val arg = v.substringAfter(':', "")
-            return when (v.substringBefore(':')) {
-                "edit" -> EditHost(arg.ifEmpty { null })
-                "term" -> Terminal(arg)
-                "files" -> Files
-                "keys" -> Keys(decode(arg))
-                "settings" -> Settings
-                "licenses" -> Licenses
-                "perm" -> Permissions(arg == "true")
-                else -> Home
-            }
-        }
-
-        val Saver: Saver<Screen, String> = Saver({ encode(it) }, { decode(it) })
-    }
-}
+private val ScreenSaver: Saver<Screen, String> = Saver({ Nav.encode(it) }, { Nav.decode(it) })
 
 private sealed interface RootDialog {
-    /** 要开本机文件但还没有存储权限。 */
-    data object StorageNeeded : RootDialog
-
-    /** 文件管理里点「＋」：选一个要打开的位置。 */
-    data object AddLocation : RootDialog
     data class Failed(val message: String) : RootDialog
 
-    /** RDP 组件包的安装（下载 / 从文件导入）；装好后重连 [sessionId] 这个会话。 */
-    data class RdpInstall(val sessionId: String?) : RootDialog
+    /** RDP 组件包的安装（下载 / 从文件导入）；装好后重连 [sessionId] 这个会话，或连 [hostId] 这台主机。 */
+    data class RdpInstall(val sessionId: String?, val hostId: String? = null) : RootDialog
+
+    /** 打开 RDP 主机前发现没存密码：就地输一次。 */
+    data class PasswordFix(val hostId: String) : RootDialog
 }
 
 class MainActivity : ComponentActivity() {
@@ -207,23 +179,38 @@ private fun grantedTrees(context: Context): List<GrantedTree> = StorageAccess.pe
 @Composable
 private fun FarportRoot(app: FarportApp, onRecreate: () -> Unit) {
     val context = LocalContext.current
-    // rememberSaveable：横竖屏本来就不重建（configChanges），但切换语言会 recreate——回来要还在原来那一屏
-    var screen by rememberSaveable(stateSaver = Screen.Saver) {
-        mutableStateOf(if (app.settings.onboardingDone) Screen.Home else Screen.Permissions(firstRun = true))
+    val scope = rememberCoroutineScope()
+    // rememberSaveable：横竖屏本来就不重建（configChanges），但切换语言会 recreate——回来要还在原来那一屏、原来那一页
+    var screen by rememberSaveable(stateSaver = ScreenSaver) {
+        mutableStateOf(if (app.settings.onboardingDone) Screen.Main else Screen.Permissions(firstRun = true))
     }
+    val shell = rememberSaveable(saver = ShellUiState.Saver) { ShellUiState() }
+    // 会话里的文件抽屉：开着时是哪个位置（FileLocations 的 key）；null = 收起
+    var drawer by rememberSaveable { mutableStateOf<String?>(null) }
     var dialog by remember { mutableStateOf<RootDialog?>(null) }
     val settingsScroll = rememberLazyListState()
     var hasStorage by remember { mutableStateOf(StorageAccess.hasAllFilesAccess(context)) }
-    var promptDismissed by remember { mutableStateOf(app.settings.storagePromptDismissed) }
     var trees by remember { mutableStateOf(grantedTrees(context)) }
-    // 文件工作区是懒创建的：没打开过文件管理就不去碰它
+    // 文件工作区是懒创建的：没打开过文件页就不去碰它
     var filesOpened by remember { mutableStateOf(app.filesCreated) }
+    // 每台主机（本机 = ""）最近看过的会话：终端页「进行中」点一下回到它
+    val lastViewed = remember { mutableStateMapOf<String, String>() }
+    // 远控页的「就地修复」：哪些 RDP 主机没存密码（读凭据库要碰磁盘，放 IO 线程）
+    var credsTick by remember { mutableIntStateOf(0) }
+    var missingPassword by remember { mutableStateOf<Set<String>>(emptySet()) }
     val sessions = app.sessions
+    val hosts = app.hosts.hosts
+
+    LaunchedEffect(hosts.toList(), credsTick) {
+        val rdp = hosts.filter { it.protocol == Protocol.Rdp }
+        missingPassword = withContext(Dispatchers.IO) { rdp.filterNot { app.creds.contains(it.passwordCredId) }.map { it.id }.toSet() }
+    }
 
     // 从系统设置页（授权）回来后重新检查
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) {
         hasStorage = StorageAccess.hasAllFilesAccess(context)
         trees = grantedTrees(context)
+        credsTick++
     }
 
     val fileTabs = if (filesOpened) app.files.tabs else emptyList()
@@ -241,40 +228,64 @@ private fun FarportRoot(app: FarportApp, onRecreate: () -> Unit) {
 
     fun open(s: ActiveSession) {
         ensureNotificationPermission()
-        screen = Screen.Terminal(s.id)
+        lastViewed[s.hostId.orEmpty()] = s.id
+        drawer = null
+        screen = Screen.Session(s.id)
     }
 
-    fun showFiles() {
+    /**
+     * 让文件工作区的当前标签切到 [key] 这个位置：已经开着就切过去，没开就开（SFTP 复用这台主机的共享 SSH 连接，
+     * 没连上时用已保存的凭据自动连）。本机没有存储权限时什么也不开（文件页就地给授权引导）。成功返回 true。
+     */
+    fun showLocation(key: String): Boolean {
         filesOpened = true
-        screen = Screen.Files
+        val ws = app.files
+        FileLocations.backendId(key, hosts)?.let { id ->
+            val i = ws.tabs.indexOfFirst { it.backend.id == id }
+            if (i >= 0) {
+                ws.activeIndex = i
+                return true
+            }
+        }
+        try {
+            when {
+                key == FileLocations.LOCAL -> {
+                    hasStorage = StorageAccess.hasAllFilesAccess(context)
+                    if (!hasStorage) return false
+                    ws.open(LocalBackend(ws.localHome))
+                }
+                key.startsWith("tree:") -> ws.open(StorageAccess.openTree(context, Uri.parse(key.removePrefix("tree:"))))
+                key.startsWith("sftp:") -> {
+                    val host = app.hosts.get(key.removePrefix("sftp:")) ?: return false
+                    ensureNotificationPermission()
+                    ws.open(sessions.openSftp(host))
+                }
+                else -> return false
+            }
+        } catch (e: IllegalArgumentException) {
+            dialog = RootDialog.Failed(e.message ?: tx(R.string.can_t_connect))
+            return false
+        }
+        return true
     }
 
-    fun openLocalFiles() {
-        if (StorageAccess.hasAllFilesAccess(context)) {
-            hasStorage = true
-            dialog = null
-            app.files.open(LocalBackend(app.files.localHome))
-            showFiles()
-        } else {
-            dialog = RootDialog.StorageNeeded
-        }
+    fun selectLocation(key: String) {
+        shell.filesLocation = key
+        showLocation(key)
+    }
+
+    fun browseFiles(host: HostProfile) {
+        selectLocation(FileLocations.sftp(host))
+        shell.pillar = Pillar.Files
+        screen = Screen.Main
     }
 
     fun openTree(uri: Uri) {
-        dialog = null
         trees = grantedTrees(context)
-        app.files.open(StorageAccess.openTree(context, uri))
-        showFiles()
+        selectLocation(FileLocations.tree(uri))
     }
 
-    fun openSftp(host: HostProfile) {
-        dialog = null
-        ensureNotificationPermission()
-        app.files.open(sessions.openSftp(host))
-        showFiles()
-    }
-
-    fun connect(host: HostProfile) {
+    fun startSession(host: HostProfile) {
         app.usage.markUsed(host.id)
         try {
             when (host.protocol) {
@@ -290,7 +301,29 @@ private fun FarportRoot(app: FarportApp, onRecreate: () -> Unit) {
         }
     }
 
+    /**
+     * 点主机的主动作。RDP 打开前先查缺的配置，缺什么就地给一步修复（不跳到别处）：
+     * 没有 RDP 组件 → 组件安装框，装好直接连；没存密码 → 输密码框（存下 / 这次连接时再输）。
+     */
+    fun connect(host: HostProfile) {
+        if (host.protocol != Protocol.Rdp) return startSession(host)
+        scope.launch {
+            val (ready, hasPassword) = withContext(Dispatchers.IO) {
+                (sessions.rdpLibrary.load() is RdpLibrary.Status.Ready) to app.creds.contains(host.passwordCredId)
+            }
+            when {
+                !ready -> dialog = RootDialog.RdpInstall(sessionId = null, hostId = host.id)
+                !hasPassword -> dialog = RootDialog.PasswordFix(host.id)
+                else -> startSession(host)
+            }
+        }
+    }
+
     fun deleteHost(h: HostProfile) {
+        if (filesOpened) {
+            FileLocations.backendId(FileLocations.sftp(h), hosts)?.let { id -> app.files.tabs.firstOrNull { it.backend.id == id }?.let(app.files::close) }
+        }
+        if (shell.filesLocation == FileLocations.sftp(h)) shell.filesLocation = FileLocations.LOCAL
         app.hosts.delete(h.id)
         app.usage.forget(h.id)
         sessions.forgetHost(h.id)
@@ -324,7 +357,6 @@ private fun FarportRoot(app: FarportApp, onRecreate: () -> Unit) {
         Toast.makeText(context, tx(R.string.duplicated_as, copy.name), Toast.LENGTH_SHORT).show()
     }
 
-
     val pickTree = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
         if (uri != null) {
             StorageAccess.persist(context, uri)
@@ -340,77 +372,117 @@ private fun FarportRoot(app: FarportApp, onRecreate: () -> Unit) {
             "battery_exempt" to Permissions.ignoresBatteryOptimizations(context),
         )
         hasStorage = StorageAccess.hasAllFilesAccess(context)
-        screen = Screen.Home
+        screen = Screen.Main
     }
 
-    // 系统返回键：二级页面回上一级；首页交给系统（退到桌面，会话由前台服务保活）
-    BackHandler(enabled = screen != Screen.Home) {
-        screen = when (val s = screen) {
-            is Screen.Keys -> s.returnTo
-            Screen.Licenses -> Screen.Settings
-            is Screen.Permissions -> if (s.firstRun) {
-                finishOnboarding()
-                Screen.Home
-            } else {
-                Screen.Settings
-            }
-            else -> Screen.Home
-        }
+    val actions = ShellActions(
+        openSession = ::open,
+        closeSession = { sessions.close(it.id) },
+        connect = ::connect,
+        localShell = { open(sessions.openLocal()) },
+        browseFiles = ::browseFiles,
+        editHost = { h, protocol ->
+            screen = Screen.EditHost(h?.id, returnTo = if (screen == Screen.HostLibrary) Screen.HostLibrary else Screen.Main, protocol = protocol.name)
+        },
+        duplicateHost = ::duplicateHost,
+        deleteHost = ::deleteHost,
+        wake = { app.wake.wake(it) },
+        cancelWake = { app.wake.cancel(it.id) },
+        dismissWake = { app.wake.dismiss(it.id) },
+        hostLibrary = { screen = Screen.HostLibrary },
+        keys = { screen = Screen.Keys(Screen.Main) },
+        settings = { screen = Screen.Settings },
+    )
+
+    // 系统返回键：二级页 / 会话回到进来的地方；一级页交给系统（退到桌面，会话由前台服务保活）
+    BackHandler(enabled = screen != Screen.Main) {
+        val s = screen
+        if (s is Screen.Permissions && s.firstRun) finishOnboarding() else screen = Nav.back(s) ?: Screen.Main
     }
 
     // inAppTextMenu：全应用的文字选择菜单只留 剪切/复制/粘贴/全选，不出现把文字交给其它应用的入口
     val inset = Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing).inAppTextMenu()
     when (val s = screen) {
-        Screen.Home -> Box(inset) {
-            HomeScreen(
-                sessions = sessions.sessions,
-                fileTabs = fileTabs,
-                hosts = app.hosts.hosts,
-                trees = trees,
-                showStoragePrompt = !hasStorage && !promptDismissed && trees.isEmpty(),
-                onOpenSession = ::open,
-                onCloseSession = { sessions.close(it.id) },
-                onOpenFiles = ::showFiles,
-                onCloseFiles = { app.files.closeAll() },
-                onLocalFiles = ::openLocalFiles,
-                onLocalShell = { open(sessions.openLocal()) },
-                onOpenTree = { openTree(it.uri) },
-                onForgetTree = { t ->
-                    if (filesOpened) app.files.tabs.firstOrNull { it.backend.id == "saf:${t.uri}" }?.let(app.files::close)
-                    StorageAccess.release(context, t.uri)
-                    trees = grantedTrees(context)
-                },
-                onConnect = ::connect,
-                onSftp = ::openSftp,
-                onEditHost = { h -> screen = Screen.EditHost(h?.id) },
-                usage = app.usage,
-                hostStatus = { h -> sessions.sessions.lastOrNull { it.hostId == h.id }?.let { sessionStatus(it).first } },
-                onDuplicateHost = ::duplicateHost,
-                onDeleteHost = ::deleteHost,
-                wakeStates = app.wake.states,
-                wakeClock = app.wake::now,
-                onWake = { app.wake.wake(it) },
-                onCancelWake = { app.wake.cancel(it.id) },
-                onDismissWake = { app.wake.dismiss(it.id) },
-                onKeys = { screen = Screen.Keys(Screen.Home) },
-                onSettings = { screen = Screen.Settings },
-                onStorageGranted = { hasStorage = StorageAccess.hasAllFilesAccess(context) },
-                onTreePicked = ::openTree,
-                onDismissStoragePrompt = {
-                    app.settings.storagePromptDismissed = true
-                    promptDismissed = true
-                },
-                localShell = app.settings.localShell,
+        Screen.Main -> Column(inset) {
+            Box(Modifier.weight(1f)) {
+                when (shell.pillar) {
+                    Pillar.Terminal -> TerminalPage(
+                        state = shell,
+                        sessions = sessions.sessions,
+                        hosts = hosts,
+                        usage = app.usage,
+                        localShell = app.settings.localShell,
+                        wakeStates = app.wake.states,
+                        wakeClock = app.wake::now,
+                        lastViewed = { hostId -> lastViewed[hostId.orEmpty()] },
+                        actions = actions,
+                    )
+                    Pillar.Remote -> RemotePage(
+                        state = shell,
+                        sessions = sessions.sessions,
+                        hosts = hosts,
+                        usage = app.usage,
+                        wakeStates = app.wake.states,
+                        wakeClock = app.wake::now,
+                        needsFix = { h -> if (h.id in missingPassword) tx(R.string.shell_fix_password) else null },
+                        actions = actions,
+                    )
+                    Pillar.Files -> {
+                        // 第一次进文件页：打开上次选的位置（默认本机）
+                        LaunchedEffect(Unit) {
+                            if (app.files.tabs.isEmpty() || shell.filesLocation.isEmpty()) {
+                                val key = shell.filesLocation.ifEmpty { FileLocations.LOCAL }
+                                shell.filesLocation = key
+                                showLocation(key)
+                            }
+                        }
+                        FilesPage(
+                            state = shell,
+                            workspace = app.files,
+                            hosts = hosts,
+                            trees = trees,
+                            hasStorage = hasStorage,
+                            onSelect = ::selectLocation,
+                            onCloseLocation = { tab ->
+                                app.files.close(tab)
+                                if (FileLocations.backendId(shell.filesLocation, hosts) == tab.backend.id) {
+                                    shell.filesLocation = app.files.active?.let { FileLocations.keyOf(it.backend.id, hosts, trees) } ?: FileLocations.LOCAL
+                                }
+                            },
+                            onGrantFolder = { runCatching { pickTree.launch(null) } },
+                            onStorageGranted = {
+                                hasStorage = StorageAccess.hasAllFilesAccess(context)
+                                if (hasStorage) showLocation(FileLocations.LOCAL)
+                            },
+                            onTreePicked = ::openTree,
+                            onExit = { (context as? android.app.Activity)?.moveTaskToBack(true) },
+                            actions = actions,
+                        )
+                    }
+                }
+            }
+            PillarBar(
+                shell.pillar,
+                onSelect = { shell.pillar = it },
+                counts = mapOf(
+                    Pillar.Terminal to sessions.sessions.count { it is ActiveSession.Terminal },
+                    Pillar.Remote to sessions.sessions.count { it is ActiveSession.Remote },
+                    Pillar.Files to sftpCount,
+                ),
             )
+        }
+        Screen.HostLibrary -> Box(inset) {
+            HostLibraryScreen(hosts = hosts, usage = app.usage, actions = actions, onBack = { screen = Screen.Main })
         }
         Screen.Settings -> Box(inset) {
             SettingsScreen(
                 app = app,
-                onBack = { screen = Screen.Home },
+                onBack = { screen = Screen.Main },
                 onPermissions = { screen = Screen.Permissions(firstRun = false) },
                 onLicenses = { screen = Screen.Licenses },
                 onRdpComponent = { dialog = RootDialog.RdpInstall(null) },
                 onLanguageChanged = onRecreate,
+                onHostLibrary = { screen = Screen.HostLibrary },
                 listState = settingsScroll,
             )
         }
@@ -423,85 +495,98 @@ private fun FarportRoot(app: FarportApp, onRecreate: () -> Unit) {
                 initial = s.hostId?.let(app.hosts::get),
                 creds = app.creds,
                 keys = app.keys.keys,
-                hosts = app.hosts.hosts,
+                hosts = hosts,
                 rdpDefaultQuality = app.settings.rdpDefaultQuality,
                 gate = app.gate,
                 onSave = { h, andConnect ->
                     app.hosts.upsert(h)
-                    screen = Screen.Home
+                    credsTick++
+                    screen = s.returnTo
                     if (andConnect) connect(h)
                 },
                 onDelete = { h ->
                     deleteHost(h)
-                    screen = Screen.Home
+                    screen = s.returnTo
                 },
-                onCancel = { screen = Screen.Home },
+                onCancel = { screen = s.returnTo },
                 onManageKeys = { screen = Screen.Keys(s) },
+                defaultProtocol = Protocol.entries.firstOrNull { it.name == s.protocol } ?: Protocol.Ssh,
             )
         }
         is Screen.Keys -> Box(inset) { KeysScreen(app, onBack = { screen = s.returnTo }) }
-        Screen.Files -> Column(inset) {
-            SessionTabs(sessions.sessions, filesOpen = true, activeSessionId = null, onSession = ::open, onFiles = {})
-            FilesScreen(
-                workspace = app.files,
-                onBack = { screen = Screen.Home },
-                onAddLocation = { dialog = RootDialog.AddLocation },
-                modifier = Modifier.weight(1f),
-            )
-        }
-        is Screen.Terminal -> {
+        is Screen.Session -> {
             val active = sessions.get(s.sessionId)
             if (active == null) {
-                screen = Screen.Home
-            } else if (active is ActiveSession.Remote) {
-                // 远程桌面：沉浸式全屏（系统栏由 RemoteScreen 隐藏），只避开刘海与输入法；会话切换走悬浮球 → 返回
-                val extras = WpTheme.extras
-                val host = active.hostId?.let(app.hosts::get)
-                val sftpHost = host?.let { sessions.sshFor(it, app.hosts.hosts) }
-                RemoteScreen(
-                    session = active.session,
-                    prefs = sessions.remotePrefs,
-                    chrome = RemoteChrome(extras.chrome.ok, extras.chrome.busy, extras.chrome.error, MaterialTheme.colorScheme.background),
-                    fontFamily = MonoFamily,
-                    onBack = { screen = Screen.Home },
-                    onClose = {
-                        sessions.close(active.id)
-                        screen = Screen.Home
-                    },
-                    onEditHost = host?.let { h -> { screen = Screen.EditHost(h.id) } },
-                    onOpenFiles = sftpHost?.let { h -> { openSftp(h) } },
-                    onInstallRdp = { dialog = RootDialog.RdpInstall(active.id) },
-                    disconnectedArt = { Illustration(Art.Disconnected, size = 88.dp) },
-                    modifier = Modifier.fillMaxSize()
-                        .windowInsetsPadding(WindowInsets.displayCutout.union(WindowInsets.ime)),
-                )
+                LaunchedEffect(s) { screen = Screen.Main }
             } else {
-                val extras = WpTheme.extras
-                // 有对应的已保存主机时，断线卡片上多给一个「编辑连接」的出路（地址 / 认证写错了最常见）
-                val editHost: (() -> Unit)? = active.hostId?.takeIf { app.hosts.get(it) != null }?.let { id -> { screen = Screen.EditHost(id) } }
-                Column(inset) {
-                    SessionTabs(sessions.sessions, filesOpen = fileTabs.isNotEmpty(), activeSessionId = active.id, onSession = ::open, onFiles = ::showFiles)
-                    when (active) {
-                        is ActiveSession.Terminal -> TerminalScreen(
-                            controller = active.controller,
-                            input = active.input,
-                            viewState = active.viewState,
-                            palette = extras.terminal,
-                            chrome = extras.chrome,
+                val host = active.hostId?.let(app.hosts::get)
+                Box(Modifier.fillMaxSize()) {
+                    if (active is ActiveSession.Remote) {
+                        // 远程桌面：沉浸式全屏（系统栏由 RemoteScreen 隐藏），只避开刘海与输入法；会话切换走悬浮球 → 返回
+                        val extras = WpTheme.extras
+                        val sftpHost = host?.let { sessions.sshFor(it, hosts) }
+                        RemoteScreen(
+                            session = active.session,
+                            prefs = sessions.remotePrefs,
+                            chrome = RemoteChrome(extras.chrome.ok, extras.chrome.busy, extras.chrome.error, MaterialTheme.colorScheme.background),
                             fontFamily = MonoFamily,
-                            fontSizeSp = app.settings.fontSizeSp,
-                            onFontSize = { app.settings.fontSizeSp = it },
-                            onEditConnection = editHost,
-                            disconnectedArt = { Illustration(Art.Disconnected, size = 88.dp) },
-                            onBack = { screen = Screen.Home },
-                            onCloseSession = {
+                            onBack = { screen = Screen.Main },
+                            onClose = {
                                 sessions.close(active.id)
-                                screen = Screen.Home
+                                screen = Screen.Main
                             },
-                            modifier = Modifier.weight(1f),
+                            onEditHost = host?.let { h -> { screen = Screen.EditHost(h.id) } },
+                            onOpenFiles = sftpHost?.let { h ->
+                                {
+                                    val key = FileLocations.sftp(h)
+                                    if (showLocation(key)) drawer = key
+                                }
+                            },
+                            onInstallRdp = { dialog = RootDialog.RdpInstall(active.id) },
+                            disconnectedArt = { Illustration(Art.Disconnected, size = 88.dp) },
+                            modifier = Modifier.fillMaxSize()
+                                .windowInsetsPadding(WindowInsets.displayCutout.union(WindowInsets.ime)),
                         )
-                        is ActiveSession.Remote -> {}
+                    } else if (active is ActiveSession.Terminal) {
+                        val extras = WpTheme.extras
+                        // 有对应的已保存主机时，断线卡片上多给一个「编辑连接」的出路（地址 / 认证写错了最常见）
+                        val editHost: (() -> Unit)? = host?.let { h -> { screen = Screen.EditHost(h.id) } }
+                        // 会话内的文件：SSH 会话 = 这台主机的 SFTP；本机 shell = 本机存储（有权限时）
+                        val filesKey = when {
+                            host?.protocol == Protocol.Ssh -> FileLocations.sftp(host)
+                            active.hostId == null && hasStorage -> FileLocations.LOCAL
+                            else -> null
+                        }
+                        Column(inset) {
+                            SessionTabs(sessions.sessions, activeSessionId = active.id, onSession = ::open)
+                            TerminalScreen(
+                                controller = active.controller,
+                                input = active.input,
+                                viewState = active.viewState,
+                                palette = extras.terminal,
+                                chrome = extras.chrome,
+                                fontFamily = MonoFamily,
+                                fontSizeSp = app.settings.fontSizeSp,
+                                onFontSize = { app.settings.fontSizeSp = it },
+                                onEditConnection = editHost,
+                                disconnectedArt = { Illustration(Art.Disconnected, size = 88.dp) },
+                                onBack = { screen = Screen.Main },
+                                onCloseSession = {
+                                    sessions.close(active.id)
+                                    screen = Screen.Main
+                                },
+                                onOpenFiles = filesKey?.let { key -> { if (showLocation(key)) drawer = key } },
+                                modifier = Modifier.weight(1f),
+                            )
+                        }
                     }
+                    val drawerKey = drawer
+                    FilesDrawer(
+                        open = drawerKey != null,
+                        title = tx(R.string.shell_files_of, drawerTitle(drawerKey, hosts)),
+                        workspace = if (drawerKey != null && filesOpened) app.files else null,
+                        onClose = { drawer = null },
+                    )
                 }
             }
         }
@@ -509,34 +594,6 @@ private fun FarportRoot(app: FarportApp, onRecreate: () -> Unit) {
 
     when (val d = dialog) {
         null -> {}
-        RootDialog.StorageNeeded -> AlertDialog(
-            onDismissRequest = { dialog = null },
-            confirmButton = {},
-            dismissButton = { TextButton({ dialog = null }) { Text(tx(R.string.cancel)) } },
-            text = {
-                StorageAccessCard(
-                    // 从设置页回来：拿到权限了就直接进本机文件
-                    onGranted = { if (StorageAccess.hasAllFilesAccess(context)) openLocalFiles() },
-                    onTreePicked = ::openTree,
-                )
-            },
-        )
-        RootDialog.AddLocation -> AlertDialog(
-            onDismissRequest = { dialog = null },
-            title = { Text(tx(R.string.open_location)) },
-            confirmButton = {},
-            dismissButton = { TextButton({ dialog = null }) { Text(tx(R.string.cancel)) } },
-            text = {
-                Column {
-                    LocationChoice(tx(R.string.device_storage), app.files.localHome, ::openLocalFiles)
-                    for (t in trees) LocationChoice(t.label, tx(R.string.granted_folder_detail)) { openTree(t.uri) }
-                    LocationChoice(tx(R.string.grant_a_folder), tx(R.string.uses_the_system_folder_picker_no)) { runCatching { pickTree.launch(null) } }
-                    for (h in app.hosts.hosts.filter { it.protocol == Protocol.Ssh }) {
-                        LocationChoice("SFTP · " + h.name.ifBlank { h.host }, h.address) { openSftp(h) }
-                    }
-                }
-            },
-        )
         is RootDialog.Failed -> AlertDialog(
             onDismissRequest = { dialog = null },
             title = { Text(tx(R.string.can_t_connect)) },
@@ -548,20 +605,70 @@ private fun FarportRoot(app: FarportApp, onRecreate: () -> Unit) {
             onInstalled = {
                 dialog = null
                 d.sessionId?.let(sessions::get)?.let { (it as? ActiveSession.Remote)?.desktop?.reconnect() }
+                d.hostId?.let(app.hosts::get)?.let(::connect)
             },
             onDismiss = { dialog = null },
         )
+        is RootDialog.PasswordFix -> {
+            val host = app.hosts.get(d.hostId)
+            if (host == null) {
+                dialog = null
+            } else {
+                PasswordFixDialog(
+                    host = host,
+                    onSave = { pw ->
+                        scope.launch {
+                            val err = runCatching {
+                                app.gate.unlockingAsync(tx(R.string.save_credentials_to_encrypted_storage)) { app.creds.putString(host.passwordCredId, pw) }
+                            }.exceptionOrNull()
+                            dialog = null
+                            credsTick++
+                            if (err != null) dialog = RootDialog.Failed(err.message ?: err.javaClass.simpleName) else startSession(host)
+                        }
+                    },
+                    onAskLater = {
+                        dialog = null
+                        startSession(host)
+                    },
+                    onDismiss = { dialog = null },
+                )
+            }
+        }
     }
 
     InteractionPrompts(sessions.interaction)
 }
 
+private fun drawerTitle(key: String?, hosts: List<HostProfile>): String = when {
+    key == null -> ""
+    key.startsWith("sftp:") -> hosts.firstOrNull { it.id == key.removePrefix("sftp:") }?.let { it.name.ifBlank { it.host } }.orEmpty()
+    else -> tx(R.string.shell_location_device)
+}
+
+/**
+ * 远控页的就地修复：这台 RDP 主机没存密码。输入后「保存并连接」；或「连接时再输」（由会话里的凭据框问）。
+ */
 @Composable
-private fun LocationChoice(title: String, detail: String, onClick: () -> Unit) {
-    ListCard(onClick = onClick) {
-        Column {
-            Text(title, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurface)
-            Text(detail, style = MaterialTheme.typography.bodySmall.copy(fontFamily = MonoFamily), color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
-        }
-    }
+private fun PasswordFixDialog(host: HostProfile, onSave: (String) -> Unit, onAskLater: () -> Unit, onDismiss: () -> Unit) {
+    var pw by remember { mutableStateOf("") }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(tx(R.string.shell_fix_password_title, host.name.ifBlank { host.host })) },
+        text = {
+            Column {
+                Text(tx(R.string.shell_fix_password_detail), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                OutlinedTextField(
+                    value = pw,
+                    onValueChange = { pw = it },
+                    label = { Text(tx(R.string.shell_password)) },
+                    singleLine = true,
+                    visualTransformation = PasswordVisualTransformation(),
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
+                    modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
+                )
+            }
+        },
+        confirmButton = { TextButton({ onSave(pw) }, enabled = pw.isNotEmpty()) { Text(tx(R.string.shell_save_and_connect)) } },
+        dismissButton = { TextButton(onAskLater) { Text(tx(R.string.shell_ask_when_connecting)) } },
+    )
 }

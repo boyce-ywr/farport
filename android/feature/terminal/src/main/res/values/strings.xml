@@ -37,4 +37,6 @@
     <string name="term_edit_connection">Edit connection</string>
     <string name="term_close_session">Close session</string>
     <string name="term_view_output">View output</string>
+    <string name="term_files">Files</string>
+    <string name="term_a11y_files">Browse this host\'s files</string>
 </resources>

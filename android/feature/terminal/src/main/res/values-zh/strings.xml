@@ -37,4 +37,6 @@
     <string name="term_edit_connection">编辑连接</string>
     <string name="term_close_session">关闭会话</string>
     <string name="term_view_output">看输出</string>
+    <string name="term_files">文件</string>
+    <string name="term_a11y_files">浏览这台主机的文件</string>
 </resources>

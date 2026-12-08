@@ -1,0 +1,339 @@
+package com.ywr.farport.ui.shell
+
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.StrokeJoin
+import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import com.ywr.farport.R
+import com.ywr.farport.core.base.tx
+import com.ywr.farport.ui.ListCard
+import com.ywr.farport.ui.MinTouch
+import com.ywr.farport.ui.StatusDot
+import com.ywr.farport.ui.TextAction
+import com.ywr.farport.ui.theme.MonoFamily
+
+/**
+ * 外壳的视觉 token（D17「一个强调色、两种圆角、三种字号」）：圆角只有 [RadiusLarge]（卡片、面板）与
+ * [RadiusSmall]（徽标、标签、按钮）；字号只用 bodyLarge / bodyMedium / bodySmall；强调色只用 colorScheme.primary。
+ */
+object Ui {
+    val RadiusLarge = 12.dp
+    val RadiusSmall = 8.dp
+
+    /** 页面左右留白（所有一级 / 二级页一致）。 */
+    val PagePadding = 16.dp
+}
+
+/** 长按菜单里的一项。[danger] 用错误色；需要二次确认的由调用方在 [onClick] 里弹框。 */
+class RowAction(val label: String, val danger: Boolean = false, val onClick: () -> Unit)
+
+/**
+ * 连接卡片（D17）：固定两行——[title] + 一行元信息 [meta]（地址 / 类型 / 延迟 / 上次使用）。右侧最多一个徽标 [badge]。
+ * 点一下 = 主动作；长按 = [menu]。左边可选一个状态点（开着会话时）。
+ */
+@Composable
+fun HostRow(
+    title: String,
+    meta: String,
+    onClick: () -> Unit,
+    clickLabel: String,
+    modifier: Modifier = Modifier,
+    metaMono: Boolean = false,
+    status: Color? = null,
+    badge: String? = null,
+    badgeTone: BadgeTone = BadgeTone.Accent,
+    menu: List<RowAction> = emptyList(),
+) {
+    val scheme = MaterialTheme.colorScheme
+    var open by remember { mutableStateOf(false) }
+    Box(modifier) {
+        ListCard(
+            onClick = onClick,
+            clickLabel = clickLabel,
+            onLongClick = if (menu.isEmpty()) null else ({ open = true }),
+            onLongClickLabel = if (menu.isEmpty()) null else tx(R.string.a11y_host_menu),
+        ) {
+            if (status != null) {
+                StatusDot(status)
+                Spacer(Modifier.width(10.dp))
+            }
+            Column(Modifier.weight(1f).padding(vertical = 2.dp)) {
+                Text(
+                    title, style = MaterialTheme.typography.bodyMedium, color = scheme.onSurface,
+                    maxLines = 1, overflow = TextOverflow.Ellipsis,
+                )
+                Text(
+                    meta,
+                    style = if (metaMono) MaterialTheme.typography.bodySmall.copy(fontFamily = MonoFamily) else MaterialTheme.typography.bodySmall,
+                    color = scheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+            if (badge != null) {
+                Badge(badge, badgeTone, Modifier.padding(start = 8.dp, end = 8.dp))
+            }
+        }
+        DropdownMenu(open, onDismissRequest = { open = false }) {
+            for (a in menu) {
+                DropdownMenuItem(
+                    { Text(a.label, color = if (a.danger) scheme.error else scheme.onSurface) },
+                    onClick = {
+                        open = false
+                        a.onClick()
+                    },
+                )
+            }
+        }
+    }
+}
+
+enum class BadgeTone { Accent, Muted, Warning }
+
+/** 行尾的小徽标（类型 / 置顶 / 需修复）：小圆角块、bodySmall。 */
+@Composable
+fun Badge(text: String, tone: BadgeTone = BadgeTone.Accent, modifier: Modifier = Modifier) {
+    val scheme = MaterialTheme.colorScheme
+    Text(
+        text,
+        modifier = modifier
+            .clip(RoundedCornerShape(Ui.RadiusSmall))
+            .background(if (tone == BadgeTone.Warning) scheme.errorContainer else scheme.surfaceVariant)
+            .padding(horizontal = 7.dp, vertical = 3.dp),
+        style = MaterialTheme.typography.bodySmall,
+        color = when (tone) {
+            BadgeTone.Accent -> scheme.primary
+            BadgeTone.Muted -> scheme.onSurfaceVariant
+            BadgeTone.Warning -> scheme.onErrorContainer
+        },
+        maxLines = 1,
+    )
+}
+
+/** 分组标题：小字、次要色，读屏当标题。右侧可带一个计数。 */
+@Composable
+fun GroupTitle(text: String, count: Int? = null) {
+    Row(
+        Modifier.fillMaxWidth().padding(start = 4.dp, top = 18.dp, bottom = 6.dp).semantics { heading() },
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(text, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        if (count != null) {
+            Text("  $count", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+    }
+}
+
+/**
+ * 空列表的内联引导（D17）：一句说明 + 一条主线动作，就地放在列表里，不弹整屏教程。
+ */
+@Composable
+fun InlineEmpty(text: String, action: String, onAction: () -> Unit) {
+    val scheme = MaterialTheme.colorScheme
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .padding(vertical = 3.dp)
+            .clip(RoundedCornerShape(Ui.RadiusLarge))
+            .background(scheme.surface)
+            .heightIn(min = MinTouch + 12.dp)
+            .padding(start = 14.dp, end = 6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(text, Modifier.weight(1f).padding(vertical = 8.dp), style = MaterialTheme.typography.bodySmall, color = scheme.onSurfaceVariant)
+        TextAction(action, emphasized = true, onClick = onAction)
+    }
+}
+
+/**
+ * 一级页的页头：标题 + 可选的主动作（「＋」）+ 次级入口菜单（主机库 / 密钥 / 设置）。
+ */
+@Composable
+fun PillarHeader(
+    title: String,
+    onHostLibrary: () -> Unit,
+    onKeys: () -> Unit,
+    onSettings: () -> Unit,
+    addLabel: String? = null,
+    onAdd: (() -> Unit)? = null,
+    trailing: @Composable RowScope.() -> Unit = {},
+) {
+    var menu by remember { mutableStateOf(false) }
+    Row(Modifier.fillMaxWidth().padding(top = 8.dp, bottom = 2.dp), verticalAlignment = Alignment.CenterVertically) {
+        Text(
+            title,
+            modifier = Modifier.weight(1f).padding(start = 4.dp).semantics { heading() },
+            style = MaterialTheme.typography.bodyLarge,
+            color = MaterialTheme.colorScheme.onBackground,
+        )
+        trailing()
+        if (onAdd != null) TextAction("+", emphasized = true, description = addLabel, onClick = onAdd)
+        Box {
+            TextAction("⋯", description = tx(R.string.shell_more), onClick = { menu = true })
+            DropdownMenu(menu, onDismissRequest = { menu = false }) {
+                DropdownMenuItem({ Text(tx(R.string.shell_host_library)) }, onClick = { menu = false; onHostLibrary() })
+                DropdownMenuItem({ Text(tx(R.string.keys)) }, onClick = { menu = false; onKeys() })
+                DropdownMenuItem({ Text(tx(R.string.settings)) }, onClick = { menu = false; onSettings() })
+            }
+        }
+    }
+}
+
+/**
+ * 底部导航：终端 / 远控 / 文件，当前项用强调色高亮。图标用 Canvas 现画（不引图标库，D10 体积）。
+ * [counts]：每页正在进行的会话数，> 0 时在文字后面带一个小数字。
+ */
+@Composable
+fun PillarBar(current: Pillar, onSelect: (Pillar) -> Unit, counts: Map<Pillar, Int> = emptyMap()) {
+    val scheme = MaterialTheme.colorScheme
+    Column(Modifier.fillMaxWidth().background(scheme.surface)) {
+        Box(Modifier.fillMaxWidth().height(1.dp).background(scheme.outline.copy(alpha = 0.35f)))
+        Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp), horizontalArrangement = Arrangement.SpaceEvenly) {
+            for (p in Pillar.entries) {
+                val on = p == current
+                val color = if (on) scheme.primary else scheme.onSurfaceVariant
+                val label = pillarLabel(p)
+                Column(
+                    Modifier
+                        .weight(1f)
+                        .heightIn(min = 56.dp)
+                        .clip(RoundedCornerShape(Ui.RadiusLarge))
+                        .selectable(selected = on, role = Role.Tab) { onSelect(p) }
+                        .padding(vertical = 6.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.Center,
+                ) {
+                    Box(
+                        Modifier
+                            .clip(RoundedCornerShape(Ui.RadiusSmall))
+                            .background(if (on) scheme.primary.copy(alpha = 0.14f) else Color.Transparent)
+                            .padding(horizontal = 14.dp, vertical = 3.dp),
+                    ) {
+                        PillarIcon(p, color, Modifier.size(20.dp).clearAndSetSemantics { })
+                    }
+                    val n = counts[p] ?: 0
+                    Text(
+                        if (n > 0) "$label · $n" else label,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = color,
+                        maxLines = 1,
+                        modifier = Modifier.padding(top = 2.dp),
+                    )
+                }
+            }
+        }
+    }
+}
+
+fun pillarLabel(p: Pillar): String = when (p) {
+    Pillar.Terminal -> tx(R.string.pillar_terminal)
+    Pillar.Remote -> tx(R.string.pillar_remote)
+    Pillar.Files -> tx(R.string.pillar_files)
+}
+
+/** 三个底栏图标：终端（提示符 >_）、远控（显示器）、文件（文件夹）。20dp 画布，线宽 1.6dp。 */
+@Composable
+private fun PillarIcon(p: Pillar, color: Color, modifier: Modifier) {
+    Canvas(modifier) {
+        val u = size.minDimension / 20f
+        val stroke = Stroke(width = 1.6f * u, cap = StrokeCap.Round, join = StrokeJoin.Round)
+        when (p) {
+            Pillar.Terminal -> terminalIcon(color, u, stroke)
+            Pillar.Remote -> remoteIcon(color, u, stroke)
+            Pillar.Files -> filesIcon(color, u, stroke)
+        }
+    }
+}
+
+private fun DrawScope.terminalIcon(c: Color, u: Float, stroke: Stroke) {
+    drawRoundRect(c, Offset(1.5f * u, 3f * u), Size(17f * u, 14f * u), CornerRadius(2.5f * u), style = stroke)
+    val chevron = Path().apply {
+        moveTo(5f * u, 7.5f * u)
+        lineTo(8f * u, 10f * u)
+        lineTo(5f * u, 12.5f * u)
+    }
+    drawPath(chevron, c, style = stroke)
+    drawLine(c, Offset(10f * u, 13f * u), Offset(14.5f * u, 13f * u), strokeWidth = stroke.width, cap = StrokeCap.Round)
+}
+
+private fun DrawScope.remoteIcon(c: Color, u: Float, stroke: Stroke) {
+    drawRoundRect(c, Offset(1.5f * u, 2.5f * u), Size(17f * u, 11.5f * u), CornerRadius(2f * u), style = stroke)
+    drawLine(c, Offset(10f * u, 14f * u), Offset(10f * u, 17f * u), strokeWidth = stroke.width, cap = StrokeCap.Round)
+    drawLine(c, Offset(6f * u, 17.5f * u), Offset(14f * u, 17.5f * u), strokeWidth = stroke.width, cap = StrokeCap.Round)
+}
+
+private fun DrawScope.filesIcon(c: Color, u: Float, stroke: Stroke) {
+    val folder = Path().apply {
+        moveTo(2f * u, 5f * u)
+        lineTo(2f * u, 16f * u)
+        quadraticTo(2f * u, 17f * u, 3f * u, 17f * u)
+        lineTo(17f * u, 17f * u)
+        quadraticTo(18f * u, 17f * u, 18f * u, 16f * u)
+        lineTo(18f * u, 7.5f * u)
+        quadraticTo(18f * u, 6.5f * u, 17f * u, 6.5f * u)
+        lineTo(9.5f * u, 6.5f * u)
+        lineTo(7.8f * u, 4f * u)
+        lineTo(3f * u, 4f * u)
+        quadraticTo(2f * u, 4f * u, 2f * u, 5f * u)
+        close()
+    }
+    drawPath(folder, c, style = stroke)
+}
+
+/** 危险操作的二次确认：标题 + 后果说明 + 红色确认 / 取消。 */
+@Composable
+fun ConfirmDialog(title: String, detail: String, confirm: String, onConfirm: () -> Unit, onDismiss: () -> Unit) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(title) },
+        text = { Text(detail) },
+        confirmButton = {
+            TextButton({
+                onDismiss()
+                onConfirm()
+            }) { Text(confirm, color = MaterialTheme.colorScheme.error) }
+        },
+        dismissButton = { TextButton(onDismiss) { Text(tx(R.string.cancel)) } },
+    )
+}
