@@ -4,6 +4,7 @@ import android.content.SharedPreferences
 import androidx.compose.runtime.mutableStateOf
 import com.ywr.farport.core.base.ProxyConfig
 import com.ywr.farport.core.base.ProxyType
+import com.ywr.farport.core.mux.OpenMode
 import kotlin.reflect.KProperty
 
 /** 设置的落盘接口：真机上是 SharedPreferences（[PrefsStore]），单测里是内存表。 */
@@ -89,6 +90,11 @@ class Settings(private val store: KeyValueStore) {
         { it },
     )
 
+    /**
+     * 「打开主机时」：SSH 主机的打开方式选「跟随全局」时用它。只有 普通 shell（出厂）/ tmux / herdr 三项（[OpenMode.GLOBAL_CHOICES]）。
+     */
+    var openMode: OpenMode by Pref("open_mode", { OpenMode.globalFromId(it) }, { it.id })
+
     // ── 远程桌面 ──
     /** RDP 默认画质：`Low`（出厂，D14）或 `High`。连接没有单独选过画质时用它。 */
     var rdpDefaultQuality: String by Pref("rdp_quality", { if (it == "High") "High" else "Low" }, { it })
@@ -124,6 +130,7 @@ class Settings(private val store: KeyValueStore) {
         fontSizeSp = DEFAULT_FONT_SP
         scrollbackRows = DEFAULT_SCROLLBACK
         localShell = DEFAULT_SHELL
+        openMode = OpenMode.GLOBAL_DEFAULT
         rdpDefaultQuality = "Low"
         proxyType = ProxyType.None
         proxyHost = ""

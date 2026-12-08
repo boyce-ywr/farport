@@ -5,9 +5,12 @@ import com.ywr.farport.core.base.tx
 /** 远端执行一条命令的结果（[MuxExec] 返回）。 */
 class MuxResult(val exitCode: Int?, val stdout: String, val stderr: String)
 
-/** 在远端执行一条命令并等它结束（App 用 `SshConnection.exec`；单测里换成本机进程或假实现）。阻塞，别在主线程调。 */
+/**
+ * 在远端执行一条命令并等它结束（App 用 `SshConnection.exec`；单测里换成本机进程或假实现）。阻塞，别在主线程调。
+ * 超过 [timeoutMillis] 没结束就抛异常（App 里是 `IOException`）。
+ */
 fun interface MuxExec {
-    fun run(command: String, timeoutSeconds: Long): MuxResult
+    fun run(command: String, timeoutMillis: Long): MuxResult
 }
 
 /**
@@ -18,7 +21,7 @@ fun interface MuxExec {
  */
 class MuxService(val kind: MuxKind, private val exec: MuxExec, private val socket: String? = null) {
 
-    private fun run(command: String, timeoutSeconds: Long = 20): MuxResult = exec.run(MuxScripts.wrap(kind, command), timeoutSeconds)
+    private fun run(command: String, timeoutMillis: Long = DEFAULT_TIMEOUT_MS): MuxResult = exec.run(MuxScripts.wrap(kind, command), timeoutMillis)
 
     private fun MuxResult.checked(): MuxResult {
         if (exitCode == MuxScripts.MISSING_EXIT) throw MuxException(tx(R.string.mux_missing, kind.title))
@@ -28,9 +31,9 @@ class MuxService(val kind: MuxKind, private val exec: MuxExec, private val socke
 
     private val tmux get() = MuxScripts.tmux(socket)
 
-    /** 版本 + 会话列表，一次往返。 */
-    fun probe(): MuxProbe {
-        val r = exec.run(MuxScripts.probe(kind, socket), 20)
+    /** 版本 + 会话列表，一次往返。点主机时用 [MuxOpenFlow.PROBE_TIMEOUT_MS]（1.5 秒）限时，会话页用默认的 20 秒。 */
+    fun probe(timeoutMillis: Long = DEFAULT_TIMEOUT_MS): MuxProbe {
+        val r = exec.run(MuxScripts.probe(kind, socket), timeoutMillis)
         return MuxProbes.parse(kind, r.exitCode, r.stdout, r.stderr)
     }
 
@@ -119,6 +122,7 @@ class MuxService(val kind: MuxKind, private val exec: MuxExec, private val socke
 
     companion object {
         private const val EXE_REF = MuxScripts.EXE
+        const val DEFAULT_TIMEOUT_MS = 20_000L
 
         /** 远端命令失败 → 给人看的一句话：stderr 最后一行（没有就报退出码）。 */
         fun failure(kind: MuxKind, exitCode: Int?, stderr: String): MuxException {

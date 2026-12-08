@@ -22,6 +22,8 @@ import java.io.File
 import android.os.Handler
 import android.os.Looper
 import androidx.compose.runtime.mutableIntStateOf
+import com.ywr.farport.core.base.WpLog
+import com.ywr.farport.core.mux.MuxListCache
 import com.ywr.farport.core.mux.MuxMemory
 
 class FarportApp : Application() {
@@ -42,7 +44,10 @@ class FarportApp : Application() {
     lateinit var diagnostics: Diagnostics
         private set
 
-    /** 「接着上次」：每台主机上次接入的 tmux / herdr 会话、连接时进入哪种（`mux.tsv`）。 */
+    /** 点主机时的会话列表缓存（30 秒，连续点击不重复探测）。 */
+    val muxCache = MuxListCache()
+
+    /** 「接着上次」：每台主机上次接入的 tmux / herdr 会话（`mux.tsv`）。 */
     lateinit var mux: MuxMemory
         private set
 
@@ -101,5 +106,9 @@ class FarportApp : Application() {
         wake = com.ywr.farport.session.WakeManager(this, sessions, hosts::get)
         val main = Handler(Looper.getMainLooper())
         mux = MuxMemory(File(filesDir, "mux.tsv")).also { it.onChange = { main.post { muxVersion.intValue++ } } }
+        // v1.3.0 的「点这台主机时进入 tmux / herdr」迁成主机配置的打开方式（只迁一次）
+        mux.takeLegacyEntries().takeIf { it.isNotEmpty() }?.let { legacy ->
+            WpLog.event("mux", "migrate.open_mode", "hosts" to hosts.migrateOpenModes(legacy))
+        }
     }
 }

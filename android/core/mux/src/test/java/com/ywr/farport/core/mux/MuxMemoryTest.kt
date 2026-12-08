@@ -82,23 +82,6 @@ class MuxMemoryTest {
     }
 
     @Test
-    fun entryPlanZeroOneMany() {
-        assertEquals(MuxEntryPlan.AskCreate("work"), MuxDecisions.entry(emptyList(), null))
-        // 已停止的 herdr 会话不算可进入的，但它的名字也不能当默认名
-        val stopped = MuxSession(MuxKind.Herdr, "work", running = false)
-        assertEquals(MuxEntryPlan.AskCreate("work-2"), MuxDecisions.entry(listOf(stopped), null))
-        assertEquals(MuxEntryPlan.Attach(tmux("only")), MuxDecisions.entry(listOf(tmux("only")), "gone"))
-        val many = MuxDecisions.entry(listOf(tmux("a", activity = 5), tmux("b", activity = 9), tmux("c", activity = 1)), "c")
-        assertTrue(many is MuxEntryPlan.Choose)
-        many as MuxEntryPlan.Choose
-        assertEquals(listOf("c", "b", "a"), many.sessions.map { it.name })
-        assertEquals("c", many.preselected)
-        val noLast = MuxDecisions.entry(listOf(tmux("a", activity = 5), tmux("b", activity = 9)), "gone") as MuxEntryPlan.Choose
-        assertEquals(listOf("b", "a"), noLast.sessions.map { it.name })
-        assertNull(noLast.preselected)
-    }
-
-    @Test
     fun orderedPutsLastFirstAndStoppedLast() {
         val list = listOf(
             MuxSession(MuxKind.Herdr, "s", running = false),

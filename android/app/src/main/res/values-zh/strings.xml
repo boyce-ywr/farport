@@ -501,7 +501,7 @@
     <string name="mux_recreate">新建同名并接入</string>
     <string name="mux_attach">接入</string>
     <string name="mux_resume">恢复</string>
-    <string name="mux_attach_detach">接入并断开其它 %1$d 个客户端</string>
+    <string name="mux_attach_detach">接管会话（踢掉其他 %1$d 个客户端）</string>
     <string name="mux_rename_menu">重命名…</string>
     <string name="mux_stop_menu">停止…</string>
     <string name="mux_kill_menu">结束会话…</string>
@@ -521,8 +521,7 @@
     <string name="mux_missing_herdr">这台机器没有安装 herdr（可选）。安装方法见 https://herdr.dev；在那之前普通 shell 照常可用。</string>
     <string name="mux_open_herdr_site">打开 herdr.dev</string>
     <string name="mux_entry_title">点这台主机时</string>
-    <string name="mux_entry_plain">普通终端</string>
-    <string name="mux_entry_detail">选 tmux 或 herdr 时：没有会话先问要不要新建；只有一个直接进入；多个让你选。「普通 shell」和菜单里的「新窗口」仍是普通 shell。</string>
+    <string name="mux_entry_detail">覆盖全局默认（设置 → 终端）。选 tmux 或 herdr 时：上次的会话还在就直接接入；只有一个直接进入；多个让你选；没有就问要不要新建。「普通 shell」和菜单里的「新窗口」仍是普通 shell。</string>
     <string name="mux_footer">关闭终端标签只会断开连接，会话和其中的任务继续运行；「结束会话」才会终止它们。</string>
     <string name="mux_session_name">会话名称</string>
     <string name="mux_name_in_use">「%1$s」已被占用。</string>
@@ -552,4 +551,26 @@
     <string name="mux_note_alive">%1$s 会话「%2$s」还在运行，重连即可回到它。</string>
     <string name="mux_note_gone">%1$s 会话「%2$s」已不存在。</string>
     <string name="mux_note_unknown">重连时会再次接入 %1$s 会话「%2$s」。</string>
+    <!-- 打开方式（openMode） -->
+    <string name="settings_open_mode">打开主机时</string>
+    <string name="settings_open_mode_detail">点 SSH 主机时用什么打开（主机可在编辑页「打开方式」里单独设置）。选 tmux 或 herdr 时：上次的会话还在就直接接入，只有一个直接进，多个让你选，没有就问要不要新建。</string>
+    <string name="open_mode_follow">跟随全局</string>
+    <string name="open_mode_follow_current">跟随全局 = 当前 %1$s</string>
+    <string name="open_mode_shell">普通 shell</string>
+    <string name="open_mode_shell_detail">每次开一个新的登录 shell</string>
+    <string name="open_mode_mux_detail">先列出 %1$s 会话再接入</string>
+    <string name="host_open_mode">打开方式</string>
+    <string name="host_open_mode_detail">长按主机可以临时换一种方式打开，不会改这里的设置。</string>
+    <string name="a11y_pick_open_mode">选择这台主机的打开方式</string>
+    <string name="open_with">用 %1$s 打开</string>
+    <string name="open_with_shell">用普通 shell 打开</string>
+    <string name="open_with_default">%1$s（默认）</string>
+    <string name="open_badge_desc">用 %1$s 打开</string>
+    <string name="open_fallback_missing">这台机器没有安装 %1$s，已改用普通 shell 打开。</string>
+    <string name="open_fallback_outdated">%1$s 版本太低（%2$s，需要 %3$s 以上），已改用普通 shell 打开。</string>
+    <string name="open_fallback_unreachable">连不上 %1$s：%2$s</string>
+    <string name="open_fallback_failed">读不到 %1$s 会话（%2$s），已改用普通 shell 打开。</string>
+    <string name="open_probe_timeout">列举 %1$s 会话超过 %2$.1f 秒</string>
+    <string name="open_empty_title">还没有 %1$s 会话，新建一个？</string>
+    <string name="open_new_title">在 %2$s 上新建 %1$s 会话</string>
 </resources>

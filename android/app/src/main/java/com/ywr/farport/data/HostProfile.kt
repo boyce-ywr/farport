@@ -6,6 +6,8 @@ import androidx.compose.runtime.mutableStateMapOf
 import com.ywr.farport.R
 import com.ywr.farport.core.base.WpLog
 import com.ywr.farport.core.base.tx
+import com.ywr.farport.core.mux.MuxKind
+import com.ywr.farport.core.mux.OpenMode
 import com.ywr.farport.core.ssh.HostAddress
 import com.ywr.farport.core.ssh.JumpChain
 import com.ywr.farport.core.ssh.JumpChainException
@@ -112,7 +114,18 @@ data class HostProfile(
      * 跳板自己也可以再有跳板，整条链最多 [com.ywr.farport.core.ssh.JumpChain.MAX_JUMPS] 台，规则见 `JumpChain`。
      */
     val jumpHostId: String? = null,
+    /**
+     * 点这台主机时用什么打开（只对 SSH 主机有效）：跟随全局（设置 → 终端 →「打开主机时」，默认）/ 普通 shell / tmux / herdr。
+     * 不影响 SSH 连接本身（[sameConnection] 比较时不看它）。
+     */
+    val openMode: OpenMode = OpenMode.FollowGlobal,
 ) {
+    /**
+     * 两份配置连的是不是同一条 SSH 连接：远程开机配置与打开方式变了不算（SessionManager 据此决定复用还是重连）。
+     */
+    fun sameConnection(other: HostProfile): Boolean =
+        copy(wol = null, openMode = OpenMode.FollowGlobal) == other.copy(wol = null, openMode = OpenMode.FollowGlobal)
+
     /** 这台主机「经由」的 SSH 主机：SSH 主机是它的跳板，VNC / RDP 是隧道主机；直连为 null。远程开机的中继 / 探测默认走它。 */
     val gatewayHostId: String?
         get() = if (protocol == Protocol.Ssh) jumpHostId else remote.viaHostId
@@ -231,11 +244,47 @@ class HostRepository(context: Context) {
         save()
     }
 
+    /**
+     * v1.3.0 的「点这台主机时进入 tmux / herdr」（记在 `mux.tsv`）迁成主机的 [HostProfile.openMode]：只迁还是「跟随全局」的
+     * SSH 主机（用户已经在编辑页里选过的不覆盖）。返回迁了几台。
+     */
+    fun migrateOpenModes(legacy: Map<String, MuxKind>): Int {
+        if (legacy.isEmpty()) return 0
+        val migrated = withLegacyOpenModes(hosts.toList(), legacy)
+        var n = 0
+        migrated.forEachIndexed { i, h -> if (h != hosts[i]) { hosts[i] = h; n++ } }
+        if (n > 0) save()
+        return n
+    }
+
     private fun load(): List<HostProfile> {
         if (!file.isFile) return emptyList()
-        return runCatching {
-            val arr = JSONArray(file.readText())
-            (0 until arr.length()).map { i ->
+        return runCatching { decodeHosts(file.readText()) }.getOrDefault(emptyList())
+    }
+
+    private fun save() {
+        val tmp = File(file.path + ".tmp")
+        tmp.writeText(exportJson())
+        tmp.renameTo(file)
+    }
+
+    /**
+     * 全部主机配置的 JSON（与 `hosts.json` 同一格式，含远程开机配置；**不含任何密码 / 私钥**——它们在凭据库里）。
+     * 设置 →「导出连接配置」用它做备份。
+     */
+    fun exportJson(): String = encodeHosts(hosts)
+
+    companion object {
+        /** [migrateOpenModes] 的纯函数部分：只改还是「跟随全局」的 SSH 主机。 */
+        fun withLegacyOpenModes(hosts: List<HostProfile>, legacy: Map<String, MuxKind>): List<HostProfile> = hosts.map { h ->
+            val kind = legacy[h.id]
+            if (kind == null || h.protocol != Protocol.Ssh || h.openMode != OpenMode.FollowGlobal) h else h.copy(openMode = OpenMode.of(kind))
+        }
+
+        /** 解析 `hosts.json`（格式见 [encodeHosts]）。整体不是 JSON 数组时抛异常；缺的字段取默认值。 */
+        fun decodeHosts(text: String): List<HostProfile> {
+            val arr = JSONArray(text)
+            return (0 until arr.length()).map { i ->
                 val o = arr.getJSONObject(i)
                 HostProfile(
                     id = o.getString("id"),
@@ -260,45 +309,38 @@ class HostRepository(context: Context) {
                     } ?: RemoteOptions(),
                     wol = WolConfig.fromJson(o.optJSONObject("wol")),
                     jumpHostId = o.optString("jump").takeIf { it.isNotEmpty() },
+                    openMode = OpenMode.fromId(o.optString("openMode").takeIf { it.isNotEmpty() }),
                 )
             }
-        }.getOrDefault(emptyList())
-    }
-
-    private fun save() {
-        val tmp = File(file.path + ".tmp")
-        tmp.writeText(exportJson())
-        tmp.renameTo(file)
-    }
-
-    /**
-     * 全部主机配置的 JSON（与 `hosts.json` 同一格式，含远程开机配置；**不含任何密码 / 私钥**——它们在凭据库里）。
-     * 设置 →「导出连接配置」用它做备份。
-     */
-    fun exportJson(): String {
-        val arr = JSONArray()
-        hosts.forEach { h ->
-            arr.put(
-                JSONObject()
-                    .put("id", h.id).put("name", h.name).put("host", h.host)
-                    .put("port", h.port).put("username", h.username).put("auth", h.auth.name)
-                    .put("protocol", h.protocol.name).put("keyId", h.keyId ?: "")
-                    .apply {
-                        if (h.protocol != Protocol.Ssh) {
-                            val r = h.remote
-                            put(
-                                "remote",
-                                JSONObject().put("via", r.viaHostId ?: "").put("quality", r.quality).put("domain", r.domain)
-                                    .put("width", r.width).put("height", r.height).put("scale", r.scalePercent).put("security", r.security)
-                                    .put("mac", r.mac),
-                            )
-                        }
-                        h.wol?.let { put("wol", it.toJson()) }
-                        if (h.protocol == Protocol.Ssh && h.jumpHostId != null) put("jump", h.jumpHostId)
-                    },
-            )
         }
-        return arr.toString(1)
+
+        /** 主机列表 → `hosts.json` 的文本。SSH 主机的打开方式只在不是「跟随全局」时写（`openMode`）。 */
+        fun encodeHosts(hosts: List<HostProfile>): String {
+            val arr = JSONArray()
+            hosts.forEach { h ->
+                arr.put(
+                    JSONObject()
+                        .put("id", h.id).put("name", h.name).put("host", h.host)
+                        .put("port", h.port).put("username", h.username).put("auth", h.auth.name)
+                        .put("protocol", h.protocol.name).put("keyId", h.keyId ?: "")
+                        .apply {
+                            if (h.protocol != Protocol.Ssh) {
+                                val r = h.remote
+                                put(
+                                    "remote",
+                                    JSONObject().put("via", r.viaHostId ?: "").put("quality", r.quality).put("domain", r.domain)
+                                        .put("width", r.width).put("height", r.height).put("scale", r.scalePercent).put("security", r.security)
+                                        .put("mac", r.mac),
+                                )
+                            }
+                            h.wol?.let { put("wol", it.toJson()) }
+                            if (h.protocol == Protocol.Ssh && h.jumpHostId != null) put("jump", h.jumpHostId)
+                            if (h.protocol == Protocol.Ssh && h.openMode != OpenMode.FollowGlobal) put("openMode", h.openMode.id)
+                        },
+                )
+            }
+            return arr.toString(1)
+        }
     }
 }
 

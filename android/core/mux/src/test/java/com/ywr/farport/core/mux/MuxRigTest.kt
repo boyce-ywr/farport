@@ -75,7 +75,7 @@ class MuxRigTest {
     }
 
     private fun exec(prefix: String = ""): MuxExec = MuxExec { command, timeout ->
-        val r = conn.exec(prefix + command, Duration.ofSeconds(timeout))
+        val r = conn.exec(prefix + command, Duration.ofMillis(timeout))
         MuxResult(r.exitCode, r.stdoutText(), r.stderrText())
     }
 

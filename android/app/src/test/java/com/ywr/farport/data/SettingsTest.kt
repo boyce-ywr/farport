@@ -2,6 +2,7 @@ package com.ywr.farport.data
 
 import com.ywr.farport.core.base.ProxyConfig
 import com.ywr.farport.core.base.ProxyType
+import com.ywr.farport.core.mux.OpenMode
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -21,6 +22,7 @@ class SettingsTest {
         assertEquals(13f, s.fontSizeSp, 0f)
         assertEquals(50_000, s.scrollbackRows)
         assertEquals("/system/bin/sh", s.localShell)
+        assertEquals("打开主机时：出厂是普通 shell", OpenMode.Shell, s.openMode)
         assertEquals("D14：RDP 默认画质是低", "Low", s.rdpDefaultQuality)
         assertEquals(ProxyConfig.NONE, s.proxy)
         assertFalse(s.proxy.enabled)
@@ -38,6 +40,7 @@ class SettingsTest {
             fontSizeSp = 17f
             scrollbackRows = 200_000
             localShell = "/system/xbin/bash"
+            openMode = OpenMode.Tmux
             rdpDefaultQuality = "High"
             proxyType = ProxyType.Socks5
             proxyHost = "10.0.0.2"
@@ -55,6 +58,7 @@ class SettingsTest {
         assertEquals(17f, s.fontSizeSp, 0f)
         assertEquals(200_000, s.scrollbackRows)
         assertEquals("/system/xbin/bash", s.localShell)
+        assertEquals(OpenMode.Tmux, s.openMode)
         assertEquals("High", s.rdpDefaultQuality)
         assertEquals(ProxyConfig(ProxyType.Socks5, "10.0.0.2", 1080, bypassLocal = false), s.proxy)
         assertTrue(s.proxy.enabled)
@@ -146,6 +150,7 @@ class SettingsTest {
         s.monoFont = MonoFont.Serif
         s.fontSizeSp = 20f
         s.scrollbackRows = 200_000
+        s.openMode = OpenMode.Herdr
         s.rdpDefaultQuality = "High"
         s.proxyType = ProxyType.Socks5
         s.proxyHost = "127.0.0.1"
@@ -160,10 +165,24 @@ class SettingsTest {
         assertEquals(MonoFont.System, r.monoFont)
         assertEquals(13f, r.fontSizeSp, 0f)
         assertEquals(50_000, r.scrollbackRows)
+        assertEquals(OpenMode.Shell, r.openMode)
         assertEquals("Low", r.rdpDefaultQuality)
         assertEquals(ProxyConfig.NONE, r.proxy)
         assertTrue(r.proxyBypassLocal)
         assertTrue("生物识别锁连着凭据加密方式，不跟着重置", r.biometricLock)
         assertTrue(r.onboardingDone)
+    }
+
+    @Test fun `打开主机时：全局只认普通 shell、tmux、herdr，脏值与「跟随全局」回落普通 shell`() {
+        store.putString("open_mode", "herdr")
+        assertEquals(OpenMode.Herdr, reopen().openMode)
+        for (bad in listOf("follow", "zellij", "", "TMUX")) {
+            store.putString("open_mode", bad)
+            assertEquals(bad, OpenMode.Shell, reopen().openMode)
+        }
+        val s = reopen()
+        s.openMode = OpenMode.FollowGlobal
+        assertEquals("写进去的也过一遍校验", OpenMode.Shell, s.openMode)
+        assertEquals("shell", store.map["open_mode"])
     }
 }

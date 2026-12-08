@@ -72,14 +72,42 @@ enum class MuxKind(val id: String, val title: String, val minimum: MuxVersion) {
 /** 给用户看的失败（消息可直接展示）。 */
 class MuxException(message: String) : Exception(message)
 
-/** 会话名的默认值：`work`，被占了就 `work-2`、`work-3`…… */
+/** 会话名的默认值。 */
 object MuxNames {
     const val BASE = "work"
 
+    /** 会话页「新建会话」的默认名：`work`，被占了就 `work-2`、`work-3`…… */
     fun suggest(existing: Collection<String>, base: String = BASE): String {
         if (base !in existing) return base
         var i = 2
         while ("$base-$i" in existing) i++
         return "$base-$i"
+    }
+
+    /**
+     * 点主机时新建会话的默认名：`<主机名>-1`，被占了就 `-2`、`-3`……主机名先洗成 [kind] 允许的字符（校验与 macOS 一致，见
+     * [MuxKind.nameProblem]）：不允许的字符（空格、中文、tmux 的 `.`）换成 `-`、连续的合并，去掉开头的 `-` / `.` 与结尾的 `-`；
+     * 洗完是空的（纯中文名）用 [BASE]。总长不超过 [MuxKind.MAX_NAME]。结果一定通过 [MuxKind.isValidName]。
+     */
+    fun forHost(hostName: String, kind: MuxKind, existing: Collection<String> = emptyList()): String {
+        val base = sanitize(hostName, kind).ifEmpty { BASE }
+        var i = 1
+        while (true) {
+            val suffix = "-$i"
+            val name = base.take(MuxKind.MAX_NAME - suffix.length).trimEnd('-', '.') + suffix
+            if (name !in existing) return name
+            i++
+        }
+    }
+
+    private fun sanitize(raw: String, kind: MuxKind): String {
+        val sb = StringBuilder()
+        for (c in raw.trim()) {
+            val ok = c in 'a'..'z' || c in 'A'..'Z' || c in '0'..'9' || c == '_' || c == '-' || (c == '.' && kind != MuxKind.Tmux)
+            val ch = if (ok) c else '-'
+            if (ch == '-' && sb.endsWith("-")) continue
+            sb.append(ch)
+        }
+        return sb.toString().trimStart('-', '.').trimEnd('-')
     }
 }

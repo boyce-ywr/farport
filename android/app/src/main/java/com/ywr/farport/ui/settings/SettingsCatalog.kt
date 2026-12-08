@@ -16,6 +16,7 @@ enum class SettingItem(val section: SettingsSection?) {
     FontSize(SettingsSection.Terminal),
     Scrollback(SettingsSection.Terminal),
     LocalShell(SettingsSection.Terminal),
+    OpenMode(SettingsSection.Terminal),
 
     // 远控
     RdpQuality(SettingsSection.Remote),

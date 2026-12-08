@@ -122,6 +122,8 @@ import com.ywr.farport.ui.shell.MuxHost
 import com.ywr.farport.ui.shell.MuxSessionsScreen
 import com.ywr.farport.core.mux.MuxException
 import com.ywr.farport.core.mux.MuxKind
+import com.ywr.farport.core.mux.MuxOpenProbe
+import com.ywr.farport.core.mux.OpenMode
 import com.ywr.farport.ui.theme.FarportTheme
 import com.ywr.farport.ui.theme.MonoFamily
 import com.ywr.farport.ui.theme.WpTheme
@@ -143,7 +145,7 @@ private sealed interface RootDialog {
     /** 打开 RDP 主机前发现没存密码：就地输一次。 */
     data class PasswordFix(val hostId: String) : RootDialog
 
-    /** 接入远端的 tmux / herdr 会话：连接时进入（零 / 一 / 多个会话）或「继续上次」。 */
+    /** 接入远端的 tmux / herdr 会话：点主机时按打开方式进入（上次 / 一个 / 多个 / 零个）或「继续上次」。 */
     data class Mux(val hostId: String, val flow: MuxFlow) : RootDialog
 }
 
@@ -434,6 +436,7 @@ private fun FarportRoot(app: FarportApp, onRecreate: () -> Unit) {
         try {
             val s = sessions.openMux(host, kind, name, create, detachOthers)
             app.mux.remember(host.id, kind, name)
+            app.muxCache.noteAttached(host.id, kind, name)
             open(s)
         } catch (e: IllegalArgumentException) {
             dialog = RootDialog.Failed(e.message ?: tx(R.string.can_t_connect))
@@ -450,21 +453,33 @@ private fun FarportRoot(app: FarportApp, onRecreate: () -> Unit) {
         renamed = { kind, from, to ->
             sessions.muxRenamed(host.id, kind, from, to)
             app.mux.renamed(host.id, kind, from, to)
+            app.muxCache.invalidate(host.id)
         },
-        ended = { kind, name -> app.mux.ended(host.id, kind, name) },
+        ended = { kind, name ->
+            app.mux.ended(host.id, kind, name)
+            app.muxCache.invalidate(host.id)
+        },
+        probeOpen = { kind ->
+            app.muxCache.get(host.id, kind) ?: sessions.probeForOpen(host, kind).also { app.muxCache.put(host.id, kind, it) }
+        },
+        listed = { kind, probe -> app.muxCache.put(host.id, kind, MuxOpenProbe.of(probe)) },
+        notify = { text -> Toast.makeText(context, text, Toast.LENGTH_LONG).show() },
+        promptPending = { sessions.interaction.prompts.isNotEmpty() },
     )
 
     /**
      * 点主机的主动作。RDP 打开前先加载内置组件（so 已经在 APK 里，用户不用做任何事）、查有没有存密码：
      * 没存密码 → 输密码框（存下 / 这次连接时再输）；组件确实加载失败 → 提示一次原因（不弹导入框，见 [RdpPreflight]）。
      */
-    fun connect(host: HostProfile) {
-        // 这台主机设了「连接时进入 tmux / herdr」：先读会话再决定（零个先问、一个直接进、多个让选）
+    fun connect(host: HostProfile, override: OpenMode? = null) {
+        // SSH 主机的打开方式（主机配置 → 跟随全局 → 设置里的默认；长按菜单可一次性覆盖）解析成 tmux / herdr 时：
+        // 先列会话再决定（上次的还在 / 只有一个直接进，多个让选，零个问要不要新建，用不了回退普通 shell）
         if (host.protocol == Protocol.Ssh) {
-            app.mux.entry(host.id)?.let { kind ->
-                dialog = RootDialog.Mux(host.id, MuxFlow.Entry(kind))
+            (override ?: host.openMode).resolve(app.settings.openMode).kind?.let { kind ->
+                dialog = RootDialog.Mux(host.id, MuxFlow.Open(kind))
                 return
             }
+            if (override != null) return startSession(host)
         }
         if (host.protocol != Protocol.Rdp) return startSession(host)
         scope.launch {
@@ -494,6 +509,7 @@ private fun FarportRoot(app: FarportApp, onRecreate: () -> Unit) {
         app.hosts.delete(h.id)
         app.usage.forget(h.id)
         app.mux.forgetHost(h.id)
+        app.muxCache.invalidate(h.id)
         sessions.forgetHost(h.id)
         Thread {
             listOf(h.passwordCredId, h.keyCredId, h.keyPassphraseCredId).forEach(app.creds::delete)
@@ -563,7 +579,7 @@ private fun FarportRoot(app: FarportApp, onRecreate: () -> Unit) {
     val actions = ShellActions(
         openSession = ::open,
         closeSession = { closeSession(it.id) },
-        connect = ::connect,
+        connect = { connect(it) },
         localShell = { open(sessions.openLocal()) },
         browseFiles = ::browseFiles,
         editHost = { h, protocol ->
@@ -577,6 +593,8 @@ private fun FarportRoot(app: FarportApp, onRecreate: () -> Unit) {
         muxSessions = { screen = Screen.MuxSessions(it.id) },
         resumeMux = { h -> app.mux.last(h.id)?.let { m -> dialog = RootDialog.Mux(h.id, MuxFlow.Resume(m)) } },
         lastMux = { h -> app.mux.last(h.id) },
+        connectWith = { h, mode -> connect(h, override = mode) },
+        globalOpenMode = { app.settings.openMode },
         hostLibrary = { screen = Screen.HostLibrary },
         keys = { screen = Screen.Keys(Screen.Main) },
         settings = { screen = Screen.Settings },
@@ -666,8 +684,9 @@ private fun FarportRoot(app: FarportApp, onRecreate: () -> Unit) {
                 MuxSessionsScreen(
                     mux = muxHost(host),
                     last = app.mux.last(host.id),
-                    entry = app.mux.entry(host.id),
-                    onEntry = { app.mux.setEntry(host.id, it) },
+                    openMode = host.openMode,
+                    globalMode = app.settings.openMode,
+                    onOpenMode = { app.hosts.upsert(host.copy(openMode = it)) },
                     onBack = { screen = Screen.Main },
                 )
             }
@@ -698,6 +717,7 @@ private fun FarportRoot(app: FarportApp, onRecreate: () -> Unit) {
                 keys = app.keys.keys,
                 hosts = hosts,
                 rdpDefaultQuality = app.settings.rdpDefaultQuality,
+                globalOpenMode = app.settings.openMode,
                 gate = app.gate,
                 onSave = { h, andConnect ->
                     app.hosts.upsert(h)
