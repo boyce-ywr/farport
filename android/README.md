@@ -27,7 +27,7 @@ Haven（`sh.haven.app`）里那些与「管机器」无关的重家伙，一个�
 | 模块 | v1 内容 |
 | --- | --- |
 | 终端 | VT100/xterm 解析（fork Termux `terminal-emulator`，Apache-2.0）+ 自写渲染、软键盘/外接键盘、快捷键条、可调 scrollback |
-| SSH | 多会话、密码 / 公钥 / 口令加密私钥、主机指纹信任、跳板（ProxyJump）、断线重连、前台服务保活 |
+| SSH | 多会话、密码 / 公钥 / 口令加密私钥、主机指纹信任、断线重连、前台服务保活；**跳板机**：主机可设「经由」另一台已保存的 SSH 主机，最多 3 台串联，终端 / SFTP / VNC·RDP 隧道 / 远程开机都经跳板，逐跳确认指纹（[docs/jump-host.md](docs/jump-host.md)） |
 | SFTP | 与终端共用一个连接；文件管理里作为一等后端 |
 | 远控 | VNC：RFB 3.8/3.889，VNC 密码 + **ARD(type 30)**（macOS 屏幕共享）/ Tight / ZRLE；RDP：NLA(CredSSP) + TLS，单显示器、缩放、剪贴板文本 |
 | 密钥 | ed25519/RSA 生成与导入（OpenSSH / PEM / PPK）、Keystore 包裹加密、生物识别解锁、指纹别名 |
@@ -58,6 +58,7 @@ cd ~/dev/waypoint
 
 M1 终端的模块结构、验收方法与实测数据见 [docs/m1-terminal.md](docs/m1-terminal.md)；
 M2 文件管理、预览矩阵与密钥库见 [docs/m2-files.md](docs/m2-files.md)。
+跳板机（ProxyJump）的实现、限制与对真实 OpenSSH 的验证见 [docs/jump-host.md](docs/jump-host.md)。
 M3 远程桌面（VNC / RDP）见 [docs/m3-remote.md](docs/m3-remote.md)，FreeRDP 的构建见 [third_party/freerdp/README.md](third_party/freerdp/README.md)。
 M4 打磨（设置、引导、国际化、日志、代理、无障碍）见 [docs/m4-polish.md](docs/m4-polish.md)。
 远控体验 v2（连接流程、自适应画质、触摸板手感、会话内界面、断线重连）见 [docs/ux-remote.md](docs/ux-remote.md)。
