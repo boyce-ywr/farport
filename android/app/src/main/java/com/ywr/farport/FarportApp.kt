@@ -86,7 +86,7 @@ class FarportApp : Application() {
         usage = HostUsage(this)
         keys = KeyRepository(this)
         gate = BiometricGate(this)
-        sessions = SessionManager(this, creds, settings, keys, UiInteraction(RemoteTrust(this)), gate).also { it.hostLookup = hosts::get }
+        sessions = SessionManager(this, creds, settings, keys, UiInteraction(RemoteTrust(this)), gate).also { it.hostLookup = hosts::get; it.allHosts = { hosts.hosts.toList() } }
         wake = com.ywr.farport.session.WakeManager(this, sessions, hosts::get)
     }
 }

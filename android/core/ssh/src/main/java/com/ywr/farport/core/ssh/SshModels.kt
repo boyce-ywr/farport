@@ -37,6 +37,8 @@ data class HostKeyRequest(
     val fingerprint: String,
     /** 已记录的旧指纹；null 表示首次连接。非 null 即「指纹变了」，可能是中间人攻击。 */
     val previousFingerprint: String?,
+    /** 这一跳是经哪些跳板连过去的（从本机这一侧开始，[SshConnection.label]）；直连为空。逐跳确认时让用户知道问的是哪一跳。 */
+    val via: List<String> = emptyList(),
 )
 
 enum class HostKeyDecision {

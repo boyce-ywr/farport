@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.AlertDialog
@@ -41,6 +42,7 @@ import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
@@ -69,8 +71,15 @@ object Ui {
 class RowAction(val label: String, val danger: Boolean = false, val onClick: () -> Unit)
 
 /**
+ * 连接卡片上的链路徽标（D18 跳板机）：经由的 SSH 主机链 `⇢ A → B`（从本机这一侧开始）；[broken] = 链有问题
+ * （跳板被删 / 成环 / 超过 3 台），显示成警示色的「跳板配置有误」。直连的主机没有这个徽标。
+ */
+class RouteChip(val text: String, val broken: Boolean = false)
+
+/**
  * 连接卡片（D17）：固定两行——[title] + 一行元信息 [meta]（地址 / 类型 / 延迟 / 上次使用）。右侧最多一个徽标 [badge]。
  * 点一下 = 主动作；长按 = [menu]。左边可选一个状态点（开着会话时）。
+ * 经跳板 / 隧道的主机可带 [route]：链路徽标放在第二行行首（不加第三行），元信息跟在后面。
  */
 @Composable
 fun HostRow(
@@ -84,6 +93,7 @@ fun HostRow(
     badge: String? = null,
     badgeTone: BadgeTone = BadgeTone.Accent,
     menu: List<RowAction> = emptyList(),
+    route: RouteChip? = null,
 ) {
     val scheme = MaterialTheme.colorScheme
     var open by remember { mutableStateOf(false) }
@@ -103,13 +113,18 @@ fun HostRow(
                     title, style = MaterialTheme.typography.bodyMedium, color = scheme.onSurface,
                     maxLines = 1, overflow = TextOverflow.Ellipsis,
                 )
-                Text(
-                    meta,
-                    style = if (metaMono) MaterialTheme.typography.bodySmall.copy(fontFamily = MonoFamily) else MaterialTheme.typography.bodySmall,
-                    color = scheme.onSurfaceVariant,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    if (route != null) {
+                        RouteBadge(route, Modifier.padding(end = 6.dp).widthIn(max = 180.dp))
+                    }
+                    Text(
+                        meta,
+                        style = if (metaMono) MaterialTheme.typography.bodySmall.copy(fontFamily = MonoFamily) else MaterialTheme.typography.bodySmall,
+                        color = scheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
             }
             if (badge != null) {
                 Badge(badge, badgeTone, Modifier.padding(start = 8.dp, end = 8.dp))
@@ -148,6 +163,25 @@ fun Badge(text: String, tone: BadgeTone = BadgeTone.Accent, modifier: Modifier =
             BadgeTone.Warning -> scheme.onErrorContainer
         },
         maxLines = 1,
+    )
+}
+
+/** [HostRow] 第二行行首的链路徽标：等宽小字、小圆角；坏链用警示色。读屏念「经由 A → B」。 */
+@Composable
+private fun RouteBadge(route: RouteChip, modifier: Modifier = Modifier) {
+    val scheme = MaterialTheme.colorScheme
+    val label = if (route.broken) tx(R.string.jump_badge_broken) else "⇢ " + route.text
+    Text(
+        label,
+        modifier = modifier
+            .clip(RoundedCornerShape(Ui.RadiusSmall))
+            .background(if (route.broken) scheme.errorContainer else scheme.surfaceVariant)
+            .padding(horizontal = 6.dp, vertical = 1.dp)
+            .clearAndSetSemantics { contentDescription = if (route.broken) label else tx(R.string.jump_badge_desc, route.text) },
+        style = MaterialTheme.typography.bodySmall.copy(fontFamily = MonoFamily),
+        color = if (route.broken) scheme.onErrorContainer else scheme.primary,
+        maxLines = 1,
+        overflow = TextOverflow.Ellipsis,
     )
 }
 

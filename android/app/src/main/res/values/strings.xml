@@ -446,4 +446,14 @@
     <string name="settings_reset_confirm_title">Reset all settings?</string>
     <string name="settings_reset_confirm_detail">Theme, language, font, scrollback, local shell, RDP quality, remote preferences and proxy return to their defaults.</string>
     <string name="settings_reset_done">Settings restored to defaults.</string>
+    <string name="jump_via_label">Via (jump host)</string>
+    <string name="jump_hint">Enter the target address as seen from the last jump host. Up to 3 jump hosts; each hop\'s host fingerprint is confirmed separately.</string>
+    <string name="jump_no_candidates">No saved SSH host can be used here</string>
+    <string name="jump_host_missing_short">(deleted host)</string>
+    <string name="jump_host_not_ssh">%1$s isn\'t an SSH host and can\'t be used as a jump host</string>
+    <string name="jump_badge_broken">Jump host setting is broken</string>
+    <string name="jump_badge_desc">Via %1$s</string>
+    <string name="a11y_pick_gateway">Choose the host to connect through</string>
+    <string name="route_target">target</string>
+    <string name="hostkey_via">Route: %1$s</string>
 </resources>

@@ -27,4 +27,11 @@
     <string name="ssh_the_remote_side_closed_the_terminal">远端关闭了终端</string>
     <string name="ssh_network_interrupted_or_the_server_disconnect">网络中断或服务端断开</string>
     <string name="ssh_remote_shell_exited_code">远端 shell 退出（code %1$s）</string>
+    <string name="ssh_jump_via">经跳板 %1$s → %2$s:%3$s</string>
+    <string name="ssh_jump_failed">跳板 %1$s：%2$s</string>
+    <string name="ssh_jump_cannot_reach">跳板 %1$s 连不到 %2$s:%3$s（%4$s）。地址要按跳板那一侧能访问的写，并检查跳板的防火墙与 AllowTcpForwarding</string>
+    <string name="ssh_jump_disconnected">跳板 %1$s 断开</string>
+    <string name="ssh_jump_missing">%1$s 用的跳板已被删除，请在「编辑」里重新选择</string>
+    <string name="ssh_jump_cycle">跳板链绕回了 %1$s（成环），请在「编辑」里改「经由」</string>
+    <string name="ssh_jump_too_many">一条链路最多支持 %1$s 台跳板</string>
 </resources>

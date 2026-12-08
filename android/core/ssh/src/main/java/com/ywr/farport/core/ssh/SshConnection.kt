@@ -12,6 +12,7 @@ import org.apache.sshd.client.keyverifier.ServerKeyVerifier
 import org.apache.sshd.client.session.ClientSession
 import org.apache.sshd.common.AttributeRepository
 import org.apache.sshd.common.SshException
+import org.apache.sshd.common.channel.exception.SshChannelOpenException
 import org.apache.sshd.common.config.keys.KeyUtils
 import org.apache.sshd.common.util.net.SshdSocketAddress
 import java.io.ByteArrayOutputStream
@@ -30,6 +31,10 @@ import java.util.concurrent.atomic.AtomicBoolean
  * - 使用方通过 [acquire] 拿到一个 [Lease]，用完 `close()`；最后一个 Lease 归还时连接才真正关闭
  * - 连接断了之后再 [acquire] 会重新连接并认证（旧 Lease 归还时不影响新连接）
  * - 主机指纹确认、认证材料获取与 M1 的 [SshShellSession] 行为一致，只是从它里面搬到了这里
+ * - **跳板机（ProxyJump）**：给了 [jump] 就不直连 [target]，而是先拿到上一跳的使用权，在它上面开到
+ *   [target] 的 `direct-tcpip` 通道再在里面跑这一跳的 SSH（与 MINA 自带 ProxyJump 同法：上一跳会话上起一个
+ *   只绑回环的本地转发，每条 TCP 连接底下就是一个 direct-tcpip 通道）。终端、SFTP、[exec]、[openTunnel]、
+ *   [probeTcp] 全都经 [acquire] 拿连接，所以不会有人绕过跳板；每一跳各自校验并记录主机指纹
  */
 class SshConnection(
     val target: SshTarget,
@@ -37,9 +42,23 @@ class SshConnection(
     private val interaction: SshInteraction,
     private val authProvider: () -> SshAuth,
     private val connectTimeout: Duration = Duration.ofSeconds(15),
-    /** 实际去连哪里：直连，或经代理的本机转发端口（设置页的代理）。主机指纹始终按 [target] 记，不受它影响。 */
+    /**
+     * 实际去连哪里：直连，或经代理的本机转发端口（设置页的代理）。主机指纹始终按 [target] 记，不受它影响。
+     * 有 [jump] 时不用它（代理只作用在链路的第一跳上，由第一跳自己的 route 决定）。
+     */
     private val route: NetRoute = NetRoute.DIRECT,
+    /** 上一跳（跳板）：经它的连接到 [target]。null = 本机直连。 */
+    val jump: SshConnection? = null,
+    /** 给用户看的名字（一般是主机配置的名字）；「跳板 xxx 断开」这类提示用它。 */
+    val label: String = target.toString(),
 ) {
+    /** 本机到 [target] 之间的全部跳板，**从本机这一侧开始**；直连为空。 */
+    val jumps: List<SshConnection> = generateSequence(jump) { it.jump }.toList().asReversed()
+
+    init {
+        require(jumps.size <= JumpChain.MAX_JUMPS) { tx(R.string.ssh_jump_too_many, JumpChain.MAX_JUMPS) }
+    }
+
     private class Holder(val session: ClientSession, val link: NetLink) {
         var users = 0
     }
@@ -86,7 +105,7 @@ class SshConnection(
             val timer = WpLog.timer()
             try {
                 onStep(tx(R.string.ssh_connecting_to, target.host, target.port))
-                link = route.open(target.host, target.port)
+                link = openLink(onStep)
                 val verifier = ServerKeyVerifier { _, _, key -> verifyHostKey(key) }
                 session = SshEnvironment.client()
                     .connect(
@@ -115,7 +134,12 @@ class SshConnection(
                 WpLog.event(
                     "ssh", "connect",
                     "host" to target.host, "port" to target.port, "user" to target.username,
-                    "via" to if (link.host == target.host) "direct" else "proxy",
+                    "via" to when {
+                        jump != null -> "jump"
+                        link.host == target.host -> "direct"
+                        else -> "proxy"
+                    },
+                    "jumps" to jumps.size,
                     "ms" to timer.ms(), "tcp_ms" to tcpMs,
                     "auth" to if (auth is SshAuth.Password) "password" else "publickey",
                     "kex" to session.getNegotiatedKexParameter(KexProposalOption.ALGORITHMS),
@@ -126,21 +150,93 @@ class SshConnection(
                 )
                 return Lease(holder, session)
             } catch (e: Exception) {
+                // 先定原因再拆链路：拆链路会归还跳板的使用权，跳板随之关掉，就分不清是不是跳板先断的了
+                // 经跳板时目标够不着，表现只是握手读到 EOF；这时再从跳板上单开一个通道问清原因（只在失败时多花这一下）
+                val unreachable = if (e is SshConnectException || hostKeyRejected) null else jumpCannotReach()
+                val reason = when {
+                    e is SshConnectException -> e.message.orEmpty()
+                    unreachable != null -> unreachable
+                    else -> describe(e, hostKeyRejected)
+                }
+                val hop = (e as? SshConnectException)?.hop ?: brokenHop() ?: jump?.label?.takeIf { unreachable != null }
                 runCatching { session?.close(true) }
                 runCatching { link?.close() }
-                val reason = if (e is SshConnectException) e.message.orEmpty() else describe(e, hostKeyRejected)
                 WpLog.event(
                     "ssh", "connect.failed",
                     "host" to target.host, "port" to target.port, "user" to target.username, "ms" to timer.ms(),
                     "error" to generateSequence<Throwable>(e) { it.cause }.last().javaClass.simpleName, "reason" to reason,
+                    "hop" to (hop ?: "-"),
                 )
                 if (e is SshConnectException) throw e
-                throw SshConnectException(reason, e)
+                throw SshConnectException(reason, e, hop)
             } finally {
                 this.onStep = {}
+                jumpLease = null
             }
         }
     }
+
+    /** 建链过程中借着的上一跳使用权（只在 [acquire] 里、持 connectLock 时读写）；失败时诊断用。 */
+    private var jumpLease: Lease? = null
+
+    /**
+     * 到 [target] 的 TCP 链路：没有跳板走 [route]；有跳板就借上一跳的连接，在它上面起一个只绑回环的本地转发——
+     * 本机这一跳的 SSH 连上去时，上一跳替它开 `direct-tcpip` 通道到 [target]。
+     * 上一跳自己连不上时抛 [SshConnectException]，[SshConnectException.hop] 指明是哪一跳。
+     */
+    private fun openLink(onStep: (String) -> Unit): NetLink {
+        val j = jump ?: return route.open(target.host, target.port)
+        val lease = try {
+            j.acquire(onStep)
+        } catch (e: SshConnectException) {
+            // 更靠近本机的那一跳已经认领了失败（hop 非空）就原样上抛，不要再套一层
+            if (e.hop != null) throw e
+            throw SshConnectException(tx(R.string.ssh_jump_failed, j.label, e.message.orEmpty()), e, j.label)
+        }
+        try {
+            onStep(tx(R.string.ssh_jump_via, j.label, target.host, target.port))
+            val local = lease.session.startLocalPortForwarding(LOOPBACK_ANY, SshdSocketAddress(target.host, target.port))
+            jumpLease = lease
+            return NetLink("127.0.0.1", local.port) {
+                runCatching { lease.session.stopLocalPortForwarding(local) }
+                lease.close()
+            }
+        } catch (e: Exception) {
+            val why = if (!lease.session.isOpen) tx(R.string.ssh_jump_disconnected, j.label)
+            else tx(R.string.ssh_jump_failed, j.label, e.message ?: e.javaClass.simpleName)
+            lease.close()
+            throw SshConnectException(why, e, j.label)
+        }
+    }
+
+    /**
+     * 经跳板建链失败后的诊断：上一跳还在的话，单开一个 `direct-tcpip` 通道到 [target]，打不开就说明是跳板够不着目标，
+     * 返回「跳板 X 连不到 host:port（原因）」；能打开（问题不在这一段）或上一跳已断返回 null。
+     */
+    private fun jumpCannotReach(): String? {
+        val j = jump ?: return null
+        val session = jumpLease?.session?.takeIf { it.isOpen } ?: return null
+        return try {
+            session.createDirectTcpipChannel(LOOPBACK_ANY, SshdSocketAddress(target.host, target.port))
+                .use { it.open().verify(connectTimeout) }
+            null
+        } catch (e: Exception) {
+            // 跳板回的原因在 SshChannelOpenException 里（「Connection refused」「No route to host」之类），外面那层只是 future 的套话
+            val why = generateSequence<Throwable>(e) { it.cause }.firstOrNull { it is SshChannelOpenException }
+                ?: generateSequence<Throwable>(e) { it.cause }.last()
+            if (!session.isOpen) null
+            else tx(R.string.ssh_jump_cannot_reach, j.label, target.host, target.port, why.message ?: why.javaClass.simpleName)
+        }
+    }
+
+    /**
+     * 链路上从本机这一侧数第一台已经断开的跳板（它的名字）；都在或没有跳板返回 null。
+     * 用来把「目标连接断了」归到真正断掉的那一跳上。
+     */
+    fun brokenHop(): String? = jumps.firstOrNull { !it.isConnected }?.label
+
+    /** 断线时给用户看的原因：跳板断了就说是哪台跳板断了；否则 null（由调用方说它自己的）。 */
+    fun disconnectReason(): String? = brokenHop()?.let { tx(R.string.ssh_jump_disconnected, it) }
 
     private fun release(holder: Holder) {
         val toClose = synchronized(stateLock) {
@@ -168,7 +264,7 @@ class SshConnection(
         val previous = (match as? KnownHosts.Match.Changed)?.previous?.fingerprint
         onStep(tx(R.string.ssh_waiting_for_host_fingerprint_confirmation))
         val decision = interaction.confirmHostKey(
-            HostKeyRequest(target, KeyUtils.getKeyType(key), KnownHosts.fingerprintOf(key), previous),
+            HostKeyRequest(target, KeyUtils.getKeyType(key), KnownHosts.fingerprintOf(key), previous, jumps.map { it.label }),
         )
         return when (decision) {
             HostKeyDecision.TrustAndSave -> {
@@ -189,6 +285,7 @@ class SshConnection(
     private fun describe(e: Throwable, hostKeyRejected: Boolean): String {
         if (hostKeyRejected) return tx(R.string.ssh_the_host_fingerprint_wasn_t_trusted)
         if (e is SshConnectException) return e.message ?: tx(R.string.ssh_connection_failed)
+        disconnectReason()?.let { return it }
         // 代理那一段的失败（代理连不上 / 代理拒绝）有自己的说法，别被下面按根因归成「连接被拒绝（目标主机）」
         generateSequence(e) { it.cause }.firstOrNull { it is ProxyException }?.message?.let { return it }
         val root = generateSequence(e) { it.cause }.last()
@@ -290,6 +387,8 @@ class SshConnection(
     }
 
     companion object {
+        private val LOOPBACK_ANY = SshdSocketAddress("127.0.0.1", 0)
+
         /** 把任意字符串变成 POSIX shell 里的一个安全参数（单引号包裹）。 */
         fun shellQuote(s: String): String = "'" + s.replace("'", "'\\''") + "'"
     }
@@ -308,5 +407,8 @@ class SshTunnel internal constructor(
     }
 }
 
-/** 连接/认证失败；[message] 可直接给用户看。 */
-class SshConnectException(message: String, cause: Throwable? = null) : IOException(message, cause)
+/**
+ * 连接/认证失败；[message] 可直接给用户看。
+ * [hop] = 出问题的那台**跳板**的名字（[SshConnection.label]）；null 表示问题在目标本身（或没有跳板）。
+ */
+class SshConnectException(message: String, cause: Throwable? = null, val hop: String? = null) : IOException(message, cause)

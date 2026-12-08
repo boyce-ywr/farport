@@ -446,4 +446,14 @@
     <string name="settings_reset_confirm_title">恢复全部默认设置？</string>
     <string name="settings_reset_confirm_detail">主题、语言、字体、回滚行数、本地 shell、RDP 画质、远控偏好与代理都会回到默认值。</string>
     <string name="settings_reset_done">已恢复默认设置。</string>
+    <string name="jump_via_label">经由（跳板机）</string>
+    <string name="jump_hint">目标地址按最后一台跳板那一侧能访问的来填。最多 3 台跳板，每一跳的主机指纹分别确认。</string>
+    <string name="jump_no_candidates">没有可以选的 SSH 主机</string>
+    <string name="jump_host_missing_short">（已删除的主机）</string>
+    <string name="jump_host_not_ssh">%1$s 不是 SSH 主机，不能当跳板</string>
+    <string name="jump_badge_broken">跳板配置有误</string>
+    <string name="jump_badge_desc">经由 %1$s</string>
+    <string name="a11y_pick_gateway">选择经由哪台主机</string>
+    <string name="route_target">目标</string>
+    <string name="hostkey_via">链路：%1$s</string>
 </resources>

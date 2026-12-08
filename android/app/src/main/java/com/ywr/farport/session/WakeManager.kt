@@ -40,10 +40,10 @@ class WakeManager(
     /** 界面计时用的时钟（与 [WakeSequence] 一致）。 */
     fun now(): Long = SystemClock.elapsedRealtime()
 
-    /** 用哪台 SSH 主机中继：显式选的 > 这条连接自己的隧道主机。不经 SSH 返回 null。 */
+    /** 用哪台 SSH 主机中继：显式选的 > 这条连接自己的隧道主机 / 跳板。不经 SSH 返回 null。 */
     fun relayFor(host: HostProfile, cfg: WolConfig): HostProfile? {
         if (!cfg.viaSsh) return null
-        val id = cfg.relayHostId ?: host.remote.viaHostId
+        val id = cfg.relayHostId ?: host.gatewayHostId
             ?: throw IllegalArgumentException(tx(R.string.wol_err_no_relay))
         val relay = lookup(id) ?: throw IllegalArgumentException(tx(R.string.wol_err_relay_deleted))
         require(relay.protocol == Protocol.Ssh) { tx(R.string.wol_err_relay_not_ssh) }
@@ -72,8 +72,8 @@ class WakeManager(
                     tx(R.string.wol_via_local, t.broadcast, t.port)
                 }
             }
-            // 探测：经中继 / 隧道主机，或本机直连
-            val probeVia = relay ?: host.remote.viaHostId?.let(lookup)?.takeIf { it.protocol == Protocol.Ssh }
+            // 探测：经中继 / 隧道主机 / 跳板（主机在跳板后面时本机够不着，由最后一跳替我们敲门），或本机直连
+            val probeVia = relay ?: host.gatewayHostId?.let(lookup)?.takeIf { it.protocol == Protocol.Ssh }
             val probe: () -> Boolean = if (probeVia != null) {
                 val conn = sessions.sshConnection(probeVia)
                 ({ conn.probeTcp(host.host, host.port, Duration.ofSeconds(3)) })

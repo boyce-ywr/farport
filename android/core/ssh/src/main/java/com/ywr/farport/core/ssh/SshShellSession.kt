@@ -128,7 +128,9 @@ class SshShellSession(
                 val exit = channel.exitStatus
                 _state.value = SessionState.Disconnected(
                     when {
-                        exit == null -> if (session.isOpen) tx(R.string.ssh_the_remote_side_closed_the_terminal) else tx(R.string.ssh_network_interrupted_or_the_server_disconnect)
+                        exit == null -> if (session.isOpen) tx(R.string.ssh_the_remote_side_closed_the_terminal)
+                        // 经跳板时，先看是不是哪台跳板断了（「跳板 A 断开」比「网络中断」有用得多）
+                        else connection.disconnectReason() ?: tx(R.string.ssh_network_interrupted_or_the_server_disconnect)
                         exit == 0 -> null
                         else -> tx(R.string.ssh_remote_shell_exited_code, exit)
                     },

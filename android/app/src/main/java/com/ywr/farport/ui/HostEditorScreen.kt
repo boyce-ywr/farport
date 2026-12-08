@@ -48,6 +48,13 @@ import com.ywr.farport.data.HostProfile
 import com.ywr.farport.data.Protocol
 import com.ywr.farport.data.RemoteOptions
 import com.ywr.farport.data.WolConfig
+import com.ywr.farport.data.jumpCandidates
+import com.ywr.farport.data.routeOf
+import androidx.compose.foundation.layout.Box
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import com.ywr.farport.core.wol.WakeOnLan
 import com.ywr.farport.core.wol.WolTarget
 import androidx.compose.material3.Switch
@@ -104,6 +111,9 @@ fun HostEditorScreen(
     var busy by remember { mutableStateOf(false) }
     val r0 = initial?.remote ?: RemoteOptions()
     var viaHostId by remember { mutableStateOf(r0.viaHostId) }
+    var jumpHostId by remember { mutableStateOf(initial?.jumpHostId) }
+    // 「经由」下拉的候选：已保存的 SSH 主机，排除自己、会成环的、选了会超过 3 台跳板的（规则在 JumpChain）
+    val gatewayChoices = jumpCandidates(initial?.id, hosts)
     var quality by remember { mutableStateOf(r0.quality) }
     var domain by remember { mutableStateOf(r0.domain) }
     var resolution by remember { mutableStateOf(r0.width to r0.height) }
@@ -156,7 +166,7 @@ fun HostEditorScreen(
                 macBytes == null -> { errorText = badMac; return }
                 wolBroadcast.isNotBlank() && !WakeOnLan.isIpv4(wolBroadcast.trim()) -> { errorText = badBroadcast; return }
                 wp == null || wp !in 1..65535 -> { errorText = badPort; return }
-                wolViaSsh && wolRelay == null && (protocol == Protocol.Ssh || viaHostId == null) -> { errorText = needRelay; return }
+                wolViaSsh && wolRelay == null && (if (protocol == Protocol.Ssh) jumpHostId else viaHostId) == null -> { errorText = needRelay; return }
             }
             WolConfig(
                 mac = WakeOnLan.formatMac(macBytes), broadcast = wolBroadcast.trim(), port = wp,
@@ -176,7 +186,13 @@ fun HostEditorScreen(
                 mac = wol?.mac.orEmpty(),
             ),
             wol = wol,
+            jumpHostId = jumpHostId.takeIf { protocol == Protocol.Ssh },
         )
+        // 跳板链 / 隧道主机的链有问题（被删、成环、超过 3 台）就不让存
+        runCatching { routeOf(profile, hosts) }.exceptionOrNull()?.let {
+            errorText = it.message
+            return
+        }
         if (protocol != Protocol.Ssh) {
             if (password.isEmpty()) {
                 onSave(profile, connect)
@@ -290,10 +306,19 @@ fun HostEditorScreen(
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
                 modifier = Modifier.fillMaxWidth(),
             )
+            GatewayPicker(
+                title = tx(R.string.route), choices = gatewayChoices, hosts = hosts,
+                selected = viaHostId, onPick = { viaHostId = it },
+            )
+            RoutePreview(
+                draft = (initial ?: HostProfile(name = "", host = "", username = "")).copy(
+                    host = host.trim(), protocol = protocol, remote = r0.copy(viaHostId = viaHostId),
+                ),
+                hosts = hosts,
+            )
             RemoteOptionsEditor(
                 protocol = protocol,
-                sshHosts = hosts.filter { it.protocol == Protocol.Ssh && it.id != initial?.id },
-                viaHostId = viaHostId, onVia = { viaHostId = it },
+                viaHostId = viaHostId,
                 quality = if (protocol == Protocol.Rdp) quality.takeIf { it in RemoteOptions.QUALITIES }.orEmpty() else RemoteOptions(quality = quality).effectiveQuality(protocol),
                 onQuality = { quality = it },
                 rdpDefaultQuality = rdpDefaultQuality,
@@ -304,6 +329,19 @@ fun HostEditorScreen(
         }
 
         if (protocol == Protocol.Ssh) {
+            GatewayPicker(
+                title = tx(R.string.jump_via_label), choices = gatewayChoices, hosts = hosts,
+                selected = jumpHostId, onPick = { jumpHostId = it },
+            )
+            RoutePreview(
+                draft = (initial ?: HostProfile(name = "", host = "", username = "")).copy(
+                    host = host.trim(), protocol = Protocol.Ssh, jumpHostId = jumpHostId,
+                ),
+                hosts = hosts,
+            )
+            if (jumpHostId != null) {
+                Text(tx(R.string.jump_hint), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
             Row(Modifier.selectableGroup(), verticalAlignment = Alignment.CenterVertically) {
                 for ((method, label) in listOf(AuthMethod.Password to tx(R.string.password), AuthMethod.PublicKey to tx(R.string.public_key))) {
                     Row(
@@ -385,7 +423,7 @@ fun HostEditorScreen(
             viaSsh = wolViaSsh, onViaSsh = { wolViaSsh = it },
             relay = wolRelay, onRelay = { wolRelay = it },
             sshHosts = hosts.filter { it.protocol == Protocol.Ssh && it.id != initial?.id },
-            hasTunnel = protocol != Protocol.Ssh && viaHostId != null,
+            hasTunnel = (if (protocol == Protocol.Ssh) jumpHostId else viaHostId) != null,
         )
         errorText?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodyMedium) }
     }
@@ -446,8 +484,7 @@ private fun WolEditor(
 @Composable
 private fun RemoteOptionsEditor(
     protocol: Protocol,
-    sshHosts: List<HostProfile>,
-    viaHostId: String?, onVia: (String?) -> Unit,
+    viaHostId: String?,
     quality: String, onQuality: (String) -> Unit,
     rdpDefaultQuality: String,
     resolution: Pair<Int, Int>, onResolution: (Pair<Int, Int>) -> Unit,
@@ -461,11 +498,6 @@ private fun RemoteOptionsEditor(
             for ((v, label) in options) TextAction((if (v == selected) "● " else "○ ") + label, emphasized = v == selected) { onPick(v) }
         }
     }
-    Choices(
-        tx(R.string.route),
-        listOf<Pair<String?, String>>(null to tx(R.string.direct)) + sshHosts.map { it.id to tx(R.string.via_ssh_prefix) + it.name.ifBlank { it.host } },
-        viaHostId, onVia,
-    )
     if (viaHostId != null) {
         Text(
             tx(R.string.enter_the_host_address_as_seen),
@@ -504,6 +536,73 @@ private fun RemoteOptionsEditor(
         )
         Choices(tx(R.string.remote_scaling_windows_display_scale), listOf(100 to "100%", 125 to "125%", 150 to "150%", 200 to "200%"), scale, onScale)
         Choices(tx(R.string.security_layer), listOf("Auto" to tx(R.string.auto), "Nla" to "NLA", "Tls" to "TLS", "Rdp" to "RDP"), security, onSecurity)
+    }
+}
+
+/**
+ * 「经由哪台主机」下拉：直连 + [choices]（已保存的 SSH 主机里能选的那些）。当前选中的如果已经不在候选里
+ * （被删 / 会成环），照样显示它的名字，由 [RoutePreview] 说明哪里不对。
+ */
+@Composable
+private fun GatewayPicker(
+    title: String,
+    choices: List<HostProfile>,
+    hosts: List<HostProfile>,
+    selected: String?,
+    onPick: (String?) -> Unit,
+) {
+    var open by remember { mutableStateOf(false) }
+    val scheme = MaterialTheme.colorScheme
+    val current = selected?.let { id -> hosts.firstOrNull { it.id == id }?.displayName ?: tx(R.string.jump_host_missing_short) }
+    val shown = current ?: tx(R.string.direct)
+    Box {
+        OutlinedTextField(
+            shown, {}, readOnly = true, singleLine = true,
+            label = { Text(title) },
+            trailingIcon = { Text("▾", color = scheme.onSurfaceVariant) },
+            modifier = Modifier.fillMaxWidth(),
+        )
+        // 只读输入框自己会吃掉点击：盖一层透明的点击区域来开菜单
+        Box(
+            Modifier
+                .matchParentSize()
+                .clickable(onClickLabel = tx(R.string.a11y_pick_gateway)) { open = true }
+                .semantics { contentDescription = "$title: $shown" },
+        )
+        DropdownMenu(open, onDismissRequest = { open = false }) {
+            DropdownMenuItem({ Text(tx(R.string.direct)) }, onClick = { open = false; onPick(null) })
+            for (h in choices) {
+                DropdownMenuItem(
+                    {
+                        Column {
+                            Text(h.displayName, color = scheme.onSurface)
+                            Text(h.address, style = MaterialTheme.typography.bodySmall.copy(fontFamily = MonoFamily), color = scheme.onSurfaceVariant)
+                        }
+                    },
+                    onClick = { open = false; onPick(h.id) },
+                )
+            }
+            if (choices.isEmpty()) {
+                DropdownMenuItem({ Text(tx(R.string.jump_no_candidates), color = scheme.onSurfaceVariant) }, onClick = { open = false }, enabled = false)
+            }
+        }
+    }
+}
+
+/** 链路预览：`本机 → A → B → 目标`；直连不显示。链有问题（被删 / 成环 / 超长）就显示原因。 */
+@Composable
+private fun RoutePreview(draft: HostProfile, hosts: List<HostProfile>) {
+    if (draft.gatewayHostId == null) return
+    val route = runCatching { routeOf(draft, hosts) }
+    val scheme = MaterialTheme.colorScheme
+    route.onSuccess { chain ->
+        Text(
+            routeText(chain, draft.host.ifBlank { tx(R.string.route_target) }),
+            style = MaterialTheme.typography.bodySmall.copy(fontFamily = MonoFamily),
+            color = scheme.primary,
+        )
+    }.onFailure {
+        Text(it.message ?: tx(R.string.jump_badge_broken), style = MaterialTheme.typography.bodySmall, color = scheme.error)
     }
 }
 
