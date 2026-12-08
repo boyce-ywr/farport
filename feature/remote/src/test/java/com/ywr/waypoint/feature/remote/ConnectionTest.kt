@@ -194,36 +194,6 @@ class FrameStatsTest {
     }
 }
 
-class WakeOnLanTest {
-    @Test
-    fun parsesCommonMacFormats() {
-        val expect = byteArrayOf(0xAA.toByte(), 0xBB.toByte(), 0xCC.toByte(), 0x01, 0x02, 0x03)
-        for (s in listOf("aa:bb:cc:01:02:03", "AA-BB-CC-01-02-03", "aabb.cc01.0203", "AABBCC010203", " aa:bb:cc:01:02:03 ")) {
-            assertTrue(s, expect.contentEquals(WakeOnLan.parseMac(s)))
-        }
-        for (s in listOf("", "aa:bb:cc:01:02", "gg:bb:cc:01:02:03", "aa:bb:cc:01:02:03:04")) assertNull(s, WakeOnLan.parseMac(s))
-        assertEquals("aa:bb:cc:01:02:03", WakeOnLan.formatMac(expect))
-    }
-
-    @Test
-    fun magicPacketLayout() {
-        val mac = WakeOnLan.parseMac("01:23:45:67:89:ab")!!
-        val p = WakeOnLan.magicPacket(mac)
-        assertEquals(102, p.size)
-        for (i in 0 until 6) assertEquals(0xFF.toByte(), p[i])
-        for (rep in 0 until 16) for (i in 0 until 6) assertEquals(mac[i], p[6 + rep * 6 + i])
-    }
-
-    @Test
-    fun subnetBroadcast() {
-        assertEquals("192.168.1.255", WakeOnLan.subnetBroadcast("192.168.1.23", 24))
-        assertEquals("10.0.255.255", WakeOnLan.subnetBroadcast("10.0.3.4", 16))
-        assertEquals("172.17.0.1", WakeOnLan.subnetBroadcast("172.17.0.1", 32))
-        assertNull(WakeOnLan.subnetBroadcast("nas.local", 24))
-        assertNull(WakeOnLan.subnetBroadcast("1.2.3.4", 33))
-    }
-}
-
 class QualityParseTest {
     @Test
     fun legacyLosslessMapsToUltra() {

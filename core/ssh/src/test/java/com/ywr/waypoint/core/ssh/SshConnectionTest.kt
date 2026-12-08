@@ -224,4 +224,25 @@ class SshConnectionTest {
         lease.close()
         assertFalse(conn.isConnected)
     }
+
+    @Test fun probeTcpReportsRemoteSideReachability() {
+        val srv = TestSshServer().also { servers += it }
+        val open = java.net.ServerSocket(0, 5, java.net.InetAddress.getLoopbackAddress())
+        closers += { open.close() }
+        val closedPort = java.net.ServerSocket(0).use { it.localPort }
+        val auths = AtomicInteger()
+        val conn = connection(srv, auths = auths)
+        // 没有别人用这条连接时：每次探测临时连一下、用完就断
+        assertTrue(conn.probeTcp("127.0.0.1", open.localPort))
+        assertFalse(conn.probeTcp("127.0.0.1", closedPort))
+        assertFalse(conn.isConnected)
+        // 终端 / 隧道开着时：复用同一条连接，失败的探测也不会把连接弄断
+        val lease = conn.acquire()
+        val before = auths.get()
+        assertFalse(conn.probeTcp("127.0.0.1", closedPort))
+        assertTrue(conn.probeTcp("127.0.0.1", open.localPort))
+        assertEquals(before, auths.get())
+        assertTrue(conn.isConnected)
+        lease.close()
+    }
 }

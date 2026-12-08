@@ -52,5 +52,6 @@ M2 文件管理、预览矩阵与密钥库见 [docs/m2-files.md](docs/m2-files.m
 M3 远程桌面（VNC / RDP）见 [docs/m3-remote.md](docs/m3-remote.md)，FreeRDP 的构建见 [third_party/freerdp/README.md](third_party/freerdp/README.md)。
 M4 打磨（设置、引导、国际化、日志、代理、无障碍）见 [docs/m4-polish.md](docs/m4-polish.md)。
 远控体验 v2（连接流程、自适应画质、触摸板手感、会话内界面、断线重连）见 [docs/ux-remote.md](docs/ux-remote.md)。
+远程开机（Wake-on-LAN，本机广播 / 经 SSH 主机中继、等待开机状态机）见 [docs/wol.md](docs/wol.md)。
 
 工程约定、代理与依赖获取方式见 [AGENTS.md](AGENTS.md)；技术决策见 [DECISIONS.md](DECISIONS.md)；第三方代码见 [THIRD_PARTY.md](THIRD_PARTY.md)。

@@ -213,5 +213,4 @@
     <string name="remote_auto_quality_down">Link got worse; quality lowered to “%1$s”</string>
     <string name="remote_auto_quality_up">Link improved; quality raised to “%1$s”</string>
     <string name="remote_reason_stalled">No screen update for %1$d s; the link may be down</string>
-    <string name="remote_wol_bad_mac">A MAC address is 6 bytes</string>
 </resources>

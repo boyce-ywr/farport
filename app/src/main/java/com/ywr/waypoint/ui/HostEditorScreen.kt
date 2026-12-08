@@ -47,7 +47,11 @@ import com.ywr.waypoint.data.AuthMethod
 import com.ywr.waypoint.data.HostProfile
 import com.ywr.waypoint.data.Protocol
 import com.ywr.waypoint.data.RemoteOptions
-import com.ywr.waypoint.feature.remote.WakeOnLan
+import com.ywr.waypoint.data.WolConfig
+import com.ywr.waypoint.core.wol.WakeOnLan
+import com.ywr.waypoint.core.wol.WolTarget
+import androidx.compose.material3.Switch
+import androidx.compose.foundation.clickable
 import com.ywr.waypoint.data.SshKeyEntry
 import com.ywr.waypoint.session.BiometricGate
 import com.ywr.waypoint.ui.theme.MonoFamily
@@ -103,7 +107,17 @@ fun HostEditorScreen(
     var resolution by remember { mutableStateOf(r0.width to r0.height) }
     var scale by remember { mutableStateOf(r0.scalePercent) }
     var security by remember { mutableStateOf(r0.security) }
-    var mac by remember { mutableStateOf(r0.mac) }
+    val w0 = initial?.wol
+    // 旧配置（#6）只有 RemoteOptions.mac：作为 MAC 的初值，保存后迁成完整的 wol 配置
+    var wolMac by remember { mutableStateOf(w0?.mac ?: r0.mac) }
+    var wolBroadcast by remember { mutableStateOf(w0?.broadcast.orEmpty()) }
+    var wolPort by remember { mutableStateOf(w0?.port?.takeIf { it != WolTarget.DEFAULT_PORT }?.toString().orEmpty()) }
+    var wolViaSsh by remember { mutableStateOf(w0?.viaSsh ?: false) }
+    var wolRelay by remember { mutableStateOf(w0?.relayHostId) }
+    val badMac = tx(R.string.wol_bad_mac)
+    val badBroadcast = tx(R.string.wol_bad_broadcast)
+    val badPort = tx(R.string.wol_bad_port)
+    val needRelay = tx(R.string.wol_need_relay)
 
     LaunchedEffect(initial?.id) {
         val h = initial ?: return@LaunchedEffect
@@ -132,9 +146,20 @@ fun HostEditorScreen(
             errorText = if (needUser) tx(R.string.host_username_and_port_1_65535) else tx(R.string.host_and_port_1_65535_are)
             return
         }
-        if (protocol != Protocol.Ssh && mac.isNotBlank() && WakeOnLan.parseMac(mac) == null) {
-            errorText = tx(R.string.wol_bad_mac)
-            return
+        // 远程开机：MAC 留空 = 不用；其余字段空着用缺省值（255.255.255.255:9）
+        val wol = if (wolMac.isBlank()) null else {
+            val wp = wolPort.trim().ifEmpty { WolTarget.DEFAULT_PORT.toString() }.toIntOrNull()
+            val macBytes = WakeOnLan.parseMac(wolMac)
+            when {
+                macBytes == null -> { errorText = badMac; return }
+                wolBroadcast.isNotBlank() && !WakeOnLan.isIpv4(wolBroadcast.trim()) -> { errorText = badBroadcast; return }
+                wp == null || wp !in 1..65535 -> { errorText = badPort; return }
+                wolViaSsh && wolRelay == null && (protocol == Protocol.Ssh || viaHostId == null) -> { errorText = needRelay; return }
+            }
+            WolConfig(
+                mac = WakeOnLan.formatMac(macBytes), broadcast = wolBroadcast.trim(), port = wp,
+                viaSsh = wolViaSsh, relayHostId = wolRelay.takeIf { wolViaSsh },
+            )
         }
         val profile = (initial ?: HostProfile(name = "", host = "", username = "")).copy(
             name = name.trim(), host = host.trim(), port = p, username = user.trim(), auth = auth, protocol = protocol,
@@ -145,8 +170,10 @@ fun HostEditorScreen(
                 quality = if (protocol == Protocol.Rdp) quality.takeIf { it in RemoteOptions.QUALITIES }.orEmpty() else r0.copy(quality = quality).effectiveQuality(protocol),
                 domain = domain.trim(), width = resolution.first, height = resolution.second,
                 scalePercent = scale, security = security,
-                mac = WakeOnLan.parseMac(mac)?.let(WakeOnLan::formatMac).orEmpty(),
+                // #6 的 RemoteOptions.mac 与远程开机配置保持一致（旧版本只认它）；完整配置在 [HostProfile.wol]
+                mac = wol?.mac.orEmpty(),
             ),
+            wol = wol,
         )
         if (protocol != Protocol.Ssh) {
             if (password.isEmpty()) {
@@ -261,12 +288,6 @@ fun HostEditorScreen(
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
                 modifier = Modifier.fillMaxWidth(),
             )
-            OutlinedTextField(
-                mac, { mac = it.take(17) },
-                label = { Text(tx(R.string.editor_mac)) }, singleLine = true,
-                textStyle = MaterialTheme.typography.bodyMedium.copy(fontFamily = MonoFamily),
-                modifier = Modifier.fillMaxWidth(),
-            )
             RemoteOptionsEditor(
                 protocol = protocol,
                 sshHosts = hosts.filter { it.protocol == Protocol.Ssh && it.id != initial?.id },
@@ -355,9 +376,69 @@ fun HostEditorScreen(
                 }
             }
         }
+        WolEditor(
+            mac = wolMac, onMac = { wolMac = it },
+            broadcast = wolBroadcast, onBroadcast = { wolBroadcast = it },
+            port = wolPort, onPort = { wolPort = it.filter(Char::isDigit).take(5) },
+            viaSsh = wolViaSsh, onViaSsh = { wolViaSsh = it },
+            relay = wolRelay, onRelay = { wolRelay = it },
+            sshHosts = hosts.filter { it.protocol == Protocol.Ssh && it.id != initial?.id },
+            hasTunnel = protocol != Protocol.Ssh && viaHostId != null,
+        )
         errorText?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodyMedium) }
     }
     }
+}
+
+/** 远程开机设置（所有协议都有：SSH 主机也常常需要先唤醒）。 */
+@Composable
+private fun WolEditor(
+    mac: String, onMac: (String) -> Unit,
+    broadcast: String, onBroadcast: (String) -> Unit,
+    port: String, onPort: (String) -> Unit,
+    viaSsh: Boolean, onViaSsh: (Boolean) -> Unit,
+    relay: String?, onRelay: (String?) -> Unit,
+    sshHosts: List<HostProfile>,
+    hasTunnel: Boolean,
+) {
+    Text(tx(R.string.wol_section), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    OutlinedTextField(
+        mac, { onMac(it.take(17)) }, label = { Text(tx(R.string.wol_mac)) }, singleLine = true,
+        textStyle = MaterialTheme.typography.bodyMedium.copy(fontFamily = MonoFamily),
+        modifier = Modifier.fillMaxWidth(),
+    )
+    if (mac.isBlank()) return
+    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        OutlinedTextField(
+            broadcast, onBroadcast, label = { Text(tx(R.string.wol_broadcast)) }, singleLine = true,
+            placeholder = { Text(WolTarget.DEFAULT_BROADCAST) },
+            textStyle = MaterialTheme.typography.bodyMedium.copy(fontFamily = MonoFamily),
+            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri),
+            modifier = Modifier.weight(1f),
+        )
+        OutlinedTextField(
+            port, onPort, label = { Text(tx(R.string.wol_port)) }, singleLine = true,
+            placeholder = { Text(WolTarget.DEFAULT_PORT.toString()) },
+            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+            modifier = Modifier.width(120.dp),
+        )
+    }
+    Row(Modifier.fillMaxWidth().clickable { onViaSsh(!viaSsh) }, verticalAlignment = Alignment.CenterVertically) {
+        Text(tx(R.string.wol_via_ssh), Modifier.weight(1f), color = MaterialTheme.colorScheme.onSurface)
+        Switch(viaSsh, onViaSsh)
+    }
+    if (viaSsh) {
+        Text(tx(R.string.wol_relay), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Row(Modifier.horizontalScroll(rememberScrollState()), verticalAlignment = Alignment.CenterVertically) {
+            if (hasTunnel) {
+                TextAction((if (relay == null) "● " else "○ ") + tx(R.string.wol_relay_tunnel), emphasized = relay == null) { onRelay(null) }
+            }
+            for (h in sshHosts) {
+                TextAction((if (relay == h.id) "● " else "○ ") + h.name.ifBlank { h.host }, emphasized = relay == h.id) { onRelay(h.id) }
+            }
+        }
+    }
+    Text(tx(R.string.wol_hint), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
 }
 
 @Composable

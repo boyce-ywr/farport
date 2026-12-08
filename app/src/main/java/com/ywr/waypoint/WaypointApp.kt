@@ -40,6 +40,8 @@ class WaypointApp : Application() {
 
     /** 用户导入的等宽字体文件（设置页「导入字体」）。 */
     val customFontFile: File get() = File(filesDir, "fonts/mono.ttf")
+    lateinit var wake: com.ywr.waypoint.session.WakeManager
+        private set
 
     /** [files] 是否已经创建过（界面用它决定要不要去读工作区的状态）。 */
     var filesCreated = false
@@ -85,5 +87,6 @@ class WaypointApp : Application() {
         keys = KeyRepository(this)
         gate = BiometricGate(this)
         sessions = SessionManager(this, creds, settings, keys, UiInteraction(RemoteTrust(this)), gate).also { it.hostLookup = hosts::get }
+        wake = com.ywr.waypoint.session.WakeManager(this, sessions, hosts::get)
     }
 }

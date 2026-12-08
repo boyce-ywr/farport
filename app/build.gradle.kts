@@ -91,6 +91,7 @@ dependencies {
     implementation(project(":core:ssh"))
     implementation(project(":core:creds"))
     implementation(project(":core:files"))
+    implementation(project(":core:wol"))
     implementation(project(":feature:terminal"))
     implementation(project(":feature:files"))
     implementation(project(":feature:remote"))

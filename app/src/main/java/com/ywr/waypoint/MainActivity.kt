@@ -72,7 +72,6 @@ import com.ywr.waypoint.ui.SessionTabs
 import com.ywr.waypoint.ui.RdpInstallDialog
 import com.ywr.waypoint.feature.remote.RemoteChrome
 import com.ywr.waypoint.feature.remote.RemoteScreen
-import com.ywr.waypoint.feature.remote.WakeOnLan
 import com.ywr.waypoint.ui.sessionStatus
 import android.widget.Toast
 import androidx.compose.foundation.layout.displayCutout
@@ -81,6 +80,7 @@ import androidx.compose.foundation.layout.union
 import com.ywr.waypoint.ui.theme.MonoFamily
 import com.ywr.waypoint.ui.theme.WaypointTheme
 import com.ywr.waypoint.ui.theme.WpTheme
+import com.ywr.waypoint.R
 
 private sealed interface Screen {
     data object Home : Screen
@@ -324,23 +324,6 @@ private fun WaypointRoot(app: WaypointApp, onRecreate: () -> Unit) {
         Toast.makeText(context, tx(R.string.duplicated_as, copy.name), Toast.LENGTH_SHORT).show()
     }
 
-    fun wake(h: HostProfile) {
-        val mac = WakeOnLan.parseMac(h.remote.mac) ?: return
-        Thread {
-            val r = runCatching {
-                // 受限广播 + 目标所在 /24 的子网广播（目标填的是 IP 时）
-                val subnet = h.host.takeIf { it.count { c -> c == '.' } == 3 }?.let { WakeOnLan.subnetBroadcast(it, 24) }
-                WakeOnLan.send(mac, listOfNotNull(subnet))
-            }
-            android.os.Handler(android.os.Looper.getMainLooper()).post {
-                Toast.makeText(
-                    context,
-                    if (r.isSuccess) tx(R.string.wol_sent_toast, h.remote.mac) else tx(R.string.wol_send_failed, r.exceptionOrNull()?.message),
-                    Toast.LENGTH_LONG,
-                ).show()
-            }
-        }.start()
-    }
 
     val pickTree = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
         if (uri != null) {
@@ -404,7 +387,11 @@ private fun WaypointRoot(app: WaypointApp, onRecreate: () -> Unit) {
                 hostStatus = { h -> sessions.sessions.lastOrNull { it.hostId == h.id }?.let { sessionStatus(it).first } },
                 onDuplicateHost = ::duplicateHost,
                 onDeleteHost = ::deleteHost,
-                onWake = ::wake,
+                wakeStates = app.wake.states,
+                wakeClock = app.wake::now,
+                onWake = { app.wake.wake(it) },
+                onCancelWake = { app.wake.cancel(it.id) },
+                onDismissWake = { app.wake.dismiss(it.id) },
                 onKeys = { screen = Screen.Keys(Screen.Home) },
                 onSettings = { screen = Screen.Settings },
                 onStorageGranted = { hasStorage = StorageAccess.hasAllFilesAccess(context) },
