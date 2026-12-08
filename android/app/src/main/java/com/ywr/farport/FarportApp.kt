@@ -19,6 +19,10 @@ import com.ywr.farport.session.SessionManager
 import com.ywr.farport.session.RemoteTrust
 import com.ywr.farport.session.UiInteraction
 import java.io.File
+import android.os.Handler
+import android.os.Looper
+import androidx.compose.runtime.mutableIntStateOf
+import com.ywr.farport.core.mux.MuxMemory
 
 class FarportApp : Application() {
     lateinit var creds: AesGcmCredentialStore
@@ -37,6 +41,13 @@ class FarportApp : Application() {
         private set
     lateinit var diagnostics: Diagnostics
         private set
+
+    /** 「接着上次」：每台主机上次接入的 tmux / herdr 会话、连接时进入哪种（`mux.tsv`）。 */
+    lateinit var mux: MuxMemory
+        private set
+
+    /** [mux] 每变一次加一：界面读它，记忆变了（接入、改名、结束）就重绘。 */
+    val muxVersion = mutableIntStateOf(0)
 
     /** 用户导入的等宽字体文件（设置页「导入字体」）。 */
     val customFontFile: File get() = File(filesDir, "fonts/mono.ttf")
@@ -88,5 +99,7 @@ class FarportApp : Application() {
         gate = BiometricGate(this)
         sessions = SessionManager(this, creds, settings, keys, UiInteraction(RemoteTrust(this)), gate).also { it.hostLookup = hosts::get; it.allHosts = { hosts.hosts.toList() } }
         wake = com.ywr.farport.session.WakeManager(this, sessions, hosts::get)
+        val main = Handler(Looper.getMainLooper())
+        mux = MuxMemory(File(filesDir, "mux.tsv")).also { it.onChange = { main.post { muxVersion.intValue++ } } }
     }
 }

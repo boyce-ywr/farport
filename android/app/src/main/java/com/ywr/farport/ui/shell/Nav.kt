@@ -16,6 +16,9 @@ sealed interface Screen {
     /** 正在进行的会话（终端或远程桌面）。返回回到一级页。 */
     data class Session(val sessionId: String) : Screen
 
+    /** 一台 SSH 主机上的远端会话（tmux / herdr）：列出、接入、新建、改名、结束。返回回到一级页。 */
+    data class MuxSessions(val hostId: String) : Screen
+
     /** 主机库：新增 / 编辑 / 删除主机（三类主机都在这儿）。 */
     data object HostLibrary : Screen
 
@@ -38,6 +41,7 @@ object Nav {
     fun back(s: Screen): Screen? = when (s) {
         Screen.Main -> null
         is Screen.Session -> Screen.Main
+        is Screen.MuxSessions -> Screen.Main
         Screen.HostLibrary -> Screen.Main
         is Screen.EditHost -> s.returnTo
         is Screen.Keys -> s.returnTo
@@ -70,6 +74,7 @@ object Nav {
     fun encode(s: Screen): String = when (s) {
         Screen.Main -> "main"
         is Screen.Session -> "session:" + s.sessionId
+        is Screen.MuxSessions -> "mux:" + s.hostId
         Screen.HostLibrary -> "library"
         is Screen.EditHost -> "edit:" + s.hostId.orEmpty() + "|" + s.protocol + "|" + encode(s.returnTo)
         is Screen.Keys -> "keys:" + encode(s.returnTo)
@@ -82,6 +87,7 @@ object Nav {
         val arg = v.substringAfter(':', "")
         return when (v.substringBefore(':')) {
             "session" -> if (arg.isEmpty()) Screen.Main else Screen.Session(arg)
+            "mux" -> if (arg.isEmpty()) Screen.Main else Screen.MuxSessions(arg)
             "library" -> Screen.HostLibrary
             "edit" -> {
                 val parts = arg.split('|', limit = 3)

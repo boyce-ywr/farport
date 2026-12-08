@@ -80,6 +80,8 @@ fun TerminalScreen(
     title: String? = null,
     /** 非空：替换标题前的状态点（App 给「类型图标 + 状态标记」，与会话标签同一个组件）。 */
     leading: (@Composable () -> Unit)? = null,
+    /** 非空：断线卡片里多一段（App 给：接在 tmux / herdr 会话上时，说明会话还在不在、给「新建同名」）。 */
+    disconnectedExtra: (@Composable () -> Unit)? = null,
 ) {
     val context = LocalContext.current
     val clipboard = remember(context) { context.getSystemService(ClipboardManager::class.java) }
@@ -189,6 +191,7 @@ fun TerminalScreen(
                     onEdit = onEditConnection,
                     onClose = onCloseSession,
                     onDismiss = { dismissedFor = ended },
+                    extra = disconnectedExtra,
                     modifier = Modifier.align(Alignment.BottomCenter),
                 )
             }
@@ -208,6 +211,7 @@ private fun DisconnectedCard(
     onEdit: (() -> Unit)?,
     onClose: () -> Unit,
     onDismiss: () -> Unit,
+    extra: (@Composable () -> Unit)?,
     modifier: Modifier = Modifier,
 ) {
     val scheme = MaterialTheme.colorScheme
@@ -240,6 +244,7 @@ private fun DisconnectedCard(
             color = scheme.onSurfaceVariant,
             textAlign = TextAlign.Center,
         )
+        extra?.invoke()
         Row(Modifier.horizontalScroll(rememberScrollState()), verticalAlignment = Alignment.CenterVertically) {
             if (canReconnect) ChromeButton(tx(R.string.term_reconnect), emphasized = true, onClick = onReconnect)
             if (onEdit != null) ChromeButton(tx(R.string.term_edit_connection), onClick = onEdit)

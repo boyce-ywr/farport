@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="mux_name_rule">%1$s session names use 1–64 English letters, digits, dots, underscores or hyphens, and can\'t start with a dot or hyphen.</string>
+    <string name="mux_name_rule_tmux">%1$s session names use 1–64 English letters, digits, underscores or hyphens (no dots), and can\'t start with a hyphen.</string>
+    <string name="mux_missing">%1$s isn\'t installed on this machine.</string>
+    <string name="mux_outdated">%1$s is too old (%2$s); version %3$s or later is needed.</string>
+    <string name="mux_create_in_terminal">%1$s creates sessions inside a terminal.</string>
+    <string name="mux_name_taken">A session named “%1$s” already exists. Pick another name.</string>
+    <string name="mux_session_gone">The %1$s session “%2$s” no longer exists.</string>
+    <string name="mux_attach_gone">Farport: the %1$s session “%2$s” no longer exists.</string>
+    <string name="mux_list_not_updated">%1$s didn\'t report the new name yet. Refresh to check.</string>
+    <string name="mux_still_running">The %1$s session is still running. Refresh to check.</string>
+    <string name="mux_still_exists">The %1$s session still exists. Refresh to check.</string>
+    <string name="mux_herdr_rename_running">herdr can only rename stopped sessions. Stop the session first.</string>
+    <string name="mux_herdr_rename_default">herdr\'s default session can\'t be renamed.</string>
+    <string name="mux_herdr_rename_version">Renaming is only verified on herdr 0.9.x; nothing was changed.</string>
+    <string name="mux_exit_code">exit code %1$s</string>
+    <string name="mux_command_failed">%1$s: %2$s</string>
+</resources>

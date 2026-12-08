@@ -94,6 +94,8 @@ fun HostRow(
     badgeTone: BadgeTone = BadgeTone.Accent,
     menu: List<RowAction> = emptyList(),
     route: RouteChip? = null,
+    /** 行尾的一步动作（比如「继续 work」：接回上次的 tmux 会话）；放在徽标后面，不占第二行。 */
+    action: RowAction? = null,
 ) {
     val scheme = MaterialTheme.colorScheme
     var open by remember { mutableStateOf(false) }
@@ -128,6 +130,9 @@ fun HostRow(
             }
             if (badge != null) {
                 Badge(badge, badgeTone, Modifier.padding(start = 8.dp, end = 8.dp))
+            }
+            if (action != null) {
+                TextAction(action.label, Modifier.widthIn(max = 160.dp), emphasized = true, onClick = action.onClick)
             }
         }
         DropdownMenu(open, onDismissRequest = { open = false }) {

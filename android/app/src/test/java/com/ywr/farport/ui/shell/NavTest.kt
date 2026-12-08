@@ -14,6 +14,7 @@ class NavTest {
 
     @Test fun `会话内返回回到列表`() {
         assertEquals(Screen.Main, Nav.back(Screen.Session("s1")))
+        assertEquals(Screen.Main, Nav.back(Screen.MuxSessions("h1")))
     }
 
     @Test fun `编辑主机返回到进来的地方`() {
@@ -44,6 +45,7 @@ class NavTest {
         val all = listOf(
             Screen.Main,
             Screen.Session("abc"),
+            Screen.MuxSessions("host-1"),
             Screen.HostLibrary,
             Screen.EditHost(null),
             Screen.EditHost(null, protocol = "Rdp"),

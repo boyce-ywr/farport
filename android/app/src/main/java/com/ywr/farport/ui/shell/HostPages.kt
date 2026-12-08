@@ -37,6 +37,7 @@ import com.ywr.farport.core.base.fmt
 import com.ywr.farport.core.base.tx
 import com.ywr.farport.core.session.SessionState
 import com.ywr.farport.core.wol.WakeState
+import com.ywr.farport.core.mux.MuxMemo
 import com.ywr.farport.data.HostProfile
 import com.ywr.farport.data.HostUsage
 import com.ywr.farport.data.HostViews
@@ -69,6 +70,12 @@ class ShellActions(
     val wake: (HostProfile) -> Unit,
     val cancelWake: (HostProfile) -> Unit,
     val dismissWake: (HostProfile) -> Unit,
+    /** 这台 SSH 主机的「远端会话」页（tmux / herdr）。 */
+    val muxSessions: (HostProfile) -> Unit,
+    /** 接回这台主机上次用的 tmux / herdr 会话（会话没了就给「新建同名 / 选别的」）。 */
+    val resumeMux: (HostProfile) -> Unit,
+    /** 这台主机记着的上次会话（没有为 null）：主机行据此给「继续 <名>」。 */
+    val lastMux: (HostProfile) -> MuxMemo?,
     val hostLibrary: () -> Unit,
     val keys: () -> Unit,
     val settings: () -> Unit,
@@ -127,6 +134,7 @@ fun TerminalPage(
                     menu = buildList {
                         if (list.size > 1) list.forEachIndexed { i, s -> add(RowAction(tx(R.string.shell_window_n, i + 1, s.displayName)) { actions.openSession(s) }) }
                         add(RowAction(tx(R.string.shell_new_window)) { if (host != null) actions.connect(host) else actions.localShell() })
+                        if (host != null && host.protocol == Protocol.Ssh) add(RowAction(tx(R.string.mux_remote_sessions_menu)) { actions.muxSessions(host) })
                         if (host != null) add(RowAction(tx(R.string.shell_browse_files)) { actions.browseFiles(host) })
                         add(RowAction(tx(if (list.size > 1) R.string.shell_close_all_windows else R.string.close), danger = true) { list.forEach(actions.closeSession) })
                     },
@@ -171,6 +179,8 @@ private fun LiveTerminalRow(s: ActiveSession.Terminal, windows: Int, hostName: S
         append(label)
         if (state == SessionState.Connected) rtt?.let { append(" · ").append(tx(R.string.shell_latency_ms, it)) }
         append(" · ").append(tx(R.string.shell_windows, windows))
+        // 接在 tmux / herdr 会话上：带上是哪个会话
+        s.mux?.let { append(" · ").append(it.kind.title).append(' ').append(it.session) }
     }
     HostRow(
         title = hostName ?: s.displayName, meta = meta, status = dot,
@@ -302,6 +312,9 @@ private fun LazyListScope.hostItems(
                 clickLabel = tx(R.string.connect),
                 menu = hostMenu(h, usage, actions, requestDelete),
                 route = routeChip(h, allHosts),
+                action = if (h.protocol == Protocol.Ssh && live == null) actions.lastMux(h)?.let { m ->
+                    RowAction(tx(R.string.mux_continue, m.session)) { actions.resumeMux(h) }
+                } else null,
             )
             wakeStates[h.id]?.let { st ->
                 WakeStatusBar(
@@ -317,6 +330,7 @@ private fun LazyListScope.hostItems(
 /** 主机的长按菜单（终端页、远控页、主机库共用）。删除只是发起，二次确认由调用方弹。 */
 fun hostMenu(h: HostProfile, usage: HostUsage, actions: ShellActions, requestDelete: (HostProfile) -> Unit): List<RowAction> = buildList {
     add(RowAction(tx(R.string.connect)) { actions.connect(h) })
+    if (h.protocol == Protocol.Ssh) add(RowAction(tx(R.string.mux_remote_sessions_menu)) { actions.muxSessions(h) })
     if (h.protocol == Protocol.Ssh) add(RowAction(tx(R.string.shell_browse_files)) { actions.browseFiles(h) })
     add(RowAction(tx(R.string.edit)) { actions.editHost(h, h.protocol) })
     add(RowAction(tx(R.string.menu_duplicate)) { actions.duplicateHost(h) })

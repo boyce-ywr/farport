@@ -14,7 +14,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
-import org.apache.sshd.client.channel.ChannelShell
+import org.apache.sshd.client.channel.PtyCapableChannelSession
 import org.apache.sshd.client.session.ClientSession
 import org.apache.sshd.common.SshConstants
 import java.io.IOException
@@ -34,6 +34,11 @@ class SshShellSession(
     private val connection: SshConnection,
     private val pingInterval: Duration = Duration.ofSeconds(5),
     private val termType: String = "xterm-256color",
+    /**
+     * 非空：不开登录 shell，而是在带 PTY 的 exec 通道里跑它给出的命令（等同 `ssh -t host 命令`），比如接入远端的
+     * tmux / herdr 会话（命令由 `:core:mux` 生成）。每次连接 / 重连时现取（会话被改名后重连接的是新名字）；命令退出即会话结束。
+     */
+    private val command: (() -> String)? = null,
 ) : ShellSession {
 
     /** M1 的用法：会话独占一条连接。 */
@@ -63,7 +68,7 @@ class SshShellSession(
         Thread(r, "ssh-writer-${target.host}").apply { isDaemon = true }
     }
 
-    private class Connection(val lease: SshConnection.Lease, @Volatile var channel: ChannelShell? = null) {
+    private class Connection(val lease: SshConnection.Lease, @Volatile var channel: PtyCapableChannelSession? = null) {
         val session: ClientSession get() = lease.session
     }
 
@@ -101,7 +106,8 @@ class SshShellSession(
             conn = mine
 
             _state.value = SessionState.Connecting(tx(R.string.ssh_opening_terminal))
-            val channel = session.createShellChannel().apply {
+            val cmd = command?.invoke()
+            val channel = (if (cmd == null) session.createShellChannel() else session.createExecChannel(cmd).apply { isUsePty = true }).apply {
                 ptyType = termType
                 ptyColumns = columns
                 ptyLines = rows
