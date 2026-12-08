@@ -462,4 +462,27 @@
     <string name="hosts_repaired_hint">去掉的地址如果还要用，请另建主机（长按主机 →「复制」，再改地址）。</string>
     <string name="host_keep_first_line">只保留第一行</string>
     <string name="host_address_invalid">%1$s 的地址不对：%2$s请长按主机 →「编辑」改好。</string>
+    <!-- 会话 Tab（docs/design/tabs） -->
+    <string name="tabs_all_sessions">全部会话</string>
+    <string name="tabs_all_sessions_count">全部会话 · %1$d</string>
+    <string name="tabs_new">新建</string>
+    <string name="tabs_current">当前</string>
+    <string name="tabs_group_terminal">终端</string>
+    <string name="tabs_group_remote">远控</string>
+    <string name="tabs_group_files">文件</string>
+    <string name="tabs_close_disconnected">关闭已断开的会话（%1$d）</string>
+    <string name="tabs_menu_reconnect">重新连接</string>
+    <string name="tabs_menu_edit">编辑连接</string>
+    <string name="tabs_menu_copy">复制地址</string>
+    <string name="tabs_menu_close_others">关闭其他会话</string>
+    <string name="tabs_menu_close">关闭</string>
+    <string name="tabs_state_connected">已连接</string>
+    <string name="tabs_state_connecting">连接中</string>
+    <string name="tabs_state_disconnected">已断开</string>
+    <string name="tabs_state_idle">空闲</string>
+    <string name="tabs_address_copied">地址已复制</string>
+    <string name="a11y_session_tab">%1$s，%2$s，%3$s，第 %4$d 个，共 %5$d 个</string>
+    <string name="a11y_all_sessions">全部会话，共 %1$d 个</string>
+    <string name="a11y_close_named">关闭 %1$s</string>
+    <string name="a11y_more_actions">更多操作</string>
 </resources>
