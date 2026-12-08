@@ -485,4 +485,6 @@
     <string name="a11y_all_sessions">全部会话，共 %1$d 个</string>
     <string name="a11y_close_named">关闭 %1$s</string>
     <string name="a11y_more_actions">更多操作</string>
+    <string name="a11y_panel_row">%1$s，%2$s，%3$s</string>
+    <string name="a11y_current_suffix">，当前</string>
 </resources>

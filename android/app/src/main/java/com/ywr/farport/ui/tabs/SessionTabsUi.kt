@@ -28,6 +28,7 @@ import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.BottomSheetDefaults
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -176,9 +177,13 @@ private fun GridIcon(tint: Color) {
 private fun tabDescription(item: TabItem, index: Int, count: Int): String =
     tx(R.string.a11y_session_tab, kindLabel(item.kind), item.name, statusLabel(item.status), index + 1, count)
 
+/** 「关闭 X」的读屏说法。文件位置常和它的终端同名（都叫 prod-web），所以带上类型：「关闭 文件 prod-web」。 */
+private fun closeLabel(item: TabItem): String =
+    tx(R.string.a11y_close_named, if (item.kind == SessionKind.Files) kindLabel(item.kind) + " " + item.name else item.name)
+
 /** 读屏的「关闭」自定义动作：TalkBack 的动作菜单里直接关，不用去找 ×。 */
 private fun closeAction(item: TabItem, actions: TabActions) =
-    CustomAccessibilityAction(tx(R.string.a11y_close_named, item.name)) { actions.onClose(item); true }
+    CustomAccessibilityAction(closeLabel(item)) { actions.onClose(item); true }
 
 /** 长按菜单：按 [TabMenus.items] 出项，「关闭」用错误色。 */
 @Composable
@@ -208,10 +213,12 @@ fun SessionStrip(items: List<TabItem>, activeId: String?, actions: TabActions, m
     if (!TabMetrics.showStrip(items.size)) return
     val scheme = MaterialTheme.colorScheme
     BoxWithConstraints(modifier.fillMaxWidth().background(scheme.surface)) {
-        val overflow = TabMetrics.overflows(maxWidth.value.toInt(), items.size)
+        val scroll = rememberScrollState()
+        // 按最小宽估算（量出来之前的第一帧就对）+ 实际量出来要横滑（名字长时第 3 个就可能放不下）
+        val overflow = TabMetrics.overflows(maxWidth.value.toInt(), items.size) || scroll.maxValue > 0
         Column {
             Row(Modifier.fillMaxWidth().height(TabMetrics.STRIP_HEIGHT.dp), verticalAlignment = Alignment.CenterVertically) {
-                Row(Modifier.weight(1f).horizontalScroll(rememberScrollState())) {
+                Row(Modifier.weight(1f).horizontalScroll(scroll)) {
                     items.forEachIndexed { i, item ->
                         key(item.id) { StripTab(item, i, items.size, item.id == activeId, actions) }
                     }
@@ -277,7 +284,7 @@ private fun StripTab(item: TabItem, index: Int, count: Int, active: Boolean, act
 /** 选中标签 / 左栏选中行 / 面板行尾的 ×：48×48dp 的点击区。 */
 @Composable
 private fun CloseBox(item: TabItem, actions: TabActions) {
-    val label = tx(R.string.a11y_close_named, item.name)
+    val label = closeLabel(item)
     Box(
         Modifier
             .size(MinTouch)
@@ -455,6 +462,8 @@ fun AllSessionsSheet(
         sheetMaxWidth = 640.dp,
         containerColor = scheme.surface,
         shape = RoundedCornerShape(topStart = Ui.RadiusLarge, topEnd = Ui.RadiusLarge),
+        // 拖动条只是个视觉提示（收起靠返回键 / 点遮罩），不让读屏念 Material 自带的英文「Drag handle」
+        dragHandle = { BottomSheetDefaults.DragHandle(Modifier.clearAndSetSemantics { }) },
     ) {
         Column(Modifier.fillMaxWidth().navigationBarsPadding()) {
             Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 8.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -522,8 +531,8 @@ private fun PanelRow(item: TabItem, current: Boolean, sessionCount: Int, actions
                 )
                 .semantics {
                     selected = current
-                    contentDescription = listOf(kindLabel(item.kind), item.name, statusLabel(item.status)).joinToString(", ") +
-                        if (current) ", " + tx(R.string.tabs_current) else ""
+                    contentDescription = tx(R.string.a11y_panel_row, kindLabel(item.kind), item.name, statusLabel(item.status)) +
+                        if (current) tx(R.string.a11y_current_suffix) else ""
                     customActions = listOf(closeAction(item, actions))
                 }
                 .padding(start = 12.dp),

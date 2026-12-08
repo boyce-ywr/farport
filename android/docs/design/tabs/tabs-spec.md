@@ -129,7 +129,7 @@
 - 只在会话数 ≥ 2 时出现（一个会话时不占高度，同现状）。
 - 标签区可横向滚动；**切换后自动把选中标签滚进可视区**（`animateScrollToItem`，系统默认曲线，不做额外动效）。
 - 溢出判断 `TabOverflow.overflows(stripWidthDp, count)`：可用宽 = 条宽 − 52dp；每个标签按最小宽 88dp 计；`count × 88 > 可用宽` 即溢出。360dp 手机上 **3 个以内不溢出，第 4 个起溢出**。
-- 溢出时：「全部会话」数字变 `primary` 色（提示还有看不到的），读屏文案不变。
+- 溢出时：「全部会话」数字变 `primary` 色（提示还有看不到的），读屏文案不变。判定 = 上面的最小宽估算 **或** 实际量出来需要横滑（名字长时 3 个也可能放不下；估算保证量出来之前的第一帧就对）。
 
 ### 平板 / 横屏
 
@@ -166,3 +166,31 @@
 - 溢出阈值（360dp：3 个不溢出、4 个溢出；600dp 以上走左栏）
 - 面板排序（分组顺序、组内 MRU、未使用过的排后）与选中
 - 长按菜单项（已断开才有「重新连接」、无主机没有「编辑 / 复制」、单会话没有「关闭其他」）
+
+## 实现与靶机实测（redroid `127.0.0.1:5582`，1080×2400 @ 420dpi = 411dp 宽，中文界面）
+
+代码：`app/src/main/java/com/ywr/farport/ui/tabs/`（`TabModel.kt` 纯逻辑、`SessionTabsUi.kt` 标签条 / 左栏 / 面板、`SessionTabItems.kt` 会话 → 标签），
+`MainActivity.kt` 只做接线：关闭一律调 `fix/close-session` 的 `closeSession()`（文件位置调 `closeLocation()`），
+「关闭其他 / 关闭已断开的」把正看着的会话放最后关，避开 `CloseGuard` 的连点保护。
+
+会话：prod-web（SSH → waypoint-rig，已连接）、本地 shell（已连接）、nas（SSH，`nas.lan` 解析失败 → 已断开）、
+Mac mini（VNC → 10.255.255.1，连接中 / 超时断开）；文件页开着 prod-web 的 SFTP。
+
+| 截图 | 内容 |
+| --- | --- |
+| `shots/01-two-sessions-dark.png` | 2 个会话：选中标签接进终端底色 + 2dp 下划线 + ×；会话头标题是名字、前面是同一个类型图标 + 状态标记 |
+| `shots/02-four-sessions-overflow-dark.png` | 4 个会话：第 4 个露出半个、可横滑；「全部会话 4」变强调色；nas 的 × 标记 |
+| `shots/03-long-press-menu-dark.png` | 长按 nas（已断开、有主机）：重新连接 / 编辑连接 / 复制地址 / 关闭其他会话 / 关闭 |
+| `shots/04-all-sessions-panel-dark.png` | 面板：终端 → 远控 → 文件分组、组内最近使用在前；当前行高亮 + 「当前」；四种状态同屏（● × ◉ ○）；底部「关闭已断开的会话（1）」 |
+| `shots/05-landscape-rail-dark.png` | 横屏（≥ 600dp）：同一套标签竖排贴左栏，选中行左侧 3dp 竖条 + × |
+| `shots/06-four-sessions-light.png`、`07-all-sessions-panel-light.png` | 浅色 token 下的同两屏 |
+
+实测的关闭路径（读屏文本核对）：面板「关闭已断开的会话（2）」→ nas、Mac mini 关掉，当前会话不动；
+面板里关当前的 prod-web → 切到最近用过的「本地 shell」；剩一个会话时标签条消失；关掉最后一个 → 回终端列表页。
+同主机开两个本地 shell → 「本地 shell」「本地 shell 2」。
+
+已知限制：
+
+- 面板遮罩的读屏动作「Close sheet」是 Material 自带文案，没跟应用内语言走（系统为英文、应用选中文时会念英文）；拖动条已对读屏隐藏。
+- nas 的断开原因是 MINA 原文（`DefaultConnectFuture[…]: Failed (UnresolvedAddressException)`），属于 `core/ssh` 的报错文案，不在本次范围。
+- 远控会话仍是沉浸式全屏，不显示标签条（沿用 D17）；从远控回来走返回键 → 列表页，或开着的终端会话里的标签。

@@ -485,4 +485,6 @@
     <string name="a11y_all_sessions">All sessions, %1$d open</string>
     <string name="a11y_close_named">Close %1$s</string>
     <string name="a11y_more_actions">More actions</string>
+    <string name="a11y_panel_row">%1$s, %2$s, %3$s</string>
+    <string name="a11y_current_suffix">, current</string>
 </resources>
