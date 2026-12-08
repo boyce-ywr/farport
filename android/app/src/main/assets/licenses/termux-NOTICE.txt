@@ -1,0 +1,16 @@
+Waypoint — fork of termux/termux-app `terminal-emulator`
+
+This product includes software developed by the Termux project
+(https://github.com/termux/termux-app), module `terminal-emulator`,
+which is licensed under the Apache License, Version 2.0 (see LICENSE).
+
+The `terminal-emulator` module is itself based on code from
+Jack Palevich's "Terminal Emulator for Android"
+(https://github.com/jackpal/Android-Terminal-Emulator), Apache License 2.0.
+
+Upstream repository license statement (for the whole termux-app repository,
+including the Apache-2.0 exception for this module) is kept verbatim in
+UPSTREAM-LICENSE.md. Only the `terminal-emulator` module is included here;
+no GPLv3 code from termux-app is part of this directory.
+
+Modifications by the Waypoint project are listed in FORK.md.

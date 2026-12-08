@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="base_proxy_unreachable">连不上代理 %1$s:%2$s（%3$s）</string>
+    <string name="base_proxy_closed">代理 %1$s:%2$s 在握手时断开了连接</string>
+    <string name="base_proxy_not_socks5">%1$s:%2$s 不是 SOCKS5 代理</string>
+    <string name="base_proxy_auth_required">代理要求认证，暂不支持</string>
+    <string name="base_proxy_socks_failed">SOCKS5 代理连不上 %1$s:%2$s：%3$s</string>
+    <string name="base_proxy_http_failed">HTTP 代理拒绝了到 %1$s:%2$s 的 CONNECT：%3$s</string>
+    <string name="base_proxy_not_http">%1$s:%2$s 不是 HTTP 代理</string>
+    <string name="base_proxy_host_too_long">主机名太长，SOCKS5 放不下</string>
+    <string name="base_socks_general_failure">一般性失败</string>
+    <string name="base_socks_not_allowed">代理的规则不允许</string>
+    <string name="base_socks_network_unreachable">网络不可达</string>
+    <string name="base_socks_host_unreachable">主机不可达</string>
+    <string name="base_socks_refused">连接被拒绝</string>
+    <string name="base_socks_ttl_expired">超时（TTL 耗尽）</string>
+    <string name="base_socks_command_unsupported">不支持的命令</string>
+    <string name="base_socks_address_unsupported">不支持的地址类型</string>
+    <string name="base_socks_unknown">错误码 %1$s</string>
+</resources>

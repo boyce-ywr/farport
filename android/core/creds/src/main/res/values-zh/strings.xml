@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="creds_this_credential_uses_the_biometric_lock">这条凭据用了生物识别锁，但当前环境没有对应的主密钥：%1$s</string>
+    <string name="creds_unrecognised_credential_format">凭据格式不认识：%1$s</string>
+    <string name="creds_failed_to_encrypt_credential">加密凭据失败：%1$s</string>
+    <string name="creds_credential_is_corrupted">凭据已损坏：%1$s</string>
+    <string name="creds_failed_to_decrypt_credential_tampered_with">解密凭据失败（被篡改或主密钥已失效）：%1$s</string>
+    <string name="creds_the_biometric_lock_isn_t_supported">当前环境不支持生物识别锁</string>
+    <string name="creds_credential_ids_may_only_contain_letters">凭据 id 只允许字母数字和 -_.：%1$s</string>
+    <string name="creds_failed_to_create_the_protected_master">创建受保护的主密钥失败：设备需要先设置锁屏（密码 / 图案 / PIN）</string>
+    <string name="creds_failed_to_create_the_master_key">创建主密钥失败</string>
+    <string name="creds_verify_your_identity_before_using_this">需要先验证身份才能使用这条凭据：%1$s</string>
+    <string name="creds_can_t_create_the_credential_directory">无法创建凭据目录：%1$s</string>
+    <string name="creds_failed_to_write_credential">写入凭据失败：%1$s</string>
+</resources>

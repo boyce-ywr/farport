@@ -1,0 +1,141 @@
+package com.ywr.waypoint.data
+
+import com.ywr.waypoint.core.base.ProxyConfig
+import com.ywr.waypoint.core.base.ProxyType
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+/** 设置项持久化：写进去、换一个 Settings 实例（= 进程重启）读回来；非法值回落默认。 */
+class SettingsTest {
+    private val store = MemoryStore()
+
+    private fun reopen() = Settings(store)
+
+    @Test fun `出厂默认值`() {
+        val s = reopen()
+        assertEquals(ThemeMode.System, s.theme)
+        assertEquals("system", s.language)
+        assertEquals(MonoFont.System, s.monoFont)
+        assertEquals(13f, s.fontSizeSp, 0f)
+        assertEquals(50_000, s.scrollbackRows)
+        assertEquals("/system/bin/sh", s.localShell)
+        assertEquals("D14：RDP 默认画质是低", "Low", s.rdpDefaultQuality)
+        assertEquals(ProxyConfig.NONE, s.proxy)
+        assertFalse(s.proxy.enabled)
+        assertFalse(s.biometricLock)
+        assertFalse(s.onboardingDone)
+        assertTrue("没改过的设置不落盘", store.map.isEmpty())
+    }
+
+    @Test fun `每一项写入后重开都还在`() {
+        reopen().apply {
+            theme = ThemeMode.Light
+            language = "en"
+            monoFont = MonoFont.Custom
+            customFontName = "JetBrainsMono-Regular.ttf"
+            fontSizeSp = 17f
+            scrollbackRows = 200_000
+            localShell = "/system/xbin/bash"
+            rdpDefaultQuality = "High"
+            proxyType = ProxyType.Socks5
+            proxyHost = "10.0.0.2"
+            proxyPort = 1080
+            proxyBypassLocal = false
+            biometricLock = true
+            storagePromptDismissed = true
+            onboardingDone = true
+        }
+        val s = reopen()
+        assertEquals(ThemeMode.Light, s.theme)
+        assertEquals("en", s.language)
+        assertEquals(MonoFont.Custom, s.monoFont)
+        assertEquals("JetBrainsMono-Regular.ttf", s.customFontName)
+        assertEquals(17f, s.fontSizeSp, 0f)
+        assertEquals(200_000, s.scrollbackRows)
+        assertEquals("/system/xbin/bash", s.localShell)
+        assertEquals("High", s.rdpDefaultQuality)
+        assertEquals(ProxyConfig(ProxyType.Socks5, "10.0.0.2", 1080, bypassLocal = false), s.proxy)
+        assertTrue(s.proxy.enabled)
+        assertTrue(s.biometricLock)
+        assertTrue(s.storagePromptDismissed)
+        assertTrue(s.onboardingDone)
+    }
+
+    @Test fun `写入立刻对同一个实例可见（界面靠它重组）`() {
+        val s = reopen()
+        s.theme = ThemeMode.Dark
+        assertEquals(ThemeMode.Dark, s.theme)
+        s.proxyType = ProxyType.Http
+        s.proxyHost = " proxy.example "
+        s.proxyPort = 8080
+        assertEquals(ProxyConfig(ProxyType.Http, "proxy.example", 8080), s.proxy)
+    }
+
+    @Test fun `越界的值被钳到合法范围`() {
+        val s = reopen()
+        s.fontSizeSp = 99f
+        assertEquals(28f, s.fontSizeSp, 0f)
+        assertEquals(28f, reopen().fontSizeSp, 0f)
+        s.fontSizeSp = 1f
+        assertEquals(8f, s.fontSizeSp, 0f)
+        s.scrollbackRows = 12_345
+        assertEquals("不在可选项里的行数回落默认", 50_000, s.scrollbackRows)
+        s.proxyPort = 70_000
+        assertEquals(0, s.proxyPort)
+        s.localShell = "bash"
+        assertEquals("不是绝对路径的 shell 回落默认", "/system/bin/sh", s.localShell)
+        s.rdpDefaultQuality = "Ultra"
+        assertEquals("Low", s.rdpDefaultQuality)
+        s.language = "fr"
+        assertEquals("system", s.language)
+    }
+
+    @Test fun `存量里的脏数据不会让应用起不来`() {
+        store.map.putAll(
+            mapOf(
+                "theme" to "Sepia", "language" to "", "mono_font" to "Comic", "font_size" to "big",
+                "scrollback" to "-1", "local_shell" to "", "rdp_quality" to "", "proxy_type" to "Tor",
+                "proxy_port" to "abc", "proxy_bypass_lan" to "maybe", "biometric_lock" to "1",
+            ),
+        )
+        val s = reopen()
+        assertEquals(ThemeMode.System, s.theme)
+        assertEquals("system", s.language)
+        assertEquals(MonoFont.System, s.monoFont)
+        assertEquals(13f, s.fontSizeSp, 0f)
+        assertEquals(50_000, s.scrollbackRows)
+        assertEquals("/system/bin/sh", s.localShell)
+        assertEquals("Low", s.rdpDefaultQuality)
+        assertEquals(ProxyType.None, s.proxyType)
+        assertEquals(0, s.proxyPort)
+        assertTrue(s.proxyBypassLocal)
+        assertFalse(s.biometricLock)
+    }
+
+    @Test fun `M3 存下来的旧设置照样认`() {
+        // PrefsStore 把旧的 float / int / boolean 值按字符串读出来，就是这个样子
+        store.map.putAll(mapOf("font_size" to "15.0", "scrollback" to "100000", "biometric_lock" to "true", "storage_prompt_dismissed" to "true"))
+        val s = reopen()
+        assertEquals(15f, s.fontSizeSp, 0f)
+        assertEquals(100_000, s.scrollbackRows)
+        assertTrue(s.biometricLock)
+        assertTrue(s.storagePromptDismissed)
+    }
+
+    @Test fun `RDP 画质：连接没选过就跟随设置里的默认，选过的不受影响`() {
+        val unset = RemoteOptions()
+        assertEquals("Low", unset.effectiveQuality(Protocol.Rdp, rdpDefault = "Low"))
+        assertEquals("High", unset.effectiveQuality(Protocol.Rdp, rdpDefault = "High"))
+        assertEquals("Low", RemoteOptions(quality = "Low").effectiveQuality(Protocol.Rdp, rdpDefault = "High"))
+        assertEquals("High", RemoteOptions(quality = "High").effectiveQuality(Protocol.Rdp, rdpDefault = "Low"))
+        // 远控 v2：RDP 也有四档（低 / 中 / 高 / 4K），选过的原样生效；不认识的值按没选过处理
+        assertEquals("Medium", RemoteOptions(quality = "Medium").effectiveQuality(Protocol.Rdp, rdpDefault = "High"))
+        assertEquals("Ultra", RemoteOptions(quality = "Ultra").effectiveQuality(Protocol.Rdp))
+        assertEquals("Low", RemoteOptions(quality = "bogus").effectiveQuality(Protocol.Rdp))
+        assertEquals("M3 的「无损」= 4K 档", "Ultra", RemoteOptions(quality = "Lossless").effectiveQuality(Protocol.Vnc))
+        assertEquals("VNC 不看 RDP 的默认值", "High", unset.effectiveQuality(Protocol.Vnc, rdpDefault = "Low"))
+        assertEquals("Medium", RemoteOptions(quality = "Medium").effectiveQuality(Protocol.Vnc))
+    }
+}

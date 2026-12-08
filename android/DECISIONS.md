@@ -1,0 +1,119 @@
+# 技术决策记录（DECISIONS）
+
+按决策顺序记录，新决策追加在下面。每条写「决定 / 理由 / 后果」。
+
+## D1 只做四项功能，砍掉 Haven 的重家伙
+
+决定：v1 只做 SSH 终端、VNC/RDP 远控、密钥管理、文件管理（含内置预览）。
+
+理由：Haven 266 MB 的体积主要来自 proot + UML rootfs（2 GB ext4）+ QEMU + onnxruntime OCR，这些与「管别的机器」无关；我们的体积红线是 15 MB。
+
+后果：APK 体积可控、可维护；将来若真要本地 Linux 子系统，另开项目。
+
+## D2 自用侧载，不上 Google Play
+
+决定：自己 keystore 签名，直接分发 APK。
+
+理由：`MANAGE_EXTERNAL_STORAGE`（全盘文件浏览）与 `REQUEST_INSTALL_PACKAGES`（APK 直接安装）在 Play 审核上都会被卡，而这两条正是「文件管理足够强大」的前提。
+
+## D3 命名
+
+决定：英文名 Waypoint，中文名「航点」，包名 `com.ywr.waypoint`。
+
+理由：不寄生 Haven 的命名；Waypoint 直指「多个目的地 / 路径点」。
+
+## D4 技术栈
+
+决定：Kotlin + Jetpack Compose（Material3），单 `:app` 起步，按功能再拆模块；minSdk 26，compileSdk 37，targetSdk 36，只出 `arm64-v8a`。
+
+已在本机验证的组合：**AGP 9.4.1 + Kotlin(内置) + compose 插件 2.4.21 + Gradle 9.8.0 + compose-bom 2026.09.00**。
+
+后果：AGP 9 自带 Kotlin 支持，**不要**再显式加 `org.jetbrains.kotlin.android`（会 BaseExtension 强转失败）；compose-bom 2026.09 要求 compileSdk ≥ 37。
+
+## D5 终端 = fork Termux terminal-emulator
+
+决定：终端解析层用 Termux 的 `terminal-emulator`（Apache-2.0，需保留 NOTICE），渲染、键盘、手势、剪贴板自己写。
+
+理由：VT100/xterm 解析（256 色/真色、备用屏、鼠标事件、滚动区）是最脏最难自写对的部分，已被验证多年；自研解析风险高、收益低。
+
+## D6 SSH = Apache MINA sshd
+
+决定：SSH/SFTP/端口转发用 Apache MINA sshd；密钥解析收口到自己的 `CredentialStore`，便于以后更换实现。
+
+理由：纯 Java、SFTP 与端口转发自带、Android 上有成熟用法。代价是需处理 BouncyCastle 与 ed25519/PPK 格式。
+
+## D7 VNC 自研 RFB，RDP 用 FreeRDP
+
+决定：VNC 纯 Kotlin 实现 RFB（Raw/CopyRect/ZRLE/Tight、VNC 密码、**ARD type 30**）；RDP 用 FreeRDP 3.x 走 NDK/JNI，且排到 M3。
+
+理由：必须能连 macOS 的「屏幕共享」（它不是普通 VNC 密码，而是苹果私有的 ARD 认证），第三方封装库大多不支持；RFB 协议简单，自研可控、无 so 体积。RDP 要 NLA/CredSSP 稳定，只 FreeRDP 靠谱，但交叉编译是硬活，所以放后面并把产物做成可选下载。
+
+## D8 文件后端抽象
+
+决定：`FileBackend` 接口 + 三个实现（本地直读、SAF、SFTP）+ 一个「SSH 执行」辅助通道；SMB/WebDAV 只留位不实现。
+
+## D9 凭据存储
+
+决定：Android Keystore 存一把主密钥，私钥/密码以 AES-GCM 密文落库（不落明文文件），解锁可挂生物识别；导出私钥二次确认。
+
+## D10 性能与体积红线（写进每个 worker 的验收）
+
+- release APK ≤ 15 MB（arm64 单 ABI、R8、资源压缩；FreeRDP 另做按需下载）
+- 中端机冷启动到可用界面 ≤ 700 ms
+- 终端：10 万行 scrollback 滚动不掉帧；本机 SSH 按键到回显 ≤ 30 ms
+- 远控：1080p@30fps 稳定，内存峰值 ≤ 300 MB
+- 文件列表：1 万条目首屏 ≤ 300 ms，滚动 60fps；50 MB 文本预览不 OOM
+
+超线必须说明原因并由 owner 裁决。
+
+## D11 设计基线
+
+决定：A「矿物」的密度 + C「纸感」的排版温度——深色为主、单一琥珀强调色、高信息密度列表、圆角借 C、等宽字体只用于终端/代码/地址；浅色主题同样做（一套 token）。
+
+不采用 D「景深」的毛玻璃：与性能红线冲突，只在空态/启动页小面积使用。
+
+## D12 不做 Shizuku
+
+决定：不留 Shizuku 依赖，只保留 `ShellBridge` 抽象；将来要 `/Android/data` 级访问时再作为可选增强。
+
+理由：Shizuku 只给 shell(uid 2000) 权限，收益仅限别的应用私有目录，代价是用户要装第二个 App + 无线调试配对，且它一挂文件管理就残废。
+## D13 M2 追加的决策（M2 交付时确认）
+
+- **SAF 不进 300 ms 红线**：SAF 授权目录 1 万条目约 1.05 s，这是系统文档提供方的固有开销，不是我们的实现问题。红线只约束「本机直读」与「SFTP」，SAF 目标是 ≤ 1.5 s。
+- **保留 `QUERY_ALL_PACKAGES`**：仅用于 APK 详情页比对「已装版本/覆盖安装」。本项目侧载分发，不涉及 Play 的该权限审核；仍然只读包元数据，不上传。
+- **加密 PPK v3 不支持**：导入加密 PPK v3 时明确报错并提示改用 OpenSSH/PEM；不静默失败。
+- **SSH 连接共享**：SFTP 与终端复用同一条 `SshConnection`（M1 的 `SshShellSession` 构造函数与测试未变），不再为 SFTP 单独建连。
+- **SAF 后端用 `DocumentsContract`** 而非 `DocumentFile`（性能原因），`DocumentFile` 只保留兼容路径。
+- 已知待真机复测：真实刷新率下的按键延迟、滚动惯性、远控帧率——redroid 只有 15 Hz。
+
+## D14 M3 追加的决策
+
+- **RDP 的 `libwaypoint-rdp.so` 默认随 release 打包**（arm64-v8a，压缩存放；整包约 5.12 MB）。仓库是 private，「启动时下载组件」这条路不成立，而 15 MB 红线还有大量余量。组件包导入保留为「不重装 APK 就换 so」的覆盖路径，首次连接不再索要安装。
+- **RDP 画质默认「低」**（16 位色、不开 GFX）：1080p 峰值 PSS 218 MB，在红线内；高画质（RDPGFX）实测 326–330 MB，因此 D10 的内存口径改为——VNC 与 RDP 低画质 ≤ 300 MB，RDP 高画质放宽到 350 MB 且必须真机复核，选高画质时给用户提示。
+- VNC 1080p 峰值 PSS 211 MB。
+- 仍未验证（等条件）：ARD（需要真 macOS）、VeNCrypt/Tight 对真实服务端、真实 Windows RDP、arm64 so 在真机上、剪贴板端到端、多点手势、真机 30fps。
+
+## D15 远控体验基线：对标网易 UU 远程
+
+owner 要求 VNC/RDP 的操作体验对齐 UU 远程。UU 的关键卖点（官网与用户反馈）：4K/高刷、按键映射（手机远控打游戏）、外接键鼠与 Magic Keyboard、跨设备文件传输、远程开机、包体小、**即装即用不用配网络**。
+
+Waypoint 对标的落法（`docs/ux-remote.md` 为实施清单）：
+- 连接：三段进度（协商→认证→首帧）+ 具体失败原因 + 指数退避自动重连，3 步内能连上
+- 画质：低/中/高/4K × 30/60fps + **按 RTT/解码耗时/丢帧自适应**，统计浮层显示 FPS/RTT/带宽/解码/丢帧
+- 输入：**触摸板模式（相对移动+加速曲线）为默认**，另有直接触摸模式；滚轮惯性、双指滚动、长按右键、三指手势、完整外接键鼠、`Ctrl+Alt+Del` 发送
+- 会话内：可拖动悬浮球 → 工具条，沉浸横屏避刘海，前台服务保活，网络切换自动恢复
+- P2：按键映射 profile（游戏）、Wake-on-LAN、多显示器切换、会话内文件传输
+
+**明确不做（与 UU 的本质差距）**：我们不提供打洞/中继服务。UU 的「异地即装即用」依赖它自己的服务器网络，我们只有直连 + SSH 隧道/端口转发 + （P2 的）WOL。要补这一块得自建中继，属独立立项，不混进本次打磨。
+
+### D15 补充（owner 拍板）
+
+**不做打洞/中继服务**：异地访问只靠「直连 + SSH 隧道/端口转发」，避免自建服务器的运维与成本。
+**Wake-on-LAN 提升为必做项**（原 P2 → P1 尾）：连接卡片上对离线主机提供「唤醒」动作，配置里存 MAC 地址与广播地址/端口，支持经 SSH 隧道到内网网关发魔术包；发完给「已发送，等待开机」的状态与超时提示。
+
+## D16 M4 打磨的取舍（owner 授权我裁决，均已确认）
+
+- **默认资源用英文**（`values/` 英文，`values-zh/` 中文），应用内可切换；这样非中文环境默认不出现乱码式中文。
+- **RDP 画质新增「跟随设置」档**，与设置页的默认画质联动，避免两处配置打架。
+- **新增 `REQUEST_IGNORE_BATTERY_OPTIMIZATIONS`**：远控与终端会话要在后台存活，侧载分发不涉及 Play 对该权限的审核；只在首次启动引导里请求，用户可拒。
+- **v1 代理不支持用户名/密码认证**（只支持无认证的 SOCKS5/HTTP），文档里写明；后续要支持再加凭据输入与 Keystore 存储。

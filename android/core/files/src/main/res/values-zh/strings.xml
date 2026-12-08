@@ -1,0 +1,55 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="files_a_folder_can_t_be_copied">不能把文件夹复制到它自己里面</string>
+    <string name="files_a_folder_can_t_be_moved">不能把文件夹移动到它自己里面</string>
+    <string name="files_not_found">不存在：%1$s</string>
+    <string name="files_permission_denied">没有权限：%1$s</string>
+    <string name="files_an_item_with_this_name_already">已存在同名项：%1$s</string>
+    <string name="files_this_location_doesn_t_support">这个位置不支持%1$s</string>
+    <string name="files_cancelled">已取消</string>
+    <string name="files_backend_local">本机</string>
+    <string name="files_backend_saf">目录授权</string>
+    <string name="files_kind_folder">文件夹</string>
+    <string name="files_kind_text">文本</string>
+    <string name="files_kind_code">代码</string>
+    <string name="files_kind_image">图片</string>
+    <string name="files_kind_video">视频</string>
+    <string name="files_kind_audio">音频</string>
+    <string name="files_kind_apk">安装包</string>
+    <string name="files_kind_archive">压缩包</string>
+    <string name="files_kind_unknown">未知类型</string>
+    <string name="files_sort_name">名称</string>
+    <string name="files_sort_size">大小</string>
+    <string name="files_sort_time">修改时间</string>
+    <string name="files_sort_type">类型</string>
+    <string name="files_the_folder_can_t_be_copied">不能把文件夹「%1$s」复制到它自己里面</string>
+    <string name="files_the_folder_can_t_be_moved">不能把文件夹「%1$s」移动到它自己里面</string>
+    <string name="files_device_storage">本机存储</string>
+    <string name="files_this_is_a_folder_and_can">是文件夹，不能写入：%1$s</string>
+    <string name="files_the_root_directory_can_t_be">不能删除根目录</string>
+    <string name="files_invalid_name">名字不合法：%1$s</string>
+    <string name="files_the_root_directory_can_t_be_2">根目录不能改名</string>
+    <string name="files_not_a_folder">不是文件夹：%1$s</string>
+    <string name="files_illegal_file_name">非法文件名：%1$s</string>
+    <string name="files_unnamed">(未命名)</string>
+    <string name="files_the_root_directory_can_t_be_3">不能写根目录</string>
+    <string name="files_the_granted_root_folder_can_t">不能删除授权的根目录</string>
+    <string name="files_the_granted_root_folder_can_t_2">授权的根目录不能改名</string>
+    <string name="files_this_operation">这个操作</string>
+    <string name="files_the_document_provider_reported_an_error">文档提供方出错</string>
+    <string name="files_the_document_provider_refused_this_operation">文档提供方拒绝了这个操作</string>
+    <string name="files_saf_display_name">授权目录</string>
+    <string name="files_the_document_provider_didn_t_respond">文档提供方没有响应</string>
+    <string name="files_failed_to_create">创建失败：%1$s</string>
+    <string name="files_this_location_has_been_closed">这个位置已关闭</string>
+    <string name="files_connection_failed">连接失败</string>
+    <string name="files_opening_sftp">打开 SFTP</string>
+    <string name="files_the_server_doesn_t_have_the">服务器没有开启 SFTP 子系统，或拒绝了请求：%1$s</string>
+    <string name="files_sftp_connection_lost">SFTP 连接中断：%1$s</string>
+    <string name="files_the_server_refused_the_operation">服务器拒绝了操作（%1$s）：%2$s</string>
+    <string name="files_not_a_valid_zip_file">不是有效的 zip 文件：%1$s</string>
+    <!-- 日期写法（java.time 的 pattern）：月份名由 locale 给，24 小时制 -->
+    <string name="files_fmt_time_this_year" translatable="false">MM-dd HH:mm</string>
+    <string name="files_fmt_time_other_year" translatable="false">yyyy-MM-dd</string>
+    <string name="files_fmt_time_full" translatable="false">yyyy-MM-dd HH:mm:ss</string>
+</resources>

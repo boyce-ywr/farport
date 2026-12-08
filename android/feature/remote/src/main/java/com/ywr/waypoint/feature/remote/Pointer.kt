@@ -1,0 +1,231 @@
+package com.ywr.waypoint.feature.remote
+
+import com.ywr.waypoint.core.base.tx
+
+import kotlin.math.abs
+import kotlin.math.exp
+import kotlin.math.hypot
+import kotlin.math.roundToInt
+
+/** 触摸怎么变成远端指针。 */
+enum class PointerMode(private val labelRes: Int) {
+    /** 单指滑动 = 相对移动指针（带加速），轻点 = 在指针处单击。手感接近笔记本触摸板 / 主流远控 App。默认。 */
+    Trackpad(R.string.remote_pointer_trackpad),
+
+    /** 点哪儿就点哪儿；单指拖动 = 按住左键拖。 */
+    Direct(R.string.remote_pointer_direct),
+    ;
+
+    val label: String get() = tx(labelRes)
+}
+
+/**
+ * 触摸板模式的换算：手指在屏幕上移动的像素 → 远端指针移动的像素。纯计算，单测覆盖。
+ *
+ * - 先把屏幕像素换成「屏幕上看起来移动了多少」的远端像素：除以视口缩放 [scale]（适应模式下 1080p 缩到 0.5 倍时，
+ *   手指走 100 px，指针在屏幕上也走 100 px，即远端 200 px）
+ * - 再乘加速增益 [gain]：慢速精确（1.0 倍）、快速长距离（最多 [MAX_GAIN] 倍），中间按速度线性过渡
+ */
+object TrackpadMath {
+    /** 低于这个速度（dp/ms）不加速：精确点按小目标。 */
+    const val SLOW_DP_PER_MS = 0.15f
+
+    /** 高于这个速度达到最大增益。 */
+    const val FAST_DP_PER_MS = 1.6f
+    const val MAX_GAIN = 2.8f
+
+    fun gain(speedDpPerMs: Float): Float = when {
+        speedDpPerMs <= SLOW_DP_PER_MS -> 1f
+        speedDpPerMs >= FAST_DP_PER_MS -> MAX_GAIN
+        else -> 1f + (MAX_GAIN - 1f) * (speedDpPerMs - SLOW_DP_PER_MS) / (FAST_DP_PER_MS - SLOW_DP_PER_MS)
+    }
+
+    /**
+     * 一次 MOVE 的换算：[dx]/[dy] 屏幕像素、[dtMs] 距上一次的毫秒数、[density] 屏幕密度、[scale] 视口缩放。
+     * 返回远端像素的位移（浮点，由调用方累积，避免慢速时小数被截掉走不动）。
+     */
+    fun delta(dx: Float, dy: Float, dtMs: Float, density: Float, scale: Float): Pair<Float, Float> {
+        val distDp = hypot(dx, dy) / density
+        val speed = if (dtMs <= 0f) 0f else distDp / dtMs
+        val g = gain(speed) / scale.coerceAtLeast(0.01f)
+        return dx * g to dy * g
+    }
+}
+
+/** 触摸板模式下的远端指针位置（远端像素，浮点累积；输出时取整并钳在帧缓冲内）。 */
+class TrackpadCursor {
+    var x = 0f
+        private set
+    var y = 0f
+        private set
+    private var w = 0
+    private var h = 0
+
+    /** 帧缓冲尺寸变了（连上 / 远端改分辨率）：第一次放在中间，之后按比例保持。 */
+    fun setBounds(width: Int, height: Int) {
+        if (width == w && height == h) return
+        if (w <= 0 || h <= 0) {
+            x = width / 2f
+            y = height / 2f
+        } else {
+            x = x * width / w
+            y = y * height / h
+        }
+        w = width
+        h = height
+        clamp()
+    }
+
+    fun moveBy(dx: Float, dy: Float) {
+        x += dx
+        y += dy
+        clamp()
+    }
+
+    fun moveTo(nx: Float, ny: Float) {
+        x = nx
+        y = ny
+        clamp()
+    }
+
+    val ix: Int get() = x.toInt().coerceIn(0, (w - 1).coerceAtLeast(0))
+    val iy: Int get() = y.toInt().coerceIn(0, (h - 1).coerceAtLeast(0))
+
+    private fun clamp() {
+        x = x.coerceIn(0f, (w - 1).coerceAtLeast(0).toFloat())
+        y = y.coerceIn(0f, (h - 1).coerceAtLeast(0).toFloat())
+    }
+}
+
+/**
+ * 滚动距离 → 滚轮格数。远端只认整格，累积不足一格的余数，方向反转时清掉余数（不然反向要先「还债」）。
+ */
+class WheelAccumulator(private val stepPx: Float) {
+    private var acc = 0f
+
+    /** 加 [d] 像素（正 = 手指向下 = 内容向上 = 滚轮向上，和触摸板「自然滚动」一致）；返回这次要发的格数（正 = 向上）。 */
+    fun add(d: Float): Int {
+        if (d != 0f && acc != 0f && (d > 0) != (acc > 0)) acc = 0f
+        acc += d
+        val n = (acc / stepPx).toInt()
+        acc -= n * stepPx
+        return n
+    }
+
+    fun reset() {
+        acc = 0f
+    }
+}
+
+/**
+ * 滚动惯性：手指离开时的速度按指数衰减（摩擦），逐帧给出这一帧走过的距离。纯计算，单测覆盖。
+ *
+ * 速度 v(t) = v0·e^(-t/τ)；τ = [timeConstantMs]。速度低于 [stopPxPerMs] 停止。
+ * 起始速度低于 [minStartPxPerMs] 不启动（慢慢拖完松手不该再滑）。
+ */
+class ScrollInertia(
+    private val timeConstantMs: Float = 325f,
+    private val stopPxPerMs: Float = 0.05f,
+    private val minStartPxPerMs: Float = 0.3f,
+    private val maxPxPerMs: Float = 8f,
+) {
+    private var vx = 0f
+    private var vy = 0f
+
+    val active: Boolean get() = vx != 0f || vy != 0f
+
+    /** 用松手时的速度（px/ms）启动；返回是否真的启动了。 */
+    fun start(velocityX: Float, velocityY: Float): Boolean {
+        val v = hypot(velocityX, velocityY)
+        if (v < minStartPxPerMs) {
+            stop()
+            return false
+        }
+        val k = if (v > maxPxPerMs) maxPxPerMs / v else 1f
+        vx = velocityX * k
+        vy = velocityY * k
+        return true
+    }
+
+    fun stop() {
+        vx = 0f
+        vy = 0f
+    }
+
+    /** 过了 [dtMs]：返回这段时间走的距离（px），并衰减速度。 */
+    fun step(dtMs: Float): Pair<Float, Float> {
+        if (!active || dtMs <= 0f) return 0f to 0f
+        // ∫ v0·e^(-t/τ) dt over [0, dt] = v0·τ·(1 - e^(-dt/τ))
+        val decay = exp(-dtMs / timeConstantMs)
+        val dist = timeConstantMs * (1f - decay)
+        val dx = vx * dist
+        val dy = vy * dist
+        vx *= decay
+        vy *= decay
+        if (hypot(vx, vy) < stopPxPerMs) stop()
+        return dx to dy
+    }
+}
+
+/** 用最近一小段 MOVE 估算手指速度（px/ms）：只看最后 [windowMs] 内的点，避免松手前的停顿把速度拉成 0。 */
+class VelocityTracker2(private val windowMs: Long = 80) {
+    private val t = LongArray(16)
+    private val xs = FloatArray(16)
+    private val ys = FloatArray(16)
+    private var n = 0
+    private var head = 0
+
+    fun clear() {
+        n = 0
+        head = 0
+    }
+
+    fun add(timeMs: Long, x: Float, y: Float) {
+        t[head] = timeMs
+        xs[head] = x
+        ys[head] = y
+        head = (head + 1) % t.size
+        if (n < t.size) n++
+    }
+
+    /** 返回 (vx, vy)，点不够时为 (0, 0)。 */
+    fun velocity(): Pair<Float, Float> {
+        if (n < 2) return 0f to 0f
+        val last = (head - 1 + t.size) % t.size
+        var first = last
+        for (i in 1 until n) {
+            val idx = (last - i + t.size) % t.size
+            if (t[last] - t[idx] > windowMs) break
+            first = idx
+        }
+        val dt = (t[last] - t[first]).toFloat()
+        if (dt <= 0f) return 0f to 0f
+        return (xs[last] - xs[first]) / dt to (ys[last] - ys[first]) / dt
+    }
+}
+
+/** 三指手势。 */
+enum class SwipeGesture { Up, Down, Left, Right }
+
+object Gestures {
+    /**
+     * 三指滑动的方向：位移超过 [thresholdPx] 且主方向分量至少是另一方向的 1.5 倍才算，否则 null（还没确定）。
+     */
+    fun swipe(dx: Float, dy: Float, thresholdPx: Float): SwipeGesture? {
+        val ax = abs(dx)
+        val ay = abs(dy)
+        if (maxOf(ax, ay) < thresholdPx) return null
+        return when {
+            ay >= ax * 1.5f -> if (dy < 0) SwipeGesture.Up else SwipeGesture.Down
+            ax >= ay * 1.5f -> if (dx < 0) SwipeGesture.Left else SwipeGesture.Right
+            else -> null
+        }
+    }
+
+    /** 物理鼠标滚轮的轴值 → 格数（有的鼠标一格给 0.1~1.0 的小数，至少发 1 格）。 */
+    fun mouseNotches(axis: Float): Int = when {
+        axis == 0f -> 0
+        axis > 0 -> maxOf(1, axis.roundToInt())
+        else -> minOf(-1, axis.roundToInt())
+    }
+}
