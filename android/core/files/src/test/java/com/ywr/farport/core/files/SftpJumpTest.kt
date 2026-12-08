@@ -75,15 +75,16 @@ class SftpJumpTest {
         assertEquals(1, targetSrv.activeSessions.size)
         assertEquals(2, kh.entries().size)
 
-        // 跳板断开：文件操作报「跳板 J 断开」而不是笼统的连接中断
-        jumpSrv.activeSessions.forEach { it.close(true) }
+        // 跳板断开（且起不来）：文件操作的报错要点名跳板 J，而不是笼统的连接中断。
+        // SFTP 通道先察觉断线就是「跳板 J 断开」；若后端已自动重连，则是重连时的「跳板 J：连接被拒绝…」
+        jumpSrv.stop(true)
         val end = System.currentTimeMillis() + 5000
         while (jump.isConnected && System.currentTimeMillis() < end) Thread.sleep(10)
         try {
             b.list("/")
             fail("跳板断开后应当报断线")
         } catch (e: FileBackendException.Disconnected) {
-            assertTrue(e.message, e.message!!.contains("跳板 J 断开"))
+            assertTrue(e.message, e.message!!.contains("跳板 J"))
         }
     }
 }
