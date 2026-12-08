@@ -373,7 +373,9 @@ private fun ExtraKeys(canvas: RemoteCanvasView?, fontFamily: FontFamily, mac: Bo
                 Modifier.height(48.dp).widthIn(min = 48.dp).clip(RoundedCornerShape(8.dp))
                     .background(if (active) scheme.primary else scheme.surfaceVariant)
                     .semantics {
-                        k.spoken?.let { contentDescription = tx(it) }
+                        // Mac 上 Win 键显示成「⌘」：符号读屏读不出来，报键名
+                        val spoken = if (mac && k.label == "Win") "Command" else k.spoken?.let { tx(it) }
+                        spoken?.let { contentDescription = it }
                         if (k is ExtraKey.Sticky) stateDescription = tx(if (active) R.string.remote_a11y_sticky_on else R.string.remote_a11y_sticky_off)
                     }
                     .clickable(role = Role.Button) {

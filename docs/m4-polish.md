@@ -1,6 +1,6 @@
 # M4 打磨：把能跑的工程变成能用的产品
 
-分支 `feat/m4-polish`（基于 master `139b9e0`）。M1–M3 的内容见 [m1-terminal.md](m1-terminal.md)、[m2-files.md](m2-files.md)、[m3-remote.md](m3-remote.md)。
+分支 `feat/m4-polish`（已 rebase 到 master `7e599f4`，含 PR #4 的 ARD 真机修复与 D15 / D16）。M1–M3 的内容见 [m1-terminal.md](m1-terminal.md)、[m2-files.md](m2-files.md)、[m3-remote.md](m3-remote.md)。
 
 ## 模块
 
@@ -132,7 +132,7 @@ adb -s 127.0.0.1:5570 shell am crash com.ywr.waypoint
 adb -s 127.0.0.1:5570 shell run-as com.ywr.waypoint ls files/crashes files/logs
 ```
 
-### 单元测试（共 378 个，2 个因靶机不在而跳过，0 失败）
+### 单元测试（共 385 个，0 失败；4 个跳过：1 个要 SSH 靶机、3 个要真 Mac）
 
 | 模块 | 数量 | M4 新增的内容 |
 | --- | --- | --- |
@@ -140,17 +140,19 @@ adb -s 127.0.0.1:5570 shell run-as com.ywr.waypoint ls files/crashes files/logs
 | `:app` | 12（全新） | **设置项持久化**（默认值、每一项写入后重开、越界钳制、脏数据回落、M3 旧值兼容、RDP 默认画质）；**locale 切换**（文案 / 枚举标签 / 错误文案 / 日期随语言变，各模块中英文资源键与占位符一一对应） |
 | `:core:ssh` | 37（+5） | 经 SOCKS5 / HTTP 代理连内嵌 MINA 服务端、认证、跑命令；指纹按真实目标记；代理拒绝 / 代理连不上时的文案 |
 | `:core:files` | 131（+5） | 中 / 英日期写法、同一时刻按时区显示（含跨日、跨年）、时区偏移标注（含夏令时）、小数点跟随 locale |
-| 其余 | 160 | 原有用例的中文断言一行没改：`XmlTexts` 让单测直接读 `values-zh/strings.xml` |
+| `:core:vnc` | 49 | 其中 7 个来自 PR #4（Apple 服务端的修饰键与剪贴板、真 Mac 的握手参数等）；rebase 后原样通过。VNC 靶机在线时 `VncRigTest` 也实际跑过 |
+| 其余 | 118 | 原有用例的中文断言一行没改：`XmlTexts` 让单测直接读 `values-zh/strings.xml` |
 
 ## 实测数据（靶机 redroid x86_64 / Android 15，15 Hz，软件渲染；帧率、动画类结论需真机确认）
 
 | 项目 | 实测 | 基线 / 红线 |
 | --- | --- | --- |
-| release APK（arm64，R8 + 资源压缩，未签名，含 RDP so） | **5,092,231 B** | M3 5,126,670 B（任务书口径 5,126,746 B）→ **−34,439 B**；目标增量 ≤ 1 MB；红线 15 MB |
-| 不加 `localeFilters` 时 | 5,595,939 B（+469,269 B） | 只用于说明国际化对 `resources.arsc` 的影响：684,824 B → 181,116 B |
-| 冷启动，首页，有 1 台主机（release，`am start -W` ×7） | 260–295 ms | 同机同时段重测的 M3：284–296 / 286–293 ms；红线 700 ms |
-| 冷启动，首页，全新安装无主机（空态插画 + 存储授权卡片） | 286–297 ms | 同上 |
-| 冷启动，**首次启动**（引导页，只出现一次） | 314–361 ms | 比首页多约 60 ms，见已知限制 1 |
+| release APK（arm64，R8 + 资源压缩，未签名，含 RDP so） | **5,094,763 B** | 同机重编的 master `7e599f4`：5,127,482 B → **−32,719 B**；目标增量 ≤ 1 MB；红线 15 MB |
+| 不加 `localeFilters` 时（rebase 前量的） | 5,595,939 B（比当时的 master +469,269 B） | 只用于说明国际化对 `resources.arsc` 的影响：684,824 B → 181,116 B（现在是 182,100 B） |
+| 冷启动，首页，有 1 台主机（release，`am start -W` ×7） | 228–294 ms | 同机同时段交替测的 master `7e599f4`：280–293 / 284–300 ms；红线 700 ms |
+| 冷启动，首页，全新安装无主机（空态插画 + 存储授权卡片） | 285–302 ms | 同上 |
+| 冷启动，**首次启动**（引导页，只出现一次） | 302–358 ms | 比首页多约 60 ms，见已知限制 1 |
+| rebase 后的远控页（release，TigerVNC 靶机 172.17.0.1:5921） | 连上 1920×1080，剪贴板对话框、扩展键行、画质对话框正常；非 Apple 服务端仍是 Alt / Win、剪贴板双向同步 | |
 | 全新安装走引导 | `adb uninstall` 后重装：拒绝通知 → 给出说明、不崩；电池白名单系统确认框 → 已授予；全盘访问跳系统页 → 回来自动变「已授予」；跳过后进首页；通知被拒时开本地 shell，前台服务仍 `isForeground=true` | |
 | 崩溃落盘 | `am crash` 后 `files/crashes/crash-20261207-233732-723.txt`（969 B，含版本 / 机型 / 语言 / 栈），日志里有对应的 `E/crash` 行；重启后设置页显示「崩溃报告 1 份」，导出的 zip 里三个条目齐全 | |
 | 语言切换 | 设置里中文 ⇄ English：界面重建后仍在设置页，已开的本地 shell 会话还在 | |
@@ -175,19 +177,31 @@ adb -s 127.0.0.1:5570 shell run-as com.ywr.waypoint ls files/crashes files/logs
 | 连接编辑 | `editor-ssh-zh-light` `editor-vnc-zh-light` | | | |
 | 图标 / 启动画面 | `launcher-light` `splash-light` | `launcher-dark` `splash-dark` | | |
 
-## 需要 owner 确认的取舍（没有改 DECISIONS.md；D10 的数值一个都没动）
+## 取舍（已裁决，见 DECISIONS.md D16；D10 的数值一个都没动）
 
-1. **默认资源是英文**：`values/` 英文、`values-zh/` 中文。系统语言既不是中文也不是英文时显示英文（M3 之前不管什么语言都是中文）。
-2. **RDP 连接的画质多了一档「跟随设置」**，新建的 RDP 连接默认是它，而设置里的默认仍是「低」，所以 D14「RDP 默认低」的结果不变；M3 存下来的连接保持原来明确选的那一档。
-3. **新增权限 `REQUEST_IGNORE_BATTERY_OPTIMIZATIONS`**：引导页直接弹系统的白名单确认框。和 `MANAGE_EXTERNAL_STORAGE` 一样只因为侧载才方便要（D2）；不想要就删掉清单里这一行，按钮会退到电池优化的总列表。
-4. **新增依赖 `androidx.core:core-splashscreen`**（任务指定），已登记 THIRD_PARTY.md。
-5. **代理不支持认证**；经 SSH 隧道的远控不再叠加代理。
-6. **日志里有主机地址和用户名**（排查连接问题离不开），没有任何凭据；只在本机，用户主动导出才离开设备。
-7. 版本号改为 `0.5.0-m4`（versionCode 5）。
+1. **默认资源用英文**（D16）：`values/` 英文、`values-zh/` 中文，应用内可切换。系统语言既不是中文也不是英文时显示英文。
+2. **RDP 画质新增「跟随设置」档**（D16）：与设置页的默认画质联动，新建的 RDP 连接默认是它；设置里的默认仍是「低」，所以 D14「RDP 默认低」的结果不变；M3 存下来的连接保持原来明确选的那一档。
+3. **新增 `REQUEST_IGNORE_BATTERY_OPTIMIZATIONS`**（D16）：只在首次启动引导那一页请求（「设置 → 权限与后台运行」是同一页的入口），由用户点按钮触发，可以拒。
+4. **v1 代理不支持用户名 / 密码认证**（D16）：只支持无认证的 SOCKS5 / HTTP，代理要求认证时明确报「暂不支持」。经 SSH 隧道的远控不再叠加代理。
+
+D16 之外、实现时顺带定下的三件小事：新增依赖 `androidx.core:core-splashscreen`（任务指定，已登记 THIRD_PARTY.md）；
+日志里有主机地址和用户名（排查连接问题离不开）、没有任何凭据，只在本机，用户主动导出才离开设备；版本号改为 `0.5.0-m4`（versionCode 5）。
+
+## 与 PR #4（ARD 真机修复）的合并
+
+rebase 时 `:feature:remote` 的 `RemoteScreen.kt` 与两份 `strings.xml` 有冲突，`:core:vnc` 是自动合并的。两处修复都原样保留，M4 的改动叠在上面：
+
+| 修复 | 现在落在哪 | M4 叠加的部分 |
+| --- | --- | --- |
+| Apple 服务端的修饰键：Alt 改发 Meta（= Option），Win / Super 仍是 Command | `RfbClient.appleKeysym()`，在 `RfbClient.key()` 里按 `appleServer`（`RfbServerInfo.apple`，握手版本 `3.889`）生效——逻辑没有动 | 扩展键行 `ExtraKeys(mac = …)` 的 `macLabel()`（Alt → Option、Win → ⌘）保留；键位改成 48dp，`⌘` 给读屏报「Command」 |
+| 对 Apple 服务端不发 ClientCutText、不做剪贴板同步 | `RfbClient.clipboard()` 里的 `clipboardSupported` 判断——逻辑没有动；`VncRemote.clipboardSync / remoteIsMac`、`RemoteDesktop` 接口上的两个属性照旧 | `RemoteScreen` 的剪贴板监听仍先看 `desktop.clipboardSync`；剪贴板对话框在不能同步时只留「逐字键入」，那段说明和 Mac 的三条画质提示搬进了 strings.xml（中英两份） |
+
+PR #4 带来的单测 `appleServerQuirks`、`nonAppleServerKeepsAltAndClipboard`、`ardWithRealMacParameters`、`realMacOfferWithoutUsernamePicksVncPassword` 在 rebase 后的代码上通过；
+需要真 Mac 的 `MacLiveTest`（3 个）没有条件跑，按它自己的规则跳过。
 
 ## 已知限制 / 遗留
 
-1. **首次启动比平时多约 60 ms**（314–361 ms，对比首页 286–297 ms）：引导页内容比首页多（三张说明卡 + 三项权限状态查询）。只在全新安装第一次打开时出现，离 700 ms 红线还远，没有再压。
+1. **首次启动比平时多约 60 ms**（302–358 ms，对比首页 285–302 ms）：引导页内容比首页多（三张说明卡 + 三项权限状态查询）。只在全新安装第一次打开时出现，离 700 ms 红线还远，没有再压。
 2. **插画的首次绘制成本只在软件渲染的靶机上量过**（约 200 ms）。现在的做法是晚两帧出现；真机 GPU 上大概率只有几毫秒，但没有条件验证。
 3. **TalkBack 没有实际跑过**：redroid 上没有 TalkBack，标签是用 `uiautomator dump` 的 content-desc / 合并后的文本核对的。朗读顺序、焦点移动需要真机确认。
 4. **48dp 只覆盖了自己写的可点元素**。Material 自带的控件（对话框按钮、输入框、开关）本身满足；密钥库、连接编辑页里个别用 `Row + clickable` 拼的勾选行没有逐个量过。
