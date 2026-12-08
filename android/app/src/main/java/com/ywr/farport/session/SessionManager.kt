@@ -11,6 +11,7 @@ import com.ywr.farport.core.ssh.KnownHosts
 import com.ywr.farport.core.ssh.SshAuth
 import com.ywr.farport.core.ssh.SshConnection
 import com.ywr.farport.core.ssh.SshShellSession
+import com.ywr.farport.core.ssh.HostAddress
 import com.ywr.farport.core.ssh.SshTarget
 import com.ywr.farport.data.AuthMethod
 import com.ywr.farport.data.HostProfile
@@ -165,7 +166,17 @@ class SessionManager(
     private fun savedPassword(host: HostProfile): CharArray? =
         gate.unlocking(tx(R.string.connecting_to_needs_the_saved_password, host.name.ifBlank { host.host })) { creds.getString(host.passwordCredId) }?.toCharArray()
 
+    /**
+     * 地址不合法（多行粘贴、夹空格……）就在打开会话之前拦下，弹人话（[IllegalArgumentException] 由调用方弹框），
+     * 不让它走到协议层变成「Invalid host pattern char」这种原文。
+     */
+    private fun checkAddress(host: HostProfile) {
+        val bad = HostAddress.parse(host.host) as? HostAddress.Bad ?: return
+        throw IllegalArgumentException(tx(R.string.host_address_invalid, host.displayName, bad.message))
+    }
+
     fun openVnc(host: HostProfile): ActiveSession {
+        checkAddress(host)
         val via = via(host)
         val desktop = VncRemote(
             displayName = host.name.ifBlank { host.address },
@@ -187,6 +198,7 @@ class SessionManager(
 
     /** [screenW]×[screenH]：本机屏幕像素，RDP 分辨率设为「跟随屏幕」时用。 */
     fun openRdp(host: HostProfile, screenW: Int, screenH: Int): ActiveSession {
+        checkAddress(host)
         val via = via(host)
         val r = host.remote
         val (w, h) = if (r.width > 0 && r.height > 0) r.width to r.height else maxOf(screenW, screenH) to minOf(screenW, screenH)
@@ -247,6 +259,7 @@ class SessionManager(
      */
     @Synchronized
     private fun connectionFor(host: HostProfile): SshConnection {
+        checkAddress(host)
         val chain = routeOf(host, allHosts())
         // 递归：跳板的连接同样走这里（同一把锁，可重入），它自己的跳板链也就一并接好了
         val jump = chain.lastOrNull()?.let(::connectionFor)

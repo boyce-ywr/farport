@@ -456,4 +456,10 @@
     <string name="a11y_pick_gateway">Choose the host to connect through</string>
     <string name="route_target">target</string>
     <string name="hostkey_via">Route: %1$s</string>
+    <string name="hosts_repaired_title">Fixed host addresses</string>
+    <string name="hosts_repaired_intro">Some saved hosts had several addresses pasted into the Host field, which made them impossible to connect to. Each now keeps only its first address:</string>
+    <string name="hosts_repaired_line">%1$s: kept %2$s, removed %3$s</string>
+    <string name="hosts_repaired_hint">If you need the removed addresses, add them as separate hosts (long-press a host → Duplicate, then change the address).</string>
+    <string name="host_keep_first_line">Keep first line only</string>
+    <string name="host_address_invalid">The address of %1$s is invalid: %2$s Fix it under \"Edit\".</string>
 </resources>

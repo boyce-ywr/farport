@@ -456,4 +456,10 @@
     <string name="a11y_pick_gateway">选择经由哪台主机</string>
     <string name="route_target">目标</string>
     <string name="hostkey_via">链路：%1$s</string>
+    <string name="hosts_repaired_title">已修复主机地址</string>
+    <string name="hosts_repaired_intro">有的主机「主机」一栏里粘进了好几个地址，导致一直连不上。现在每台只保留了第一个地址：</string>
+    <string name="hosts_repaired_line">%1$s：保留 %2$s，去掉了 %3$s</string>
+    <string name="hosts_repaired_hint">去掉的地址如果还要用，请另建主机（长按主机 →「复制」，再改地址）。</string>
+    <string name="host_keep_first_line">只保留第一行</string>
+    <string name="host_address_invalid">%1$s 的地址不对：%2$s请长按主机 →「编辑」改好。</string>
 </resources>

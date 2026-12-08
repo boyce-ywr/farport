@@ -34,4 +34,11 @@
     <string name="ssh_jump_missing">The jump host of %1$s has been deleted. Pick another one under "Edit".</string>
     <string name="ssh_jump_cycle">The jump chain loops back to %1$s. Fix the "Via" setting under "Edit".</string>
     <string name="ssh_jump_too_many">At most %1$s jump hosts are supported in one chain</string>
+    <string name="host_addr_empty">The host address is empty</string>
+    <string name="host_addr_multiline">The host address has %1$d lines (looks like several addresses were pasted at once). A host takes exactly one address: keep only the first line (%2$s) and add the others as separate hosts.</string>
+    <string name="host_addr_whitespace">The host address contains spaces: \"%1$s\". A host takes exactly one address; add other addresses as separate hosts.</string>
+    <string name="host_addr_bad_char">The host address contains a character that can\'t be in a host name or IP (%1$s): \"%2$s\". Enter one domain name, IPv4 or IPv6 address, e.g. example.com, 192.168.1.10, [2001:db8::1].</string>
+    <string name="host_addr_has_port">\"%1$s\" looks like address:port. Enter only the address here and put the port in the Port field.</string>
+    <string name="host_addr_bad_ipv6">\"%1$s\" is not a valid IPv6 address. Example: 2001:db8::1 or [2001:db8::1]</string>
+    <string name="ssh_bad_host_address">Not connecting: this host\'s address is invalid. %1$s Fix it under \"Edit\".</string>
 </resources>

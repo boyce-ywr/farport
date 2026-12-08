@@ -4,7 +4,9 @@ import android.content.Context
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateMapOf
 import com.ywr.farport.R
+import com.ywr.farport.core.base.WpLog
 import com.ywr.farport.core.base.tx
+import com.ywr.farport.core.ssh.HostAddress
 import com.ywr.farport.core.ssh.JumpChain
 import com.ywr.farport.core.ssh.JumpChainException
 import org.json.JSONArray
@@ -130,7 +132,7 @@ data class HostProfile(
     val keyPassphraseCredId get() = "host-$id.keypass"
     val address: String
         get() {
-            val hostPort = host + if (port == protocol.defaultPort) "" else ":$port"
+            val hostPort = if (port == protocol.defaultPort) host else HostAddress.withPort(host, port)
             return if (username.isBlank()) hostPort else "$username@$hostPort"
         }
 }
@@ -163,10 +165,58 @@ fun jumpCandidates(selfId: String?, hosts: List<HostProfile>): List<HostProfile>
     return hosts.filter { it.protocol == Protocol.Ssh && it.id in ok }
 }
 
+/**
+ * 读旧 hosts.json 时自动修掉的一处主机地址。[dropped] 非空 = 原来是多行（一次粘贴了好几个地址），
+ * 只保留了第一行 [after]，丢掉的那几行要告诉用户（他们可能要另建主机）。
+ */
+data class HostRepair(val hostId: String, val name: String, val before: String, val after: String, val dropped: List<String>)
+
+/**
+ * 修主机地址（v1.1.0 及以前的编辑器不拦多行粘贴，脏值会存进 hosts.json，连接时被 MINA 拒成
+ * `Invalid host pattern char`）：
+ * - 首尾空白、IPv6 的方括号 → 规范化（不提示）
+ * - 多行且第一行是合法地址 → 只保留第一行，其余行记进 [HostRepair.dropped]
+ * - 其他不合法的值不猜，原样留着：连接前会被拦下并给出人话，编辑器保存时也会拦
+ * 没有要修的返回 null。
+ */
+fun repairHostAddress(h: HostProfile): Pair<HostProfile, HostRepair>? {
+    val fixed: String
+    val dropped: List<String>
+    when (val r = HostAddress.parse(h.host)) {
+        is HostAddress.Ok -> {
+            fixed = r.host
+            dropped = emptyList()
+        }
+        is HostAddress.MultiLine -> {
+            fixed = (HostAddress.parse(r.lines.first()) as? HostAddress.Ok)?.host ?: return null
+            dropped = r.lines.drop(1)
+        }
+        else -> return null
+    }
+    if (fixed == h.host) return null
+    return h.copy(host = fixed) to HostRepair(h.id, h.displayName, h.host, fixed, dropped)
+}
+
 /** 主机列表，存 `filesDir/hosts.json`。主线程读写（数据量很小）。 */
 class HostRepository(context: Context) {
     private val file = File(context.filesDir, "hosts.json")
-    val hosts = mutableStateListOf<HostProfile>().apply { addAll(load()) }
+
+    /** 这次启动时从 hosts.json 里自动修掉的主机地址（已写回磁盘）；界面据此提示一次。 */
+    val repaired = mutableStateListOf<HostRepair>()
+
+    val hosts = mutableStateListOf<HostProfile>().apply {
+        val loaded = load()
+        val fixes = loaded.map { h -> repairHostAddress(h) }
+        addAll(loaded.zip(fixes) { h, fix -> fix?.first ?: h })
+        fixes.filterNotNull().forEach { (_, r) ->
+            repaired += r
+            WpLog.event("hosts", "repair.address", "host" to r.after, "dropped_lines" to r.dropped.size)
+        }
+    }
+
+    init {
+        if (repaired.isNotEmpty()) save()
+    }
 
     fun get(id: String) = hosts.firstOrNull { it.id == id }
 

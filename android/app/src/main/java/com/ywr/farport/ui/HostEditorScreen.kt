@@ -42,6 +42,7 @@ import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import com.ywr.farport.core.creds.CredentialStore
 import com.ywr.farport.core.creds.putString
+import com.ywr.farport.core.ssh.HostAddress
 import com.ywr.farport.core.ssh.SshKeys
 import com.ywr.farport.data.AuthMethod
 import com.ywr.farport.data.HostProfile
@@ -108,6 +109,8 @@ fun HostEditorScreen(
     var publicLine by remember { mutableStateOf<String?>(null) }
     var fingerprint by remember { mutableStateOf<String?>(null) }
     var errorText by remember { mutableStateOf<String?>(null) }
+    // 「主机」一栏的问题（多行粘贴、夹空格、带端口……），显示在输入框下面；一改输入就清掉
+    var hostError by remember { mutableStateOf<HostAddress.Bad?>(null) }
     var busy by remember { mutableStateOf(false) }
     val r0 = initial?.remote ?: RemoteOptions()
     var viaHostId by remember { mutableStateOf(r0.viaHostId) }
@@ -158,6 +161,15 @@ fun HostEditorScreen(
             errorText = if (needUser) tx(R.string.host_username_and_port_1_65535) else tx(R.string.host_and_port_1_65535_are)
             return
         }
+        // 一台主机只存一个规范化后的地址：多行 / 夹空格 / 带端口的值不让存（存进去连接时会被 MINA 拒成看不懂的英文）
+        val address = when (val a = HostAddress.parse(host)) {
+            is HostAddress.Ok -> a.host
+            is HostAddress.Bad -> {
+                hostError = a
+                errorText = a.message
+                return
+            }
+        }
         // 远程开机：MAC 留空 = 不用；其余字段空着用缺省值（255.255.255.255:9）
         val wol = if (wolMac.isBlank()) null else {
             val wp = wolPort.trim().ifEmpty { WolTarget.DEFAULT_PORT.toString() }.toIntOrNull()
@@ -174,7 +186,7 @@ fun HostEditorScreen(
             )
         }
         val profile = (initial ?: HostProfile(name = "", host = "", username = "")).copy(
-            name = name.trim(), host = host.trim(), port = p, username = user.trim(), auth = auth, protocol = protocol,
+            name = name.trim(), host = address, port = p, username = user.trim(), auth = auth, protocol = protocol,
             keyId = keyId.takeIf { protocol == Protocol.Ssh && auth == AuthMethod.PublicKey },
             remote = if (protocol == Protocol.Ssh) RemoteOptions() else RemoteOptions(
                 viaHostId = viaHostId?.takeIf { id -> hosts.any { it.id == id && it.protocol == Protocol.Ssh } },
@@ -270,7 +282,15 @@ fun HostEditorScreen(
         OutlinedTextField(name, { name = it }, label = { Text(tx(R.string.name_optional)) }, singleLine = true, modifier = Modifier.fillMaxWidth())
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             OutlinedTextField(
-                host, { host = it }, label = { Text(tx(R.string.host)) }, singleLine = true,
+                host,
+                {
+                    host = it
+                    if (hostError != null) {
+                        hostError = null
+                        errorText = null
+                    }
+                },
+                label = { Text(tx(R.string.host)) }, singleLine = true, isError = hostError != null,
                 textStyle = MaterialTheme.typography.bodyMedium.copy(fontFamily = MonoFamily),
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri),
                 modifier = Modifier.weight(1f),
@@ -280,6 +300,17 @@ fun HostEditorScreen(
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                 modifier = Modifier.width(96.dp),
             )
+        }
+        hostError?.let { bad ->
+            Text(bad.message, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
+            // 多行粘贴：一键只留第一行（其余地址请另建主机）
+            if (bad is HostAddress.MultiLine) {
+                TextAction(tx(R.string.host_keep_first_line), emphasized = true) {
+                    host = bad.lines.first()
+                    hostError = null
+                    errorText = null
+                }
+            }
         }
         OutlinedTextField(
             user, { user = it },

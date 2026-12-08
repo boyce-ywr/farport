@@ -104,8 +104,10 @@ class SshConnection(
             var link: NetLink? = null
             val timer = WpLog.timer()
             try {
-                onStep(tx(R.string.ssh_connecting_to, target.host, target.port))
-                link = openLink(onStep)
+                // 地址不合法（多行粘贴、夹空格……）就不往下走：MINA 会把它当 Host 模式校验，报一句用户看不懂的英文
+                val host = HostAddress.forConnect(target.host)
+                onStep(tx(R.string.ssh_connecting_to, host, target.port))
+                link = openLink(host, onStep)
                 val verifier = ServerKeyVerifier { _, _, key -> verifyHostKey(key) }
                 session = SshEnvironment.client()
                     .connect(
@@ -136,7 +138,7 @@ class SshConnection(
                     "host" to target.host, "port" to target.port, "user" to target.username,
                     "via" to when {
                         jump != null -> "jump"
-                        link.host == target.host -> "direct"
+                        link.host == dialHost -> "direct"
                         else -> "proxy"
                     },
                     "jumps" to jumps.size,
@@ -176,6 +178,10 @@ class SshConnection(
         }
     }
 
+    /** 实际去连的主机名：[target] 的地址规范化后（去首尾空白、IPv6 去方括号）；不合法时原样（[acquire] 会先拦下）。 */
+    private val dialHost: String
+        get() = (HostAddress.parse(target.host) as? HostAddress.Ok)?.host ?: target.host
+
     /** 建链过程中借着的上一跳使用权（只在 [acquire] 里、持 connectLock 时读写）；失败时诊断用。 */
     private var jumpLease: Lease? = null
 
@@ -184,8 +190,8 @@ class SshConnection(
      * 本机这一跳的 SSH 连上去时，上一跳替它开 `direct-tcpip` 通道到 [target]。
      * 上一跳自己连不上时抛 [SshConnectException]，[SshConnectException.hop] 指明是哪一跳。
      */
-    private fun openLink(onStep: (String) -> Unit): NetLink {
-        val j = jump ?: return route.open(target.host, target.port)
+    private fun openLink(host: String, onStep: (String) -> Unit): NetLink {
+        val j = jump ?: return route.open(host, target.port)
         val lease = try {
             j.acquire(onStep)
         } catch (e: SshConnectException) {
@@ -194,8 +200,8 @@ class SshConnection(
             throw SshConnectException(tx(R.string.ssh_jump_failed, j.label, e.message.orEmpty()), e, j.label)
         }
         try {
-            onStep(tx(R.string.ssh_jump_via, j.label, target.host, target.port))
-            val local = lease.session.startLocalPortForwarding(LOOPBACK_ANY, SshdSocketAddress(target.host, target.port))
+            onStep(tx(R.string.ssh_jump_via, j.label, host, target.port))
+            val local = lease.session.startLocalPortForwarding(LOOPBACK_ANY, SshdSocketAddress(host, target.port))
             jumpLease = lease
             return NetLink("127.0.0.1", local.port) {
                 runCatching { lease.session.stopLocalPortForwarding(local) }
@@ -217,7 +223,7 @@ class SshConnection(
         val j = jump ?: return null
         val session = jumpLease?.session?.takeIf { it.isOpen } ?: return null
         return try {
-            session.createDirectTcpipChannel(LOOPBACK_ANY, SshdSocketAddress(target.host, target.port))
+            session.createDirectTcpipChannel(LOOPBACK_ANY, SshdSocketAddress(dialHost, target.port))
                 .use { it.open().verify(connectTimeout) }
             null
         } catch (e: Exception) {
@@ -225,7 +231,7 @@ class SshConnection(
             val why = generateSequence<Throwable>(e) { it.cause }.firstOrNull { it is SshChannelOpenException }
                 ?: generateSequence<Throwable>(e) { it.cause }.last()
             if (!session.isOpen) null
-            else tx(R.string.ssh_jump_cannot_reach, j.label, target.host, target.port, why.message ?: why.javaClass.simpleName)
+            else tx(R.string.ssh_jump_cannot_reach, j.label, dialHost, target.port, why.message ?: why.javaClass.simpleName)
         }
     }
 
