@@ -133,3 +133,12 @@ owner 评价 v1 的交互「太 low、功能堆在一起」，明确要求「文
 - 视觉统一：一个强调色、两种圆角、三种字号，等宽只用于终端与地址。
 
 参照稿：三案对比里的 B 组（`docs/` 里留存截图）。平板/横屏的「侧栏 + 分屏」工作台（原 C 案）排到 M6。
+
+## D18 PDF 文本层用 pdfbox-android，渲染不换
+
+决定：PDF 渲染继续用平台 `PdfRenderer`（快、0 体积）；目录、文本选择复制、全文搜索用 `com.tom-roush:pdfbox-android:2.0.27.0`（Apache-2.0，纯 Java，无新 so），排除 BouncyCastle。
+
+理由：`PdfRenderer` 只出位图、没有文本层，选择复制与搜索必须有解析库；pdfium 自编 JNI 体积与维护成本都高于 pdfbox。两边各开一条线程，文本层在首屏之后才打开，不影响「50 页首屏 ≤ 500 ms」。
+
+后果：release +1.86 MB（见 THIRD_PARTY.md）；字形坐标来自 pdfbox、位图来自 pdfium，两者都以 CropBox + /Rotate 为准，单测里用 pdfbox 现造的 PDF 校验对齐；pdfbox 打不开的文件（有用户口令、证书加密、损坏）只降级为「能看、不能选 / 搜 / 看目录」，界面上明说。
+
