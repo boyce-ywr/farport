@@ -42,7 +42,13 @@ data class RfbServerInfo(
     val width: Int,
     val height: Int,
     val serverFormat: PixelFormat,
-)
+) {
+    /**
+     * macOS 屏幕共享（`RFB 003.889`）。我们回 3.8，它就按普通 RFB 说话，但有几处与标准不同（真机实测，见 docs/m3-remote.md「真实验证」）：
+     * `Alt_L/Alt_R` 被当成 Command、`Meta_L/Meta_R` 才是 Option；不发 ServerCutText，收到 ClientCutText 反而会把 Mac 的剪贴板清空。
+     */
+    val apple: Boolean get() = version == "3.889"
+}
 
 /**
  * 解码线程上的回调。[onUpdate] 时持有 [Framebuffer.lock]，实现方应只做「把脏矩形拷进 Bitmap + 请求重绘」。
@@ -420,10 +426,21 @@ class RfbClient(
         send(RfbMessages.pointer(x.coerceIn(0, fb.width - 1), y.coerceIn(0, fb.height - 1), buttons))
     }
 
-    fun key(keysym: Int, down: Boolean) = send(RfbMessages.key(keysym, down))
+    fun key(keysym: Int, down: Boolean) = send(RfbMessages.key(if (appleServer) appleKeysym(keysym) else keysym, down))
 
-    /** 本地剪贴板 → 远端。标准 RFB 只能传 Latin-1，超出的字符会被替换成「?」。 */
-    fun clipboard(text: String) = send(RfbMessages.cutText(text))
+    /** 握手完成且对方是 macOS 屏幕共享（见 [RfbServerInfo.apple]）。 */
+    val appleServer: Boolean get() = ::info.isInitialized && info.apple
+
+    /** 服务端能不能用标准 RFB 剪贴板（ClientCutText / ServerCutText）。macOS 屏幕共享不能。 */
+    val clipboardSupported: Boolean get() = !appleServer
+
+    /**
+     * 本地剪贴板 → 远端。标准 RFB 只能传 Latin-1，超出的字符会被替换成「?」。
+     * macOS 屏幕共享收到 ClientCutText 会把 Mac 的剪贴板清空（实测），所以对它什么都不发。
+     */
+    fun clipboard(text: String) {
+        if (clipboardSupported) send(RfbMessages.cutText(text))
+    }
 
     /** 请求整屏重发（画面花了 / 切回前台时用）。 */
     fun refresh() {
@@ -463,6 +480,16 @@ class RfbClient(
                 if (tunnelled) add(VeNCryptSubtype.PLAIN)
             }
             return order.firstOrNull { it in offered }
+        }
+
+        /**
+         * macOS 屏幕共享的修饰键：`Alt_*` 与 `Super_*` 都是 Command，`Meta_*` 是 Option（真机实测：Meta+← 按词左移，Alt+← 到行首）。
+         * 本机的 Alt 对应 Mac 键盘上的 Option，所以 Alt 改发 Meta；Win/Super 保持（= Command）。
+         */
+        fun appleKeysym(keysym: Int): Int = when (keysym) {
+            Keysym.ALT_L -> Keysym.META_L
+            Keysym.ALT_R -> Keysym.META_R
+            else -> keysym
         }
 
         /** 按画质给出的编码列表（顺序即偏好）。 */

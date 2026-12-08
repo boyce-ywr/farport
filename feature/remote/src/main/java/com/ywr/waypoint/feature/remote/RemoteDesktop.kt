@@ -91,6 +91,15 @@ interface RemoteDesktop {
     fun key(keysym: Int, down: Boolean)
     fun sendClipboard(text: String)
 
+    /**
+     * 剪贴板能不能双向自动同步。macOS 屏幕共享不行：它不发 ServerCutText，收到 ClientCutText 反而会清空 Mac 的剪贴板；
+     * 这时只能「逐字键入」。连上之后才准。
+     */
+    val clipboardSync: Boolean get() = true
+
+    /** 远端是 Mac（扩展键行的 Alt / Win 显示成 Option / ⌘）。连上之后才准。 */
+    val remoteIsMac: Boolean get() = false
+
     /** 请求整屏重发。 */
     fun refresh() {}
 }

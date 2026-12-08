@@ -88,6 +88,60 @@ class ClientFlowTest {
         }
     }
 
+    /**
+     * macOS（`RFB 003.889`）的两处特殊行为：本机 Alt 改发 Meta（= Option），Win/Super 不变（= Command）；
+     * 剪贴板一律不发（真机上 ClientCutText 会把 Mac 的剪贴板清空）。
+     */
+    @Test
+    fun appleServerQuirks() {
+        val done = CountDownLatch(1)
+        val server = FakeRfbServer { c ->
+            c.send("RFB 003.889\n".toByteArray()); c.bytes(12)
+            c.send(1, SecurityType.NONE); c.u8()
+            c.send(RfbMessage().s32(0).toByteArray()); c.u8()
+            c.serverInit(16, 16, "")
+            c.readClientSetup()
+            val seen = mutableListOf<ByteArray>()
+            while (seen.size < 4) {
+                when (val t = c.u8()) {
+                    3 -> c.bytes(9)
+                    4 -> seen += byteArrayOf(4) + c.bytes(7)
+                    6 -> error("不该给 Mac 发 ClientCutText")
+                    else -> error("意外的客户端消息 $t")
+                }
+            }
+            assertArrayEquals(RfbMessages.key(Keysym.META_L, true), seen[0])
+            assertArrayEquals(RfbMessages.key(Keysym.META_R, false), seen[1])
+            assertArrayEquals(RfbMessages.key(Keysym.SUPER_L, true), seen[2])
+            assertArrayEquals(RfbMessages.key('a'.code, true), seen[3])
+            done.countDown()
+        }
+        server.use { s ->
+            val client = RfbClient(RfbConfig("127.0.0.1", 0), StaticCreds(), RecordingListener())
+            val info = client.handshake(s.connect())
+            assertTrue(info.apple)
+            assertTrue(!client.clipboardSupported)
+            val loop = Thread { runCatching { client.runLoop() } }.apply { start() }
+            client.key(Keysym.ALT_L, true)
+            client.clipboard("不该发出去")
+            client.key(Keysym.ALT_R, false)
+            client.key(Keysym.SUPER_L, true)
+            client.key('a'.code, true)
+            assertTrue(done.await(5, TimeUnit.SECONDS))
+            s.await()
+            client.close()
+            loop.join(2000)
+        }
+    }
+
+    @Test
+    fun nonAppleServerKeepsAltAndClipboard() {
+        assertEquals(Keysym.META_L, RfbClient.appleKeysym(Keysym.ALT_L))
+        assertEquals(Keysym.CONTROL_L, RfbClient.appleKeysym(Keysym.CONTROL_L))
+        assertTrue(!RfbServerInfo("3.008", 1, "", 1, 1, PixelFormat.ARGB32).apple)
+        assertTrue(RfbServerInfo("3.889", 30, "", 1, 1, PixelFormat.ARGB32).apple)
+    }
+
     @Test
     fun clientMessageBytes() {
         assertArrayEquals(byteArrayOf(3, 1, 0, 1, 0, 2, 0x07, 0x80.toByte(), 0x04, 0x38), RfbMessages.updateRequest(true, 1, 2, 1920, 1080))

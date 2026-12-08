@@ -244,6 +244,10 @@ class VncRemote(
         session?.client?.clipboard(text)
     }
 
+    override val clipboardSync: Boolean get() = session?.client?.clipboardSupported ?: true
+
+    override val remoteIsMac: Boolean get() = session?.client?.appleServer ?: false
+
     override fun refresh() {
         session?.client?.refresh()
     }

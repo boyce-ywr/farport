@@ -105,7 +105,7 @@ fun RemoteScreen(
         }
         val listener = ClipboardManager.OnPrimaryClipChangedListener {
             val t = clipboard?.primaryClip?.getItemAt(0)?.coerceToText(context)?.toString()
-            if (!t.isNullOrEmpty() && t != lastSent) {
+            if (!t.isNullOrEmpty() && t != lastSent && desktop.clipboardSync) {
                 lastSent = t
                 desktop.sendClipboard(t)
             }
@@ -173,7 +173,7 @@ fun RemoteScreen(
         if (toolbar) {
             Column(Modifier.align(Alignment.BottomCenter).fillMaxWidth()) {
                 if (extraKeys) {
-                    key(stickyTick) { ExtraKeys(canvas, fontFamily) { stickyTick++ } }
+                    key(stickyTick) { ExtraKeys(canvas, fontFamily, mac = state is RemoteState.Connected && desktop.remoteIsMac) { stickyTick++ } }
                 }
                 Column(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surface.copy(alpha = 0.94f))) {
                     Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -239,6 +239,7 @@ fun RemoteScreen(
     if (showClipboard) {
         ClipboardDialog(
             remoteText = lastRemoteClip,
+            sync = desktop.clipboardSync,
             fontFamily = fontFamily,
             onSendLocal = {
                 clipboard?.primaryClip?.getItemAt(0)?.coerceToText(context)?.toString()?.takeIf { it.isNotEmpty() }?.let(desktop::sendClipboard)
@@ -282,7 +283,14 @@ fun RemoteScreen(
     }
 }
 
-private fun qualityHint(d: RemoteDesktop, q: RemoteQuality): String = when (d.protocolLabel to q) {
+private fun qualityHint(d: RemoteDesktop, q: RemoteQuality): String = if (d.remoteIsMac) {
+    // macOS 屏幕共享不支持 Tight，实测只回 ZRLE：高 / 中与无损一样，低是 16 位色 ZRLE
+    when (q) {
+        RemoteQuality.Lossless -> "（ZRLE，32 位）"
+        RemoteQuality.Low -> "（16 位色 ZRLE）"
+        else -> "（Mac 不支持 Tight，实际与无损相同）"
+    }
+} else when (d.protocolLabel to q) {
     "VNC" to RemoteQuality.Lossless -> "（ZRLE，32 位，最清楚、最费流量）"
     "VNC" to RemoteQuality.High -> "（Tight + JPEG 质量 8）"
     "VNC" to RemoteQuality.Medium -> "（Tight + JPEG 质量 6）"
@@ -318,8 +326,15 @@ private val EXTRA_KEYS: List<ExtraKey> = listOf(
     ExtraKey.Chord("Ctrl+Alt+Del", intArrayOf(Keysym.CONTROL_L, Keysym.ALT_L, Keysym.DELETE)),
 ) + (1..12).map { ExtraKey.Tap("F$it", Keysym.f(it)) }
 
+/** Mac 上 Alt 发出去是 Option、Win 是 Command（映射在 `RfbClient.appleKeysym`）。 */
+private fun macLabel(label: String): String = when (label) {
+    "Alt" -> "Option"
+    "Win" -> "⌘"
+    else -> label
+}
+
 @Composable
-private fun ExtraKeys(canvas: RemoteCanvasView?, fontFamily: FontFamily, onSticky: () -> Unit) {
+private fun ExtraKeys(canvas: RemoteCanvasView?, fontFamily: FontFamily, mac: Boolean, onSticky: () -> Unit) {
     val scheme = MaterialTheme.colorScheme
     Row(
         Modifier.fillMaxWidth().background(scheme.surface.copy(alpha = 0.94f)).horizontalScroll(rememberScrollState())
@@ -343,7 +358,7 @@ private fun ExtraKeys(canvas: RemoteCanvasView?, fontFamily: FontFamily, onStick
                 contentAlignment = Alignment.Center,
             ) {
                 Text(
-                    k.label, style = MaterialTheme.typography.bodyMedium.copy(fontFamily = fontFamily),
+                    if (mac) macLabel(k.label) else k.label, style = MaterialTheme.typography.bodyMedium.copy(fontFamily = fontFamily),
                     color = if (active) scheme.onPrimary else scheme.onSurface,
                 )
             }
@@ -354,6 +369,7 @@ private fun ExtraKeys(canvas: RemoteCanvasView?, fontFamily: FontFamily, onStick
 @Composable
 private fun ClipboardDialog(
     remoteText: String?,
+    sync: Boolean,
     fontFamily: FontFamily,
     onSendLocal: () -> Unit,
     onTypeLocal: () -> Unit,
@@ -364,6 +380,14 @@ private fun ClipboardDialog(
         title = { Text("剪贴板") },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                if (!sync) {
+                    Text(
+                        "macOS 屏幕共享不支持 VNC 剪贴板（Mac 不会把复制的内容发过来，发过去还会清空 Mac 的剪贴板），所以不同步。" +
+                            "要把本机的文字送过去，请用「逐字键入」。",
+                        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    return@Column
+                }
                 Text(
                     "会话界面开着时双向自动同步：远端复制的文字会直接进本机剪贴板，本机复制的也会发过去。",
                     style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -382,7 +406,7 @@ private fun ClipboardDialog(
                 }
             }
         },
-        confirmButton = { TextButton(onSendLocal) { Text("发送本机剪贴板") } },
+        confirmButton = { if (sync) TextButton(onSendLocal) { Text("发送本机剪贴板") } },
         dismissButton = {
             Row {
                 TextButton(onTypeLocal) { Text("逐字键入") }

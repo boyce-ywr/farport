@@ -28,6 +28,7 @@ object Keysym {
     const val CONTROL_L = 0xFFE3
     const val CONTROL_R = 0xFFE4
     const val META_L = 0xFFE7
+    const val META_R = 0xFFE8
     const val ALT_L = 0xFFE9
     const val ALT_R = 0xFFEA
     const val SUPER_L = 0xFFEB
