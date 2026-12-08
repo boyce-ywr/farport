@@ -39,7 +39,7 @@ class XmlTexts : Texts.Source {
             val dirs = listOf(File(root, "app")) +
                 listOf("core", "feature").flatMap { File(root, it).listFiles()?.filter(File::isDirectory).orEmpty() }
             dirs.associateWith { d ->
-                if (d.name == "app") "com.ywr.farport" else "com.ywr.farport.${d.parentFile.name}.${d.name}"
+                if (d.name == "app") "com.ywr.farport" else "com.ywr.farport.${d.parentFile!!.name}.${d.name}"
             }
         }
 

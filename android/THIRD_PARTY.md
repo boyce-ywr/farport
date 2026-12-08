@@ -15,6 +15,7 @@
 | FreeRDP | RDP 协议栈（`libwaypoint-rdp.so` 的主体） | 3.34.2（GitHub tag 源码包，sha256 `257b0a89…d187`） | Apache-2.0 | `third_party/freerdp/build.sh` 交叉编译、静态链进 JNI so；release 默认随 APK 打包（arm64，压缩存放，D14），组件包导入只作覆盖（见 `third_party/freerdp/README.md`） |
 | OpenSSL | FreeRDP 的 TLS / NLA（含 legacy provider 里的 MD4/RC4，NTLM 要用） | 3.5.10 LTS（sha256 `809c7302…ca03`） | Apache-2.0 | 同上，只编静态 libssl/libcrypto，裁掉用不到的算法 |
 | AndroidX Core SplashScreen | 启动画面（M4；Android 12 以前也是同一套启动画面） | `androidx.core:core-splashscreen:1.0.1` | Apache-2.0 | 直接依赖（`:app`） |
+| PdfBox-Android（含 fontbox） | PDF 目录 / 文本层 / 字形坐标 / 全文搜索（渲染仍走平台 `PdfRenderer`） | `com.tom-roush:pdfbox-android:2.0.27.0`（阿里云 Nexus） | Apache-2.0 | 直接依赖（`:feature:files`）；**排除了传递依赖 BouncyCastle**（只用于证书加密 / 数字签名），可选的 JPEG2000 解码器也不引入，两者在 `feature/files/consumer-rules.pro` 里 `-dontwarn`；AAR 自带的 assets（字形表、AFM、CMap、LiberationSans）原样打包 |
 | JetBrains Mono | 终端等宽字体 | 待引入 | OFL-1.1 | 子集化后打包，保留许可证 |
 | Haven（`sh.haven.app`） | **仅行为参考** | 5.94.92 反编译研究 | 未确认 | **不复制任何代码进仓库**，仅在 docs/ 里记录行为结论 |
 
@@ -32,6 +33,10 @@
 国际化本身会让 `resources.arsc` 变大（约 900 条文案 × AndroidX 自带的八十多种语言配置的偏移表）：不加限制时整包会多出约 0.47 MB（rebase 前实测 5,595,939 B，`resources.arsc` 684,824 B）；
 `androidResources.localeFilters = en, zh` 之后 `resources.arsc` 只有 182,100 B，整包反而比 M3 小。
 APK 里另带两份许可证文本（`assets/licenses/`，压缩后约 4.4 KB），供「设置 → 关于 → 第三方开源清单」离线显示。
+
+**预览增强（PDF / 图片视频流 / HTML）体积影响**（release，arm64，R8 + 资源压缩，未签名）：并入后的 main 5,193,503 B → **7,138,614 B**，**+1,945,111 B（≈ +1.86 MB）**，低于预估的 +3~4 MB，离 15 MB 红线还有约 7.9 MB。
+其中 pdfbox 的 assets 解压 4,634,456 B、APK 内压缩后 1,618,605 B（大头是 CJK 的 CMap，约 3.4 MB 未压缩——中文 PDF 用预定义 CMap 时取文本离不开它，所以没裁）；其余约 0.33 MB 是 R8 之后的 pdfbox 代码与本次自有代码。
+没有新增任何 so；BouncyCastle（bcprov + bcpkix + bcutil 1.72，jar 合计约 8 MB）被排除，代价是「证书加密」的 PDF 只能降级显示（PdfRenderer 本来也打不开它）。
 
 ## 记录：Haven 观察到的行为（不涉及代码）
 

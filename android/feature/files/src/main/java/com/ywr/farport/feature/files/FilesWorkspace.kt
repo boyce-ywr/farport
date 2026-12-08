@@ -38,11 +38,15 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
 
-/** 一次预览请求。[kind] 可以强制指定（「按文本打开」「按压缩包打开」）。 */
+/**
+ * 一次预览请求。[kind] 可以强制指定（「按文本打开」「按压缩包打开」）。
+ * [stream] 是图片 / 视频的连续浏览流（同目录的媒体项，按列表顺序）；空或只有一项时就是单独预览。
+ */
 class PreviewRequest(
     val backend: FileBackend,
     val entry: FileEntry,
     val kind: FileKind = FileKinds.of(entry),
+    val stream: List<FileEntry> = emptyList(),
 )
 
 class FileClipboard(val backend: FileBackend, val entries: List<FileEntry>, val cut: Boolean)
@@ -135,9 +139,15 @@ class FilesWorkspace(
         scope.cancel()
     }
 
-    fun preview(backend: FileBackend, entry: FileEntry, kind: FileKind = FileKinds.of(entry), replace: Boolean = true) {
+    fun preview(
+        backend: FileBackend,
+        entry: FileEntry,
+        kind: FileKind = FileKinds.of(entry),
+        replace: Boolean = true,
+        stream: List<FileEntry> = emptyList(),
+    ) {
         if (replace) previews.clear()
-        previews += PreviewRequest(backend, entry, kind)
+        previews += PreviewRequest(backend, entry, kind, stream)
     }
 
     /** 返回 true 表示关掉了一层预览。 */

@@ -49,7 +49,7 @@ import kotlinx.coroutines.isActive
 import kotlinx.coroutines.withContext
 
 /** 把后端的随机读包成 MediaPlayer 能用的数据源：SFTP / SAF 上的音视频边读边播、可拖动，不用整份先下载。 */
-private class ReaderDataSource(private val reader: RandomReader) : MediaDataSource() {
+internal class ReaderDataSource(private val reader: RandomReader) : MediaDataSource() {
     override fun readAt(position: Long, buffer: ByteArray, offset: Int, size: Int): Int {
         if (size == 0) return 0
         if (position >= reader.size) return -1

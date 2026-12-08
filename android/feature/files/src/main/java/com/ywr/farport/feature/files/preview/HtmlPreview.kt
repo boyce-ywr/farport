@@ -1,5 +1,7 @@
 package com.ywr.farport.feature.files.preview
 
+import com.ywr.farport.core.base.WpLog
+import com.ywr.farport.core.base.fmt
 import com.ywr.farport.core.base.tx
 import com.ywr.farport.feature.files.R
 import android.annotation.SuppressLint
@@ -22,12 +24,15 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import com.ywr.farport.core.files.CodeLanguage
@@ -94,9 +99,22 @@ private class SandboxClient(
     private val backend: FileBackend,
     private val baseDir: String,
     private val pageUrl: String,
-    private val pageBytes: ByteArray,
     private val onBlocked: () -> Unit,
 ) : WebViewClient() {
+    /** 主文档的字节；刷新（重新读了文件）或切 PC 模式（改写视口）时由界面换掉。 */
+    @Volatile var pageBytes: ByteArray = ByteArray(0)
+
+    /** 页面加载完成（主线程）。 */
+    var onFinished: (WebView) -> Unit = {}
+
+    /** 引擎报告的缩放倍数变化（主线程）。 */
+    var onScale: (Float) -> Unit = {}
+
+    override fun onPageFinished(view: WebView, url: String?) {
+        if (url?.substringBefore('#') == pageUrl) onFinished(view)
+    }
+
+    override fun onScaleChanged(view: WebView, oldScale: Float, newScale: Float) = onScale(newScale)
 
     /** 任何跳转（点链接、表单、重定向、window.location）都不放行：这是预览器，不是浏览器。 */
     override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
@@ -141,7 +159,7 @@ private class SandboxClient(
 /**
  * HTML 预览：沙箱 WebView。安全设置（逐条对应下面的代码）：
  *
- * 1. **JavaScript 默认关闭**；用户可以手动打开看动态页面，打开后仍受 2–7 约束
+ * 1. **JavaScript 默认关闭**；工具条上有显式开关（状态持久化、本地 / 远程文件同一个开关），打开后仍受 2–7 约束
  * 2. **没有 JS 桥**：从不调用 `addJavascriptInterface`
  * 3. **禁用文件系统访问**：`allowFileAccess / allowContentAccess / allowFileAccessFromFileURLs /
  *    allowUniversalAccessFromFileURLs` 全部 false；页面不是用 `file://` 加载的，而是挂在虚拟源
@@ -152,29 +170,45 @@ private class SandboxClient(
  * 5. **不能跳转**：`shouldOverrideUrlLoading` 一律拦下；不支持多窗口、不自动弹窗
  * 6. **不留痕**：DOM storage / 数据库 / 表单保存 / 缓存全关，定位关
  * 7. **不下载、不调起别的应用**：不设置 DownloadListener，链接不会变成 Intent
+ *
+ * 工具条：页面 / 源码、**刷新**（重新从后端读文件，子资源也重新取；可选保留滚动位置）、
+ * **PC 模式**（桌面 UA + 1280 px 视口 + 自动缩放到可用宽度，见 [HtmlView]）、脚本开关、缩放（− 百分比 ＋，点百分比回到适应宽度）。
  */
 @SuppressLint("SetJavaScriptEnabled")
 @Composable
 internal fun HtmlPreview(request: PreviewRequest) {
     val scheme = MaterialTheme.colorScheme
+    val context = LocalContext.current
+    val prefs = remember { PreviewPrefs(context) }
     var html by remember { mutableStateOf<TextLoader.Loaded?>(null) }
     var error by remember { mutableStateOf<String?>(null) }
     var showSource by remember { mutableStateOf(false) }
-    var scripts by remember { mutableStateOf(false) }
+    var scripts by remember { mutableStateOf(prefs.htmlScripts) }
+    var desktop by remember { mutableStateOf(prefs.htmlDesktop) }
+    var keepScroll by remember { mutableStateOf(prefs.htmlKeepScroll) }
     var blocked by remember { mutableIntStateOf(0) }
     var webView by remember { mutableStateOf<WebView?>(null) }
+    var generation by remember { mutableIntStateOf(0) } // 每次刷新 +1：重新读文件、重新加载
+    var reloading by remember { mutableStateOf(false) }
+    var scale by remember { mutableFloatStateOf(0f) }
+    var fitScale by remember { mutableFloatStateOf(0f) }
+    val pendingScroll = remember { IntArray(2) { -1 } }
     val baseDir = remember(request) { PosixPath.parent(request.entry.path) ?: PosixPath.ROOT }
     val pageUrl = remember(request) { HtmlSandbox.pageUrl(request.entry.name) }
 
-    LaunchedEffect(request) {
+    LaunchedEffect(request, generation) {
         try {
+            val t = WpLog.timer()
             html = withContext(Dispatchers.IO) {
                 request.backend.openRandom(request.entry.path).use { TextLoader.load(it, MAX_HTML_BYTES) }
             }
+            if (generation > 0) WpLog.event("html", "reload_read", "ms" to t.ms())
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
             error = e.message ?: e.javaClass.simpleName
+        } finally {
+            reloading = false
         }
     }
     DisposableEffect(Unit) {
@@ -187,9 +221,26 @@ internal fun HtmlPreview(request: PreviewRequest) {
         }
     }
 
+    fun refresh() {
+        val v = webView
+        if (keepScroll && v != null && !showSource) {
+            pendingScroll[0] = v.scrollX
+            pendingScroll[1] = v.scrollY
+        } else {
+            pendingScroll[0] = -1
+            pendingScroll[1] = -1
+        }
+        reloading = true
+        blocked = 0
+        generation++
+    }
+
     val loaded = html
     when {
-        error != null -> CenterMessage(tx(R.string.fm_can_t_read_this_file), detail = error, isError = true)
+        error != null -> CenterMessage(tx(R.string.fm_can_t_read_this_file), detail = error, isError = true, action = tx(R.string.fm_retry)) {
+            error = null
+            generation++
+        }
         loaded == null -> CenterMessage(tx(R.string.fm_opening))
         else -> Column(Modifier.fillMaxSize()) {
             Row(
@@ -197,12 +248,39 @@ internal fun HtmlPreview(request: PreviewRequest) {
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 ChromeAction(if (showSource) tx(R.string.fm_view_page) else tx(R.string.fm_view_source), emphasized = true) { showSource = !showSource }
-                ChromeAction(if (scripts) tx(R.string.fm_scripts_on) else tx(R.string.fm_scripts_off)) {
+                ChromeAction(tx(R.string.fm_html_refresh), enabled = !reloading, description = tx(R.string.fm_html_refresh_desc)) { refresh() }
+                ChromeAction(if (desktop) tx(R.string.fm_html_desktop_on) else tx(R.string.fm_html_desktop_off), emphasized = desktop) {
+                    desktop = !desktop
+                    prefs.htmlDesktop = desktop
+                    fitScale = 0f
+                }
+                ChromeAction(if (scripts) tx(R.string.fm_scripts_on) else tx(R.string.fm_scripts_off), emphasized = scripts) {
                     scripts = !scripts
+                    prefs.htmlScripts = scripts
                     blocked = 0
                 }
+                if (!showSource) {
+                    val pct = if (scale > 0f && fitScale > 0f) HtmlView.percent(scale, fitScale) else 100
+                    ChromeAction("−", description = tx(R.string.fm_html_zoom_out)) {
+                        webView?.zoomBy(HtmlView.zoomFactor(pct, HtmlView.nextStep(pct, up = false)))
+                    }
+                    ChromeAction(fmt("%d%%", pct), description = tx(R.string.fm_html_zoom_fit)) {
+                        if (pct != 100) webView?.zoomBy(HtmlView.zoomFactor(pct, 100))
+                    }
+                    ChromeAction("+", description = tx(R.string.fm_html_zoom_in)) {
+                        webView?.zoomBy(HtmlView.zoomFactor(pct, HtmlView.nextStep(pct, up = true)))
+                    }
+                    ChromeAction(if (keepScroll) tx(R.string.fm_html_keep_scroll_on) else tx(R.string.fm_html_keep_scroll_off)) {
+                        keepScroll = !keepScroll
+                        prefs.htmlKeepScroll = keepScroll
+                    }
+                }
                 Text(
-                    tx(R.string.fm_sandbox_offline_no_file_access) + if (blocked > 0) tx(R.string.fm_html_blocked, blocked) else "",
+                    buildString {
+                        append(tx(R.string.fm_sandbox_offline_no_file_access))
+                        if (desktop) append(tx(R.string.fm_html_desktop_status, HtmlView.DESKTOP_WIDTH))
+                        if (blocked > 0) append(tx(R.string.fm_html_blocked, blocked))
+                    },
                     modifier = Modifier.padding(horizontal = 8.dp),
                     style = MaterialTheme.typography.bodySmall.copy(fontFamily = LocalFilesStyle.current.mono),
                     color = scheme.onSurfaceVariant,
@@ -218,7 +296,7 @@ internal fun HtmlPreview(request: PreviewRequest) {
                 )
             }
             if (showSource) {
-                TextPreview(request.backend, request.entry, CodeLanguage.Xml)
+                key(generation) { TextPreview(request.backend, request.entry, CodeLanguage.Xml) }
             } else {
                 AndroidView(
                     modifier = Modifier.fillMaxSize(),
@@ -244,24 +322,55 @@ internal fun HtmlPreview(request: PreviewRequest) {
                                 mediaPlaybackRequiresUserGesture = true
                                 cacheMode = WebSettings.LOAD_NO_CACHE
                                 mixedContentMode = WebSettings.MIXED_CONTENT_NEVER_ALLOW
-                                // 普通网页的阅读体验：按内容宽度排版、允许双指缩放
+                                // 按内容宽度排版、整页缩放到屏幕宽、允许双指缩放（PC 模式靠这两项「自动缩放到可用宽度」）
                                 useWideViewPort = true
                                 loadWithOverviewMode = true
                                 builtInZoomControls = true
                                 displayZoomControls = false
                             }
-                            webViewClient = SandboxClient(
-                                request.backend, baseDir, pageUrl, loaded.text.toByteArray(Charsets.UTF_8),
-                            ) { post { blocked++ } }
+                            webViewClient = SandboxClient(request.backend, baseDir, pageUrl) { post { blocked++ } }
                             webView = this
                         }
                     },
                     update = { view ->
-                        // 首次进入、或切换了脚本开关：按新设置重新加载
-                        val tag = if (scripts) 1 else 0
+                        val client = view.webViewClient as? SandboxClient ?: return@AndroidView
+                        client.onScale = { s ->
+                            scale = s
+                            if (fitScale <= 0f) fitScale = s
+                        }
+                        client.onFinished = { v ->
+                            // 「适应宽度」的基准倍数：加载完成时引擎按 overview 模式算好的那个。
+                            // onScaleChanged 在初始布局时不一定回调，只能在这里读一次（getScale 已弃用但没有替代）
+                            v.postDelayed({
+                                @Suppress("DEPRECATION")
+                                val s = v.scale
+                                if (s > 0f) {
+                                    fitScale = s
+                                    scale = s
+                                }
+                            }, 80)
+                            val x = pendingScroll[0]
+                            val y = pendingScroll[1]
+                            if (y >= 0) {
+                                pendingScroll[0] = -1
+                                pendingScroll[1] = -1
+                                // 版面要等图片等子资源排好才有高度：分几次尝试，够高了就停
+                                for (delayMs in longArrayOf(60, 250, 700)) {
+                                    v.postDelayed({ if (v.scrollY != y) v.scrollTo(x, y) }, delayMs)
+                                }
+                            }
+                        }
+                        // 首次进入、切换了脚本 / PC 模式、或刷新：按新设置重新加载
+                        val tag = "$scripts|$desktop|$generation|${loaded.hashCode()}"
                         if (view.tag != tag) {
                             view.tag = tag
                             view.settings.javaScriptEnabled = scripts
+                            val ua = HtmlView.userAgent(desktop, WebSettings.getDefaultUserAgent(view.context))
+                            if (view.settings.userAgentString != ua) view.settings.userAgentString = ua
+                            client.pageBytes = HtmlView.page(loaded.text, desktop).toByteArray(Charsets.UTF_8)
+                            fitScale = 0f
+                            // 内存里的图片等也丢掉：刷新要真的重新取子资源（磁盘缓存本来就关着）
+                            view.clearCache(false)
                             // 不用 loadDataWithBaseURL（它在内部把主文档变成 data: 地址，相对路径和同源判断都会变味）：
                             // 直接加载虚拟源上的地址，主文档由 SandboxClient 答复
                             view.loadUrl(pageUrl)
