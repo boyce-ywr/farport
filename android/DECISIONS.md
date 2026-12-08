@@ -1,4 +1,6 @@
-# 技术决策记录（DECISIONS）
+# 技术决策记录（DECISIONS · 安卓版）
+
+> 2026-12：本项目原为独立仓库 `waypoint`，后按 owner 指示并入 [Farport](../../README.md) 仓库（`android/` 目录），作为 Farport 的安卓版；历史提交用 `git subtree` 保留。应用名改为 Farport（中文：栖远），包名 `com.ywr.farport`。下文「Farport」即原「Waypoint」，为保持历史可读未逐条改写旧决策的措辞。
 
 按决策顺序记录，新决策追加在下面。每条写「决定 / 理由 / 后果」。
 
@@ -18,9 +20,9 @@
 
 ## D3 命名
 
-决定：英文名 Waypoint，中文名「航点」，包名 `com.ywr.waypoint`。
+决定：英文名 Farport，中文名「栖远」，包名 `com.ywr.farport`。
 
-理由：不寄生 Haven 的命名；Waypoint 直指「多个目的地 / 路径点」。
+理由：不寄生 Haven 的命名；Farport 直指「多个目的地 / 路径点」。
 
 ## D4 技术栈
 
@@ -97,7 +99,7 @@
 
 owner 要求 VNC/RDP 的操作体验对齐 UU 远程。UU 的关键卖点（官网与用户反馈）：4K/高刷、按键映射（手机远控打游戏）、外接键鼠与 Magic Keyboard、跨设备文件传输、远程开机、包体小、**即装即用不用配网络**。
 
-Waypoint 对标的落法（`docs/ux-remote.md` 为实施清单）：
+Farport 对标的落法（`docs/ux-remote.md` 为实施清单）：
 - 连接：三段进度（协商→认证→首帧）+ 具体失败原因 + 指数退避自动重连，3 步内能连上
 - 画质：低/中/高/4K × 30/60fps + **按 RTT/解码耗时/丢帧自适应**，统计浮层显示 FPS/RTT/带宽/解码/丢帧
 - 输入：**触摸板模式（相对移动+加速曲线）为默认**，另有直接触摸模式；滚轮惯性、双指滚动、长按右键、三指手势、完整外接键鼠、`Ctrl+Alt+Del` 发送

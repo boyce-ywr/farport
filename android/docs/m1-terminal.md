@@ -43,7 +43,7 @@ Keystore 的仪器测试（AGP 的 `connectedDebugAndroidTest` 在 redroid 上�
 ```bash
 ./gradlew :core:creds:assembleDebugAndroidTest
 adb -s 127.0.0.1:5570 install -r -t core/creds/build/outputs/apk/androidTest/debug/creds-debug-androidTest.apk
-adb -s 127.0.0.1:5570 shell am instrument -w com.ywr.waypoint.core.creds.test/androidx.test.runner.AndroidJUnitRunner
+adb -s 127.0.0.1:5570 shell am instrument -w com.ywr.farport.core.creds.test/androidx.test.runner.AndroidJUnitRunner
 # → OK (2 tests)
 ```
 
@@ -78,9 +78,9 @@ adb logcat -d -s WpLatency
 
 ```bash
 # 设置里 scrollback 选 10 万行，新开 SSH 会话，跑 seq 1 100000
-adb shell dumpsys gfxinfo com.ywr.waypoint reset
+adb shell dumpsys gfxinfo com.ywr.farport reset
 for i in $(seq 150); do adb shell input swipe 540 400 540 2100 15; sleep 0.5; done   # 150 次快速上划（带惯性）
-adb shell dumpsys gfxinfo com.ywr.waypoint
+adb shell dumpsys gfxinfo com.ywr.farport
 ```
 
 ## 实测数据（2026-12-07，redroid 15 x86_64 @127.0.0.1:5570，1080×2400，**显示刷新率 15 Hz**）

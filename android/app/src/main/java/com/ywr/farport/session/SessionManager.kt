@@ -1,0 +1,311 @@
+package com.ywr.farport.session
+
+import com.ywr.farport.core.base.tx
+import com.ywr.farport.R
+import android.content.Context
+import androidx.compose.runtime.mutableStateListOf
+import com.ywr.farport.core.creds.CredentialStore
+import com.ywr.farport.core.creds.getString
+import com.ywr.farport.core.files.SftpBackend
+import com.ywr.farport.core.ssh.KnownHosts
+import com.ywr.farport.core.ssh.SshAuth
+import com.ywr.farport.core.ssh.SshConnection
+import com.ywr.farport.core.ssh.SshShellSession
+import com.ywr.farport.core.ssh.SshTarget
+import com.ywr.farport.data.AuthMethod
+import com.ywr.farport.data.HostProfile
+import com.ywr.farport.data.Protocol
+import com.ywr.farport.data.KeyRepository
+import com.ywr.farport.data.Settings
+import com.ywr.farport.feature.terminal.LocalShellSession
+import com.ywr.farport.feature.terminal.TerminalController
+import com.ywr.farport.feature.terminal.TerminalInput
+import com.ywr.farport.feature.terminal.TerminalViewState
+import com.ywr.farport.core.rdp.RdpConfig
+import com.ywr.farport.core.rdp.RdpLibrary
+import com.ywr.farport.core.rdp.RdpSecurity
+import com.ywr.farport.feature.remote.RdpRemote
+import com.ywr.farport.feature.remote.RdpSecrets
+import com.ywr.farport.feature.remote.RemoteDesktop
+import com.ywr.farport.feature.remote.RemoteLink
+import com.ywr.farport.feature.remote.RemotePrefs
+import com.ywr.farport.feature.remote.RemoteQuality
+import com.ywr.farport.feature.remote.RemoteRoute
+import com.ywr.farport.feature.remote.RemoteSession
+import android.net.ConnectivityManager
+import android.net.Network
+import android.os.Handler
+import android.os.Looper
+import android.util.Log
+import com.ywr.farport.feature.remote.VncRemote
+import com.ywr.farport.feature.remote.VncSecrets
+import android.os.Build
+import com.ywr.farport.core.base.NetRoute
+import com.ywr.farport.core.base.WpLog
+import java.io.File
+import java.util.UUID
+
+/** 一个开着的会话：终端，或远程桌面（VNC / RDP）。会话标签条与首页按同一个列表展示。 */
+sealed class ActiveSession(val id: String, val hostId: String?) {
+    abstract val displayName: String
+
+    class Terminal(id: String, hostId: String?, val controller: TerminalController) : ActiveSession(id, hostId) {
+        val input = TerminalInput(controller)
+        val viewState = TerminalViewState()
+        override val displayName: String get() = controller.session.displayName
+    }
+
+    class Remote(id: String, hostId: String?, val session: RemoteSession) : ActiveSession(id, hostId) {
+        val desktop: RemoteDesktop get() = session.desktop
+        override val displayName: String get() = desktop.protocolLabel + " · " + desktop.displayName
+    }
+}
+
+/**
+ * 进程级的会话表。会话不跟 Activity 走：退到后台时由 [SessionService] 前台服务保活。
+ *
+ * M2 起每台主机只有**一条共享的 SSH 连接**（[SshConnection]）：这台主机上开的所有终端、
+ * 文件管理里的 SFTP 都在它上面各开各的通道，谁都不另外连一次。
+ */
+class SessionManager(
+    private val app: Context,
+    private val creds: CredentialStore,
+    private val settings: Settings,
+    private val keys: KeyRepository,
+    val interaction: UiInteraction,
+    private val gate: BiometricGate,
+) {
+    val sessions = mutableStateListOf<ActiveSession>()
+    val knownHosts = KnownHosts(File(app.filesDir, "known_hosts"))
+
+    private val connections = HashMap<String, Pair<HostProfile, SshConnection>>()
+
+    /** 文件管理那边有几个 SFTP 位置开着（也算「有活动会话」，要保活）。 */
+    private var sftpTabs = 0
+
+    fun get(id: String) = sessions.firstOrNull { it.id == id }
+
+    /** 远控偏好（指针模式、统计浮层、自动画质、帧率上限、按键映射…）。 */
+    val remotePrefs = RemotePrefs(app)
+
+    /** 这台主机开着的远程桌面会话（首页卡片的状态点用）。 */
+    fun remoteFor(hostId: String): ActiveSession.Remote? =
+        sessions.lastOrNull { it.hostId == hostId && it is ActiveSession.Remote } as? ActiveSession.Remote
+
+    // ── 网络切换（Wi-Fi ↔ 蜂窝、断网恢复）：通知所有远程桌面会话 ──
+    private val main = Handler(Looper.getMainLooper())
+    private var defaultNetwork: Network? = null
+    private var networkLost = false
+
+    init {
+        runCatching {
+            app.getSystemService(ConnectivityManager::class.java)?.registerDefaultNetworkCallback(
+                object : ConnectivityManager.NetworkCallback() {
+                    override fun onAvailable(network: Network) {
+                        main.post {
+                            val changed = (defaultNetwork != null && network != defaultNetwork) || networkLost
+                            defaultNetwork = network
+                            networkLost = false
+                            if (changed) {
+                                Log.i("WpRemote", "default network changed -> $network")
+                                sessions.filterIsInstance<ActiveSession.Remote>().forEach { it.session.onNetworkChanged() }
+                            }
+                        }
+                    }
+
+                    override fun onLost(network: Network) {
+                        main.post { if (network == defaultNetwork) networkLost = true }
+                    }
+                },
+            )
+        }
+    }
+
+    /**
+     * 会话内传文件用哪台 SSH 主机：隧道走的那台；否则地址相同的已保存 SSH 主机。没有返回 null。
+     */
+    fun sshFor(host: HostProfile, all: List<HostProfile>): HostProfile? =
+        host.remote.viaHostId?.let(hostLookup) ?: all.firstOrNull { it.protocol == Protocol.Ssh && it.host.equals(host.host, ignoreCase = true) }
+
+    /** RDP 组件（libwaypoint-rdp.so）：APK 内置或按需安装的组件包。 */
+    val rdpLibrary = RdpLibrary(File(app.filesDir, "rdp"), Build.SUPPORTED_ABIS.firstOrNull() ?: "arm64-v8a")
+
+    /** 设置页的代理：每次连接时现取当前配置（改了设置不用重启应用）。SSH 与远程桌面共用。 */
+    private val proxyRoute = NetRoute.viaProxy { settings.proxy }
+
+    /** 经 [via] 这台 SSH 主机的隧道；[via] 为 null 时直连（开了代理就经代理）。 */
+    private fun routeFor(via: HostProfile?): RemoteRoute {
+        if (via == null) {
+            return RemoteRoute { host, port, _ ->
+                val link = proxyRoute.open(host, port)
+                RemoteLink(link.host, link.port) { link.close() }
+            }
+        }
+        val conn = connectionFor(via)
+        return RemoteRoute { host, port, onStep ->
+            val t = conn.openTunnel(host, port, onStep)
+            RemoteLink("127.0.0.1", t.localPort) { t.close() }
+        }
+    }
+
+    private fun via(host: HostProfile): HostProfile? =
+        host.remote.viaHostId?.let { id -> hostLookup(id) ?: throw IllegalArgumentException(tx(R.string.the_ssh_host_used_for_the)) }
+
+    /** 由 App 注入：按 id 找主机配置（SessionManager 不持有主机列表）。 */
+    var hostLookup: (String) -> HostProfile? = { null }
+
+    private fun savedPassword(host: HostProfile): CharArray? =
+        gate.unlocking(tx(R.string.connecting_to_needs_the_saved_password, host.name.ifBlank { host.host })) { creds.getString(host.passwordCredId) }?.toCharArray()
+
+    fun openVnc(host: HostProfile): ActiveSession {
+        val via = via(host)
+        val desktop = VncRemote(
+            displayName = host.name.ifBlank { host.address },
+            host = host.host,
+            port = host.port,
+            ardUser = host.username.ifBlank { null },
+            initialQuality = RemoteQuality.parse(host.remote.effectiveQuality(host.protocol), RemoteQuality.High),
+            // 经 SSH 隧道时代理用在 SSH 那一段上，隧道里面不再套代理
+            route = routeFor(via),
+            tunnelled = via != null,
+            secrets = object : VncSecrets {
+                override fun savedPassword(): CharArray? = savedPassword(host)
+            },
+            prompts = interaction,
+            trustKey = "vnc:${host.id}",
+        )
+        return addRemote(host.id, desktop)
+    }
+
+    /** [screenW]×[screenH]：本机屏幕像素，RDP 分辨率设为「跟随屏幕」时用。 */
+    fun openRdp(host: HostProfile, screenW: Int, screenH: Int): ActiveSession {
+        val via = via(host)
+        val r = host.remote
+        val (w, h) = if (r.width > 0 && r.height > 0) r.width to r.height else maxOf(screenW, screenH) to minOf(screenW, screenH)
+        val config = RdpConfig(
+            host = host.host, port = host.port, username = host.username, domain = r.domain,
+            width = w, height = h, scalePercent = r.scalePercent,
+            security = runCatching { RdpSecurity.valueOf(r.security) }.getOrDefault(RdpSecurity.Auto),
+        )
+        val desktop = RdpRemote(
+            displayName = host.name.ifBlank { host.address },
+            library = rdpLibrary,
+            configDir = File(app.filesDir, "rdp/config"),
+            baseConfig = config,
+            route = routeFor(via),
+            secrets = object : RdpSecrets {
+                override fun savedPassword(): CharArray? = savedPassword(host)
+            },
+            prompts = interaction,
+            trustKey = "rdp:${host.id}",
+            // D14：RDP 默认「低」（16 位色、不开 GFX）；色深与图形管线由 RdpRemote 按档位换算
+            initialQuality = RemoteQuality.parse(r.effectiveQuality(Protocol.Rdp, settings.rdpDefaultQuality), RemoteQuality.Low),
+        )
+        return addRemote(host.id, desktop)
+    }
+
+    private fun addRemote(hostId: String, desktop: RemoteDesktop): ActiveSession {
+        val rs = RemoteSession(desktop, hostId, remotePrefs)
+        val s = ActiveSession.Remote(UUID.randomUUID().toString(), hostId, rs)
+        WpLog.event("session", "open", "kind" to desktop.protocolLabel, "sessions" to sessions.size + 1)
+        sessions += s
+        updateService()
+        rs.start()
+        return s
+    }
+
+    fun openLocal(): ActiveSession {
+        val shell = LocalShellSession(File(app.filesDir, "home"), shell = settings.localShell)
+        return add(null, TerminalController(shell, settings.scrollbackRows))
+    }
+
+    fun openSsh(host: HostProfile): ActiveSession =
+        add(host.id, TerminalController(SshShellSession(connectionFor(host)), settings.scrollbackRows))
+
+    /** 这台主机的 SFTP 后端：复用同一条 SSH 连接。 */
+    fun openSftp(host: HostProfile): SftpBackend =
+        SftpBackend(connectionFor(host), displayName = host.name.ifBlank { host.address })
+
+    /** 这台 SSH 主机的共享连接（远程开机经它中继发包 / 探测端口时用）。 */
+    fun sshConnection(host: HostProfile): SshConnection = connectionFor(host)
+
+    @Synchronized
+    private fun connectionFor(host: HostProfile): SshConnection {
+        connections[host.id]?.let { (profile, conn) ->
+            // 主机配置没变就复用；改过地址/认证方式的话旧连接作废（远程开机配置不影响 SSH 连接）
+            if (profile.copy(wol = null) == host.copy(wol = null)) return conn
+            conn.close()
+        }
+        val target = SshTarget(host.host, host.port, host.username)
+        val conn = SshConnection(target, knownHosts, interaction, authProvider = { authFor(host, target) }, route = proxyRoute)
+        connections[host.id] = host to conn
+        return conn
+    }
+
+    /** 主机被删除或改动：断开它的共享连接（上面的终端会显示断线，可重连到新配置）。 */
+    @Synchronized
+    fun forgetHost(hostId: String) {
+        connections.remove(hostId)?.second?.close()
+    }
+
+    /** 在 SSH 后台线程上调用：从 CredentialStore 取凭据；没存密码/口令就弹框问；凭据上着锁就先验证身份。 */
+    private fun authFor(host: HostProfile, target: SshTarget): SshAuth {
+        val reason = tx(R.string.connecting_to_needs_the_saved_credentials, target)
+        return when (host.auth) {
+            AuthMethod.Password -> {
+                val saved = gate.unlocking(reason) { creds.getString(host.passwordCredId) }?.toCharArray()
+                SshAuth.Password(
+                    saved ?: interaction.promptPassword(target, tx(R.string.password_for, target))
+                        ?: throw IllegalArgumentException(tx(R.string.password_entry_cancelled)),
+                )
+            }
+            AuthMethod.PublicKey -> {
+                val entry = host.keyId?.let { id ->
+                    keys.get(id) ?: throw IllegalArgumentException(tx(R.string.the_key_this_host_uses_has))
+                }
+                if (entry != null) {
+                    val key = gate.unlocking(reason) { creds.get(entry.privateCredId) }
+                        ?: throw IllegalArgumentException(tx(R.string.the_private_key_of_is_missing, entry.name))
+                    val passphrase = if (!entry.encrypted) null else {
+                        gate.unlocking(reason) { creds.getString(entry.passphraseCredId) }?.toCharArray()
+                            ?: interaction.promptPassword(target, tx(R.string.passphrase_for_key, entry.name))
+                            ?: throw IllegalArgumentException(tx(R.string.passphrase_entry_cancelled))
+                    }
+                    SshAuth.PublicKey(key, passphrase)
+                } else {
+                    val key = gate.unlocking(reason) { creds.get(host.keyCredId) }
+                        ?: throw IllegalArgumentException(tx(R.string.no_private_key_has_been_set))
+                    SshAuth.PublicKey(key, gate.unlocking(reason) { creds.getString(host.keyPassphraseCredId) }?.toCharArray())
+                }
+            }
+        }
+    }
+
+    private fun add(hostId: String?, controller: TerminalController): ActiveSession {
+        val s = ActiveSession.Terminal(UUID.randomUUID().toString(), hostId, controller)
+        WpLog.event("session", "open", "kind" to if (hostId == null) "local" else "ssh", "sessions" to sessions.size + 1)
+        sessions += s
+        updateService()
+        return s
+    }
+
+    fun close(id: String) {
+        val s = get(id) ?: return
+        sessions.remove(s)
+        WpLog.event("session", "close", "sessions" to sessions.size)
+        when (s) {
+            is ActiveSession.Terminal -> s.controller.close()
+            // 远程桌面的关闭要等原生线程退出，不放在主线程
+            is ActiveSession.Remote -> Thread({ s.session.close() }, "remote-close").start()
+        }
+        updateService()
+    }
+
+    fun setSftpTabCount(count: Int) {
+        if (count == sftpTabs) return
+        sftpTabs = count
+        updateService()
+    }
+
+    private fun updateService() = SessionService.update(app, sessions.size + sftpTabs)
+}

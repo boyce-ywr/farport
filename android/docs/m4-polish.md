@@ -123,13 +123,13 @@ I/ssh|vnc|rdp: connect.failed … error=<异常类> reason=<给用户看的那�
 python3 tools/i18n_scan.py check                           # OK：main 源码里没有硬编码中文字面量
 
 # 全新安装走引导
-adb -s 127.0.0.1:5570 uninstall com.ywr.waypoint
+adb -s 127.0.0.1:5570 uninstall com.ywr.farport
 adb -s 127.0.0.1:5570 install app/build/outputs/apk/debug/app-debug.apk
-adb -s 127.0.0.1:5570 shell am start -W -n com.ywr.waypoint/.MainActivity
+adb -s 127.0.0.1:5570 shell am start -W -n com.ywr.farport/.MainActivity
 
 # 崩溃落盘（debug 包）
-adb -s 127.0.0.1:5570 shell am crash com.ywr.waypoint
-adb -s 127.0.0.1:5570 shell run-as com.ywr.waypoint ls files/crashes files/logs
+adb -s 127.0.0.1:5570 shell am crash com.ywr.farport
+adb -s 127.0.0.1:5570 shell run-as com.ywr.farport ls files/crashes files/logs
 ```
 
 ### 单元测试（共 385 个，0 失败；4 个跳过：1 个要 SSH 靶机、3 个要真 Mac）

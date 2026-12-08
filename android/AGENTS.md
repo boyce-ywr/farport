@@ -1,6 +1,10 @@
-# AGENTS.md — Waypoint 工程约定
+# AGENTS.md — Farport 工程约定
 
 给所有在这个仓库里干活的 agent 看的。与产品决策冲突时，以 `DECISIONS.md` 为准。
+
+## 位置
+
+本目录（`android/`）是 Farport 仓库的安卓客户端；拉仓库用 `git clone git@github.com:boyce-ywr/farport.git`，安卓构建在 `android/` 下执行。macOS / Windows 两版在同仓库的其它目录，互不影响构建。
 
 ## 环境（这台机器上已验证）
 
@@ -19,7 +23,7 @@
 
 - Gradle/pip/npm：走代理 `http://127.0.0.1:8899`（systemd 用户服务 `sg-proxy.service`，经新加坡机转发）。`~/.gradle/gradle.properties` 已配好 `systemProp.*.proxyHost`
 - 依赖仓库：`settings.gradle.kts` 已把阿里云镜像排在 `google()` / `mavenCentral()` 前面
-- git 访问 GitHub：**用 ssh 地址**（`git@github.com:boyce-ywr/waypoint.git`），`~/.ssh/config` 里的 `Host github.com` 已配好跳板；**https 地址在这台机器上会 GnuTLS 握手失败**，不要用
+- git 访问 GitHub：**用 ssh 地址**（`git@github.com:boyce-ywr/farport.git`），`~/.ssh/config` 里的 `Host github.com` 已配好跳板；**https 地址在这台机器上会 GnuTLS 握手失败**，不要用
 - 拉 GitHub 源码：`git clone git@github.com:<owner>/<repo>.git`（ssh 协议），或 `curl -x http://127.0.0.1:8899`
 
 ## 构建与验收

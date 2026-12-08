@@ -1,0 +1,253 @@
+package com.ywr.farport.data
+
+import android.content.Context
+import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.runtime.mutableStateMapOf
+import org.json.JSONArray
+import org.json.JSONObject
+import java.io.File
+import java.util.UUID
+
+enum class AuthMethod { Password, PublicKey }
+
+/** 连接类型。 */
+enum class Protocol(val label: String, val defaultPort: Int, val available: Boolean) {
+    Ssh("SSH", 22, true),
+    Vnc("VNC", 5900, true),
+    Rdp("RDP", 3389, true),
+}
+
+/**
+ * 远程桌面（VNC / RDP）专有的选项。SSH 主机不用（默认值）。
+ *
+ * - VNC：[HostProfile.username] 是 macOS 的 ARD 用户名（可空）；密码存在凭据库的 [HostProfile.passwordCredId]
+ * - RDP：[HostProfile.username] + [domain] + 密码；分辨率 0×0 = 跟随本机屏幕
+ */
+data class RemoteOptions(
+    /** 经哪台已保存的 SSH 主机做端口转发；null = 直连。 */
+    val viaHostId: String? = null,
+    /**
+     * 画质档位（RemoteQuality 的名字）；空 = 协议默认：VNC「高」，RDP 跟随设置页的默认画质
+     * （出厂「低」，D14：RDP 高画质 1080p 内存超 300 MB）。
+     */
+    val quality: String = "",
+    val domain: String = "",
+    val width: Int = 0,
+    val height: Int = 0,
+    val scalePercent: Int = 100,
+    /** RdpSecurity 的名字。 */
+    val security: String = "Auto",
+    /** 远程开机（Wake-on-LAN）用的网卡 MAC；空 = 不支持。 */
+    val mac: String = "",
+) {
+    /**
+     * 实际生效的画质（RemoteQuality 的名字：Low / Medium / High / Ultra）。没选过（空）：VNC「高」；RDP 跟随设置页的
+     * 「RDP 默认画质」[rdpDefault]（出厂「低」，D14 / D16）。M3 存的 VNC「Lossless」= 现在的「Ultra」（4K 档）。
+     */
+    fun effectiveQuality(protocol: Protocol, rdpDefault: String = "Low"): String {
+        val q = if (quality == "Lossless") "Ultra" else quality
+        return when {
+            q in QUALITIES -> q
+            protocol == Protocol.Rdp -> if (rdpDefault in QUALITIES) rdpDefault else "Low"
+            else -> "High"
+        }
+    }
+
+    companion object {
+        val QUALITIES = listOf("Low", "Medium", "High", "Ultra")
+    }
+}
+
+/**
+ * Wake-on-LAN（D15 补充）：这台主机的网卡 MAC、往哪个广播地址 / 端口发，以及是不是经内网里一台已保存的 SSH 主机中继发包。
+ * 空的 [broadcast] = 255.255.255.255；[relayHostId] 为空且 [viaSsh] 时用这条连接自己的隧道主机（[RemoteOptions.viaHostId]）。
+ */
+data class WolConfig(
+    val mac: String,
+    val broadcast: String = "",
+    val port: Int = 9,
+    val viaSsh: Boolean = false,
+    val relayHostId: String? = null,
+) {
+    fun toJson(): JSONObject = JSONObject().put("mac", mac).put("broadcast", broadcast).put("port", port)
+        .put("viaSsh", viaSsh).put("relay", relayHostId ?: "")
+
+    companion object {
+        fun fromJson(o: JSONObject?): WolConfig? {
+            val mac = o?.optString("mac").orEmpty()
+            if (mac.isBlank()) return null
+            return WolConfig(
+                mac = mac,
+                broadcast = o?.optString("broadcast").orEmpty(),
+                port = o?.optInt("port", 9) ?: 9,
+                viaSsh = o?.optBoolean("viaSsh") ?: false,
+                relayHostId = o?.optString("relay")?.takeIf { it.isNotEmpty() },
+            )
+        }
+    }
+}
+
+/** 一台保存的主机。只存「怎么连」，不存任何秘密——秘密在 CredentialStore 里按 [credentialId] 取。 */
+data class HostProfile(
+    val id: String = UUID.randomUUID().toString(),
+    val name: String,
+    val host: String,
+    val port: Int = 22,
+    val username: String,
+    val auth: AuthMethod = AuthMethod.Password,
+    val protocol: Protocol = Protocol.Ssh,
+    /** 用密钥库里的哪把密钥（[SshKeyEntry.id]）；null 表示用这台主机自带的那把（M1 的做法）。 */
+    val keyId: String? = null,
+    val remote: RemoteOptions = RemoteOptions(),
+    /** 远程开机配置；null = 没配。 */
+    val wol: WolConfig? = null,
+) {
+    /**
+     * 实际生效的远程开机配置：完整配置 [wol] 优先；只有旧版（#6）的 [RemoteOptions.mac] 时按缺省广播地址 / 端口本机直发。
+     * 两者并存不覆盖：编辑器保存时把 [wol] 的 MAC 同步回 [RemoteOptions.mac]。
+     */
+    val effectiveWol: WolConfig?
+        get() = wol ?: remote.mac.takeIf { it.isNotBlank() }?.let { WolConfig(mac = it) }
+
+    val passwordCredId get() = "host-$id.password"
+    val keyCredId get() = "host-$id.key"
+    val keyPassphraseCredId get() = "host-$id.keypass"
+    val address: String
+        get() {
+            val hostPort = host + if (port == protocol.defaultPort) "" else ":$port"
+            return if (username.isBlank()) hostPort else "$username@$hostPort"
+        }
+}
+
+/** 主机列表，存 `filesDir/hosts.json`。主线程读写（数据量很小）。 */
+class HostRepository(context: Context) {
+    private val file = File(context.filesDir, "hosts.json")
+    val hosts = mutableStateListOf<HostProfile>().apply { addAll(load()) }
+
+    fun get(id: String) = hosts.firstOrNull { it.id == id }
+
+    fun upsert(h: HostProfile) {
+        val i = hosts.indexOfFirst { it.id == h.id }
+        if (i >= 0) hosts[i] = h else hosts += h
+        save()
+    }
+
+    fun delete(id: String) {
+        hosts.removeAll { it.id == id }
+        save()
+    }
+
+    private fun load(): List<HostProfile> {
+        if (!file.isFile) return emptyList()
+        return runCatching {
+            val arr = JSONArray(file.readText())
+            (0 until arr.length()).map { i ->
+                val o = arr.getJSONObject(i)
+                HostProfile(
+                    id = o.getString("id"),
+                    name = o.optString("name"),
+                    host = o.getString("host"),
+                    port = o.optInt("port", 22),
+                    username = o.getString("username"),
+                    auth = runCatching { AuthMethod.valueOf(o.optString("auth")) }.getOrDefault(AuthMethod.Password),
+                    protocol = runCatching { Protocol.valueOf(o.optString("protocol")) }.getOrDefault(Protocol.Ssh),
+                    keyId = o.optString("keyId").takeIf { it.isNotEmpty() },
+                    remote = o.optJSONObject("remote")?.let { r ->
+                        RemoteOptions(
+                            viaHostId = r.optString("via").takeIf { it.isNotEmpty() },
+                            quality = r.optString("quality", ""),
+                            domain = r.optString("domain"),
+                            width = r.optInt("width"),
+                            height = r.optInt("height"),
+                            scalePercent = r.optInt("scale", 100),
+                            security = r.optString("security", "Auto"),
+                            mac = r.optString("mac"),
+                        )
+                    } ?: RemoteOptions(),
+                    wol = WolConfig.fromJson(o.optJSONObject("wol")),
+                )
+            }
+        }.getOrDefault(emptyList())
+    }
+
+    private fun save() {
+        val tmp = File(file.path + ".tmp")
+        tmp.writeText(exportJson())
+        tmp.renameTo(file)
+    }
+
+    /**
+     * 全部主机配置的 JSON（与 `hosts.json` 同一格式，含远程开机配置；**不含任何密码 / 私钥**——它们在凭据库里）。
+     * 设置 →「导出连接配置」用它做备份。
+     */
+    fun exportJson(): String {
+        val arr = JSONArray()
+        hosts.forEach { h ->
+            arr.put(
+                JSONObject()
+                    .put("id", h.id).put("name", h.name).put("host", h.host)
+                    .put("port", h.port).put("username", h.username).put("auth", h.auth.name)
+                    .put("protocol", h.protocol.name).put("keyId", h.keyId ?: "")
+                    .apply {
+                        if (h.protocol != Protocol.Ssh) {
+                            val r = h.remote
+                            put(
+                                "remote",
+                                JSONObject().put("via", r.viaHostId ?: "").put("quality", r.quality).put("domain", r.domain)
+                                    .put("width", r.width).put("height", r.height).put("scale", r.scalePercent).put("security", r.security)
+                                    .put("mac", r.mac),
+                            )
+                        }
+                        h.wol?.let { put("wol", it.toJson()) }
+                    },
+            )
+        }
+        return arr.toString(1)
+    }
+}
+
+/**
+ * 主机的使用记录：置顶、最近一次连接时间。和 [HostProfile] 分开存——它们变了不能算「主机配置变了」
+ * （SessionManager 按配置是否相等决定复用 SSH 连接）。SharedPreferences「host_usage」。
+ */
+class HostUsage(context: Context) {
+    private val prefs = context.getSharedPreferences("host_usage", Context.MODE_PRIVATE)
+    private val pinned = mutableStateMapOf<String, Boolean>()
+    private val used = mutableStateMapOf<String, Long>()
+
+    init {
+        for ((k, v) in prefs.all) {
+            when {
+                k.startsWith("pin:") && v == true -> pinned[k.removePrefix("pin:")] = true
+                k.startsWith("used:") && v is Long -> used[k.removePrefix("used:")] = v
+            }
+        }
+    }
+
+    fun isPinned(id: String) = pinned[id] == true
+    fun lastUsed(id: String): Long = used[id] ?: 0L
+
+    fun setPinned(id: String, on: Boolean) {
+        if (on) pinned[id] = true else pinned.remove(id)
+        prefs.edit().apply { if (on) putBoolean("pin:$id", true) else remove("pin:$id") }.apply()
+    }
+
+    fun markUsed(id: String, at: Long = System.currentTimeMillis()) {
+        used[id] = at
+        prefs.edit().putLong("used:$id", at).apply()
+    }
+
+    fun forget(id: String) {
+        pinned.remove(id)
+        used.remove(id)
+        prefs.edit().remove("pin:$id").remove("used:$id").apply()
+    }
+
+    /** 首页排序：置顶在前（按最近使用），然后按最近使用，从没用过的按名字。 */
+    fun sorted(hosts: List<HostProfile>): List<HostProfile> = hosts.sortedWith(
+        compareByDescending<HostProfile> { isPinned(it.id) }
+            .thenByDescending { lastUsed(it.id) }
+            .thenBy { it.name.ifBlank { it.host }.lowercase() },
+    )
+}
+

@@ -3,7 +3,7 @@ plugins {
 }
 
 android {
-    namespace = "com.ywr.waypoint.core.session"
+    namespace = "com.ywr.farport.core.session"
     compileSdk = 37
     buildToolsVersion = "36.0.0"
     defaultConfig { minSdk = 26 }

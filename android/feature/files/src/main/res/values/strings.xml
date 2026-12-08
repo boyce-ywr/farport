@@ -128,7 +128,7 @@
     <string name="fm_the_installed_version_is_newer_the">The installed version is newer (%1$s): the system doesn\'t allow downgrades by default</string>
     <string name="fm_install">Install</string>
     <string name="fm_install_over">Install update</string>
-    <string name="fm_waypoint_isn_t_allowed_to_install">Waypoint isn\'t allowed to install apps yet. Tap the button below, turn on \"Allow from this source\" in system settings, then come back to install.</string>
+    <string name="fm_waypoint_isn_t_allowed_to_install">Farport isn\'t allowed to install apps yet. Tap the button below, turn on \"Allow from this source\" in system settings, then come back to install.</string>
     <string name="fm_allow_installing_unknown_apps">Allow installing unknown apps</string>
     <string name="fm_handing_the_package_to_the_system">Handing the package to the system…</string>
     <string name="fm_waiting_for_you_to_confirm_in">Waiting for you to confirm in the system dialog…</string>
@@ -204,7 +204,7 @@
     <string name="fm_fetching_file">"Fetching file  %1$s / %2$s"</string>
     <string name="fm_detecting_file_type">Detecting file type…</string>
     <string name="fm_this_kind_of_file_can_t">This kind of file can\'t be previewed</string>
-    <string name="fm_it_isn_t_text_nor_an">It isn\'t text, nor an image, audio, video, PDF, APK or zip that Waypoint knows. The file won\'t be handed to another app.</string>
+    <string name="fm_it_isn_t_text_nor_an">It isn\'t text, nor an image, audio, video, PDF, APK or zip that Farport knows. The file won\'t be handed to another app.</string>
     <string name="fm_prop_name">Name</string>
     <string name="fm_open_as_text_anyway">Open as text anyway</string>
     <string name="fm_open_as_archive">Open as archive</string>

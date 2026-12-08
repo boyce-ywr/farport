@@ -5,7 +5,7 @@ plugins {
 // D15 补充：Wake-on-LAN。纯 Kotlin（魔术包、地址、发送方式、「发送 → 等待开机 → 在线 / 超时」状态机），
 // 不依赖 Android API 与第三方库（文字经 :core:base 的 tx 取资源）；经 SSH 中继发包由调用方注入（App 用 SshConnection.exec）。
 android {
-    namespace = "com.ywr.waypoint.core.wol"
+    namespace = "com.ywr.farport.core.wol"
     compileSdk = 37
     buildToolsVersion = "36.0.0"
     defaultConfig { minSdk = 26 }

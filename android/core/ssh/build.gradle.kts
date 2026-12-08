@@ -3,7 +3,7 @@ plugins {
 }
 
 android {
-    namespace = "com.ywr.waypoint.core.ssh"
+    namespace = "com.ywr.farport.core.ssh"
     compileSdk = 37
     buildToolsVersion = "36.0.0"
     defaultConfig {

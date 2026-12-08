@@ -4,7 +4,7 @@ plugins {
 }
 
 android {
-    namespace = "com.ywr.waypoint.feature.files"
+    namespace = "com.ywr.farport.feature.files"
     compileSdk = 37
     buildToolsVersion = "36.0.0"
     defaultConfig { minSdk = 26 }

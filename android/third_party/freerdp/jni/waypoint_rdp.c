@@ -5,7 +5,7 @@
  * 线程：每个会话一条 FreeRDP 线程（连接 + 事件循环）；Java 侧的输入调用只入队并触发事件，由会话线程发出，
  *       所以 Java 侧任何线程都可以调输入接口。所有 Java 回调都在会话线程上发生。
  *
- * 对应的 Kotlin 类：com.ywr.waypoint.core.rdp.RdpNative（方法名改动要两边一起改，R8 规则见 :core:rdp）。
+ * 对应的 Kotlin 类：com.ywr.farport.core.rdp.RdpNative（方法名改动要两边一起改，R8 规则见 :core:rdp）。
  *
  * Copyright 2026 Waypoint authors. Licensed under the Apache License, Version 2.0.
  */

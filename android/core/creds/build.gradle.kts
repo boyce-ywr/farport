@@ -3,7 +3,7 @@ plugins {
 }
 
 android {
-    namespace = "com.ywr.waypoint.core.creds"
+    namespace = "com.ywr.farport.core.creds"
     compileSdk = 37
     buildToolsVersion = "36.0.0"
     defaultConfig {

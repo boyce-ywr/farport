@@ -173,7 +173,7 @@
     <string name="keymap_err_bad_code">Bad key code: %1$s</string>
     <string name="keymap_err_unknown_key">Unknown key: %1$s</string>
     <string name="keymap_err_empty">It’s empty</string>
-    <string name="keymap_err_not_keymap">Not a Waypoint key mapping (the first line should be “%1$s”)</string>
+    <string name="keymap_err_not_keymap">Not a Farport key mapping (the first line should be “%1$s”)</string>
     <string name="keymap_err_bad_version">Bad version number: %1$s</string>
     <string name="keymap_err_newer">This mapping was exported by a newer version (%1$d); please update the app</string>
     <string name="keymap_unnamed">Untitled</string>

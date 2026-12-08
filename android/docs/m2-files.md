@@ -138,7 +138,7 @@ adb -s 127.0.0.1:5570 shell 'mkdir -p /sdcard/wp-m2/10k && cd /sdcard/wp-m2/10k 
 # APK 安装测试用的最小安装包（两个版本，调试密钥签名；注意别把 apksigner 生成的 .idsig 一起推过去，除非就是要测那条回退路径）
 BT=~/Android/Sdk/build-tools/36.0.0
 cat > /tmp/AndroidManifest.xml <<'XML'
-<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="com.ywr.waypoint.installdemo">
+<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="com.ywr.farport.installdemo">
     <uses-permission android:name="android.permission.CAMERA" />
     <application android:label="WP 安装测试" android:hasCode="false" />
 </manifest>
@@ -151,7 +151,7 @@ for v in 1 2; do
 done
 ```
 
-（靶机 `127.0.0.1:5570` 的 `/sdcard/wp-m2` 里现在就留着这批素材；测试装上去的 `com.ywr.waypoint.installdemo` 已卸载。）
+（靶机 `127.0.0.1:5570` 的 `/sdcard/wp-m2` 里现在就留着这批素材；测试装上去的 `com.ywr.farport.installdemo` 已卸载。）
 
 ```bash
 # 生物识别锁：靶机没有锁屏，临时设一个 PIN 才能走完整流程；**测完先在应用里关锁，再清 PIN**
@@ -164,7 +164,7 @@ adb -s 127.0.0.1:5570 shell locksettings clear --old 1357
 - **列表首屏耗时**：`FileTab` 在「开始列目录」时记时间戳，列表画出包含新内容的第一帧时打一行 logcat，底部状态栏也显示：
   `adb logcat -s WpFiles` → `list Local n=10003 list=87ms sort=7ms firstFrame=150ms path=…`
   （`list` = 后端列目录，`sort` = 排序过滤，`firstFrame` = 从发起到画出第一帧的总时间）
-- **滚动**：`dumpsys gfxinfo com.ywr.waypoint reset` → 150 次 `input swipe 540 1900 540 600 120` → `dumpsys gfxinfo`
+- **滚动**：`dumpsys gfxinfo com.ywr.farport reset` → 150 次 `input swipe 540 1900 540 600 120` → `dumpsys gfxinfo`
 - **大文本**：`WpFiles: text firstPage=…ms` / `text indexed=…ms lines=…`；内存用 `dumpsys meminfo` 每 0.5 s 采样取峰值
 - **SFTP**：靶机 `~/.cache/waypoint-rig`（M1 留下的 OpenSSH，`172.17.0.1:2232`）。
   `/usr/sbin/sshd -f ~/.cache/waypoint-rig/sshd_config -E ~/.cache/waypoint-rig/sshd.log`
@@ -195,7 +195,7 @@ adb -s 127.0.0.1:5570 shell locksettings clear --old 1357
 | SFTP 上传 50 MB + 一个文件夹（应用内选择器） | 约 5 s（含脚本轮询间隔），与源文件 `cmp` 一致 | — |
 | SFTP 下载 50 MB + 一个文件夹 | 约 3 s，md5 一致 | — |
 | SFTP（JVM 对同一台 OpenSSH，5 MB） | 上传 56 ms / 下载 30 ms | — |
-| APK 安装 | 授权引导 → 系统确认框 → 成功；`installerPackageName=com.ywr.waypoint`；v1 → v2 覆盖安装成功 | — |
+| APK 安装 | 授权引导 → 系统确认框 → 成功；`installerPackageName=com.ywr.farport`；v1 → v2 覆盖安装成功 | — |
 | RSA 4096 生成（带口令） | 约 6.9 s | — |
 
 截图在 [`m2-shots/`](m2-shots/)（深色：`home-dark` `list-dark` `multiselect` `text-50mb` `code-dark` `pdf` `markdown-1/2`

@@ -29,21 +29,21 @@
 
     <!-- largeHeap：scrollback 上限 20 万行时 emulator 缓冲可达上百 MB（见 PR 说明） -->
     <application
-        android:name=".WaypointApp"
+        android:name=".FarportApp"
         android:allowBackup="false"
         android:icon="@mipmap/ic_launcher"
         android:label="@string/app_name"
         android:largeHeap="true"
         android:requestLegacyExternalStorage="true"
         android:supportsRtl="true"
-        android:theme="@style/Theme.Waypoint">
+        android:theme="@style/Theme.Farport">
 
-        <!-- 启动时先用 Starting 主题（启动画面），installSplashScreen() 之后换成 Theme.Waypoint。
+        <!-- 启动时先用 Starting 主题（启动画面），installSplashScreen() 之后换成 Theme.Farport。
              configChanges：横竖屏 / 分屏 / 深浅色切换都不重建 Activity（会话界面的状态不丢）。 -->
         <activity
             android:name=".MainActivity"
             android:exported="true"
-            android:theme="@style/Theme.Waypoint.Starting"
+            android:theme="@style/Theme.Farport.Starting"
             android:launchMode="singleTop"
             android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboard|keyboardHidden|navigation|density|uiMode"
             android:windowSoftInputMode="adjustResize">

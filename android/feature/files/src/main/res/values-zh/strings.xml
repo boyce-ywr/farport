@@ -128,7 +128,7 @@
     <string name="fm_the_installed_version_is_newer_the">已安装的版本更新（%1$s）：系统默认不允许降级</string>
     <string name="fm_install">安装</string>
     <string name="fm_install_over">覆盖安装</string>
-    <string name="fm_waypoint_isn_t_allowed_to_install">还没有允许 Waypoint 安装应用。点下面的按钮，在系统设置里打开「允许来自此来源的应用」，再回来安装。</string>
+    <string name="fm_waypoint_isn_t_allowed_to_install">还没有允许 Farport 安装应用。点下面的按钮，在系统设置里打开「允许来自此来源的应用」，再回来安装。</string>
     <string name="fm_allow_installing_unknown_apps">去授权安装未知应用</string>
     <string name="fm_handing_the_package_to_the_system">正在把安装包交给系统…</string>
     <string name="fm_waiting_for_you_to_confirm_in">等待你在系统弹窗里确认…</string>
@@ -204,7 +204,7 @@
     <string name="fm_fetching_file">"正在取回文件  %1$s / %2$s"</string>
     <string name="fm_detecting_file_type">正在识别文件类型…</string>
     <string name="fm_this_kind_of_file_can_t">不支持预览这种文件</string>
-    <string name="fm_it_isn_t_text_nor_an">这不是文本，也不是 Waypoint 认识的图片、音视频、PDF、APK 或 zip。文件不会被交给其它应用打开。</string>
+    <string name="fm_it_isn_t_text_nor_an">这不是文本，也不是 Farport 认识的图片、音视频、PDF、APK 或 zip。文件不会被交给其它应用打开。</string>
     <string name="fm_prop_name">名称</string>
     <string name="fm_open_as_text_anyway">仍按文本打开</string>
     <string name="fm_open_as_archive">按压缩包打开</string>

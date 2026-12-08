@@ -173,7 +173,7 @@
     <string name="keymap_err_bad_code">键码不对：%1$s</string>
     <string name="keymap_err_unknown_key">不认识的键：%1$s</string>
     <string name="keymap_err_empty">内容是空的</string>
-    <string name="keymap_err_not_keymap">不是 Waypoint 按键映射（第一行应为「%1$s」）</string>
+    <string name="keymap_err_not_keymap">不是 Farport 按键映射（第一行应为「%1$s」）</string>
     <string name="keymap_err_bad_version">版本号不对：%1$s</string>
     <string name="keymap_err_newer">这是更新版本（%1$d）导出的映射，请先升级 App</string>
     <string name="keymap_unnamed">未命名</string>

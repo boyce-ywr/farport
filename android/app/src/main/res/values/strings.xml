@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="app_name">Waypoint</string>
+    <string name="app_name">Farport</string>
     <string name="channel_sessions">Active sessions</string>
     <string name="notif_sessions">Sessions running: %1$d</string>
     <string name="internal_storage">Internal storage</string>
@@ -57,7 +57,7 @@
     <string name="each_line_takes_about_10_bytes">Each line takes about 10 bytes × columns; 200,000 lines at 80 columns is about 160 MB of memory.</string>
     <string name="rdp_component_version_import_override_pack">RDP component (version / import override pack)…</string>
     <string name="save">Save</string>
-    <string name="home_title">Waypoint</string>
+    <string name="home_title">Farport</string>
     <string name="terminal_remote_desktop_files_keys">Terminal · Remote desktop · Files · Keys</string>
     <string name="keys">Keys</string>
     <string name="active_sessions">Active sessions</string>
@@ -279,10 +279,10 @@
     <string name="logs_cleared">Logs cleared</string>
     <string name="settings_about">About</string>
     <string name="about_version_value">Version %1$s (build %2$s)</string>
-    <string name="about_license_value">Waypoint is maintained under Apache-2.0-style terms. Third-party components keep their own licenses.</string>
+    <string name="about_license_value">Farport is maintained under Apache-2.0-style terms. Third-party components keep their own licenses.</string>
     <string name="about_third_party">Open-source components</string>
     <string name="about_third_party_detail">%1$s components and their licenses</string>
-    <string name="licenses_intro">Waypoint is built on these open-source components. Thank you to their authors.</string>
+    <string name="licenses_intro">Farport is built on these open-source components. Thank you to their authors.</string>
     <string name="licenses_apache">Apache License 2.0 (full text)</string>
     <string name="licenses_termux_notice">Termux NOTICE</string>
     <string name="licenses_other">EdDSA-Java is dedicated to the public domain (CC0-1.0). SLF4J is under the MIT license: permission is granted to use, copy, modify and distribute it, provided the copyright notice (Copyright © 2004–2022 QOS.ch) is kept; it comes with no warranty.</string>
@@ -294,8 +294,8 @@
     <string name="tp_openssl">TLS and NLA for FreeRDP</string>
     <string name="tp_androidx">UI toolkit and platform integration</string>
     <string name="tp_kotlin">Language runtime and coroutines</string>
-    <string name="onboarding_title">Welcome to Waypoint</string>
-    <string name="onboarding_intro">Three system permissions make Waypoint work at its best. None is required: skip any of them now and change your mind later in Settings.</string>
+    <string name="onboarding_title">Welcome to Farport</string>
+    <string name="onboarding_intro">Three system permissions make Farport work at its best. None is required: skip any of them now and change your mind later in Settings.</string>
     <string name="onboarding_done">Get started</string>
     <string name="onboarding_skip">Skip for now</string>
     <string name="perm_granted">Granted</string>
@@ -311,9 +311,9 @@
     <string name="perm_notif_without">Without it: sessions still stay alive in the background, but nothing shows in the notification shade.</string>
     <string name="perm_notif_action">Allow notifications</string>
     <string name="perm_battery_title">Battery optimisation</string>
-    <string name="perm_battery_why">Exempts Waypoint so the system doesn\'t cut SSH and remote-desktop connections once the screen has been off for a while.</string>
+    <string name="perm_battery_why">Exempts Farport so the system doesn\'t cut SSH and remote-desktop connections once the screen has been off for a while.</string>
     <string name="perm_battery_without">Without it: sessions left in the background for long may drop when the device dozes; reconnect when you come back.</string>
-    <string name="perm_battery_action">Exempt Waypoint</string>
+    <string name="perm_battery_action">Exempt Farport</string>
     <string name="quality_follow_settings">Follow settings (%1$s)</string>
     <string name="quality_start_vnc">Starting quality (adjusts automatically in the session)</string>
     <string name="quality_start_rdp">Starting quality (adjusts between Low and Medium in the session)</string>

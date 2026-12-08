@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="app_name">航点</string>
+    <string name="app_name">栖远</string>
     <string name="channel_sessions">活动会话</string>
     <string name="notif_sessions">%1$d 个会话运行中</string>
     <string name="internal_storage">内部存储</string>
@@ -57,7 +57,7 @@
     <string name="each_line_takes_about_10_bytes">每行约占 10 字节 × 列数；20 万行在 80 列下约 160 MB 内存。</string>
     <string name="rdp_component_version_import_override_pack">RDP 组件（版本 / 导入覆盖包）…</string>
     <string name="save">保存</string>
-    <string name="home_title">Waypoint 航点</string>
+    <string name="home_title">栖远 Farport</string>
     <string name="terminal_remote_desktop_files_keys">终端 · 远程桌面 · 文件 · 密钥</string>
     <string name="keys">密钥</string>
     <string name="active_sessions">活动会话</string>
@@ -279,10 +279,10 @@
     <string name="logs_cleared">日志已清除</string>
     <string name="settings_about">关于</string>
     <string name="about_version_value">版本 %1$s（构建号 %2$s）</string>
-    <string name="about_license_value">Waypoint 按 Apache-2.0 风格维护；第三方组件各自保留原许可证。</string>
+    <string name="about_license_value">Farport 按 Apache-2.0 风格维护；第三方组件各自保留原许可证。</string>
     <string name="about_third_party">第三方开源清单</string>
     <string name="about_third_party_detail">%1$s 个组件及其许可证</string>
-    <string name="licenses_intro">Waypoint 用到了下面这些开源组件，感谢它们的作者。</string>
+    <string name="licenses_intro">Farport 用到了下面这些开源组件，感谢它们的作者。</string>
     <string name="licenses_apache">Apache License 2.0 全文</string>
     <string name="licenses_termux_notice">Termux NOTICE</string>
     <string name="licenses_other">EdDSA-Java 以 CC0-1.0 贡献到公有领域。SLF4J 采用 MIT 许可证：允许使用、复制、修改和分发，但须保留版权声明（Copyright © 2004–2022 QOS.ch）；不附带任何担保。</string>
@@ -294,8 +294,8 @@
     <string name="tp_openssl">FreeRDP 的 TLS 与 NLA</string>
     <string name="tp_androidx">界面框架与系统能力</string>
     <string name="tp_kotlin">语言运行库与协程</string>
-    <string name="onboarding_title">欢迎使用 Waypoint 航点</string>
-    <string name="onboarding_intro">下面三项系统授权能让 Waypoint 用起来最顺手。都不是必须的：现在可以跳过任何一项，以后在设置里随时改。</string>
+    <string name="onboarding_title">欢迎使用 Farport 航点</string>
+    <string name="onboarding_intro">下面三项系统授权能让 Farport 用起来最顺手。都不是必须的：现在可以跳过任何一项，以后在设置里随时改。</string>
     <string name="onboarding_done">开始使用</string>
     <string name="onboarding_skip">先跳过，直接开始</string>
     <string name="perm_granted">已授予</string>
@@ -311,7 +311,7 @@
     <string name="perm_notif_without">不授予：后台会话照样保活，只是通知栏里看不到它。</string>
     <string name="perm_notif_action">允许通知</string>
     <string name="perm_battery_title">电池优化</string>
-    <string name="perm_battery_why">把 Waypoint 加入白名单，熄屏久了系统也不会掐断 SSH 和远程桌面连接。</string>
+    <string name="perm_battery_why">把 Farport 加入白名单，熄屏久了系统也不会掐断 SSH 和远程桌面连接。</string>
     <string name="perm_battery_without">不加入：设备休眠后，长时间挂在后台的会话可能断开，回来后可以重连。</string>
     <string name="perm_battery_action">加入白名单</string>
     <string name="quality_follow_settings">跟随设置（%1$s）</string>

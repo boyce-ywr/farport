@@ -1,13 +1,17 @@
-# Waypoint · 航点
+# 栖远 Farport · 安卓版
 
 安卓端的「一台设备管所有机器」：**SSH 终端 + VNC/RDP 远程桌面 + 密钥管理 + 强大的文件管理器**（内置预览，不跳外部应用）。
 
-- 应用名：Waypoint（中文：航点）
-- 包名 / applicationId：`com.ywr.waypoint`
+- 应用名：Farport（中文：栖远）
+- 包名 / applicationId：`com.ywr.farport`
 - 平台：仅 Android（后续是否出 iOS / 鸿蒙另议）
 - 分发：自用侧载（自己签名），不上 Google Play
 - 体积红线：release APK ≤ 15 MB（不含按需下载的 RDP 组件）
 - 性能红线：见 [DECISIONS.md](DECISIONS.md)
+
+## 与仓库其它部分的关系
+
+本目录是 [Farport](../../README.md) 的安卓客户端：与 macOS（Swift）、Windows（Tauri）两版共用同一套产品定位与第三方许可见 `../THIRD_PARTY_NOTICES.md`；安卓侧的构建、体积与性能红线单独写在本目录的 `DECISIONS.md`。
 
 ## 非目标（v1 明确不做）
 
