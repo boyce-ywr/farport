@@ -1,7 +1,7 @@
 # 预览增强：PDF 目录 / 文本 / 搜索、图片视频连续浏览、HTML 刷新与 PC 模式
 
 owner 实测后提的三条：PDF 要能看目录、跳页、选中复制、全文搜索；图片要能上一张 / 下一张连续看；HTML 要能刷新、要有 PC 模式。
-所有预览仍然只在应用内完成（模块里没有 `Intent.ACTION_VIEW`）。决策见 `DECISIONS.md` D18，依赖与体积见 `THIRD_PARTY.md`。
+所有预览仍然只在应用内完成（模块里没有 `Intent.ACTION_VIEW`）。决策见 `DECISIONS.md` D19，依赖与体积见 `THIRD_PARTY.md`。
 
 ## 做了什么
 

@@ -134,7 +134,7 @@ owner 评价 v1 的交互「太 low、功能堆在一起」，明确要求「文
 
 参照稿：三案对比里的 B 组（`docs/` 里留存截图）。平板/横屏的「侧栏 + 分屏」工作台（原 C 案）排到 M6。
 
-## D18 PDF 文本层用 pdfbox-android，渲染不换
+## D19 PDF 文本层用 pdfbox-android，渲染不换
 
 决定：PDF 渲染继续用平台 `PdfRenderer`（快、0 体积）；目录、文本选择复制、全文搜索用 `com.tom-roush:pdfbox-android:2.0.27.0`（Apache-2.0，纯 Java，无新 so），排除 BouncyCastle。
 
