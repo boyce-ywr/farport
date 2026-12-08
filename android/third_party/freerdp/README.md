@@ -49,9 +49,9 @@ v1 的能力范围与对应开关（`build.sh` 里的 cmake 参数）：
 
 **release 默认打进去**（D14）：`:app` 的 release 源集把 `out/jniLibs` 作为 jniLibs，`abiFilters` 只留 `arm64-v8a`，
 so 压缩存放（`useLegacyPackaging`，APK 里约 2.4 MB；整包 5,126,670 B）。`out/` 里没有 so 时 `assembleRelease` 会直接失败并提示先跑本脚本；
-只为量「不含 RDP」的体积可以加 `-Pwaypoint.rdp.bundle=false`。
+只为量「不含 RDP」的体积可以加 `-Pfarport.rdp.bundle=false`。
 
-debug 默认不带；`./gradlew :app:assembleDebug -Pwaypoint.rdp.bundle=true` 带 arm64 + x86_64（redroid 联调）。
+debug 默认不带；`./gradlew :app:assembleDebug -Pfarport.rdp.bundle=true` 带 arm64 + x86_64（redroid 联调）。
 
 应用里由 `RdpLibrary` 按顺序找：
 

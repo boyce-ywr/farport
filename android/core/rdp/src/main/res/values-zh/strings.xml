@@ -27,7 +27,10 @@
     <string name="rdp_replaced_by_another_connection">被另一个连接顶掉了</string>
     <string name="rdp_signed_out_on_the_remote_side">已在远端注销</string>
     <string name="rdp_connection_lost_error_0x">连接断开（错误 0x%1$s）</string>
-    <string name="rdp_failed_to_load_the_rdp_component">RDP 组件加载失败：%1$s</string>
+    <string name="rdp_problem_missing">这个安装包没有带 %1$s 的 RDP 组件。</string>
+    <string name="rdp_problem_abi">安装包里的 RDP 组件和本机 CPU 架构（%1$s）不符。</string>
+    <string name="rdp_problem_incompatible">RDP 组件与当前版本不匹配，请升级应用。</string>
+    <string name="rdp_problem_load_error">系统拒绝加载 RDP 组件（原生库加载出错）。</string>
     <string name="rdp_the_component_pack_is_too_large">组件包过大</string>
     <string name="rdp_unknown_component_pack_sha_256_refusing">不认识的组件包（SHA-256 %1$s），为安全起见拒绝安装</string>
     <string name="rdp_this_pack_is_for_but_this">这是 %1$s 的组件包，本机需要 %2$s</string>
@@ -36,7 +39,6 @@
     <string name="rdp_source_apk">APK 内置</string>
     <string name="rdp_source_pack">导入的组件包</string>
     <string name="rdp_not_connected">未连接</string>
-    <string name="rdp_the_rdp_component_isn_t_installed">RDP 组件没有安装</string>
     <string name="rdp_connecting_to">连接 %1$s:%2$s</string>
     <string name="rdp_rdp_initialisation_failed">RDP 初始化失败</string>
     <string name="rdp_invalid_connection_parameters">连接参数无效（%1$s）</string>

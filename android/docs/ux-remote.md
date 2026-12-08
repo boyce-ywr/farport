@@ -203,7 +203,7 @@ RDP 拿不到协议层 RTT，用「输入 → 下一次画面更新」近似（�
 
 ```bash
 ./gradlew :core:vnc:testDebugUnitTest :core:rdp:testDebugUnitTest :feature:remote:testDebugUnitTest :feature:terminal:testDebugUnitTest
-./gradlew :app:assembleDebug -Pwaypoint.rdp.bundle=true    # 联调包（需要先 third_party/freerdp/build.sh x86_64）
+./gradlew :app:assembleDebug -Pfarport.rdp.bundle=true    # 联调包（需要先 third_party/freerdp/build.sh x86_64）
 ./gradlew :app:assembleRelease
 tools/m3_rig.sh start                                      # TigerVNC :21 → 172.17.0.1:5921；FreeRDP shadow → 172.17.0.1:3391
 ```

@@ -49,4 +49,23 @@ class SettingsCatalogTest {
         assertEquals(setOf(SettingItem.ClearCredentials, SettingItem.ResetSettings), SettingsCatalog.dangerous)
         for (d in SettingsCatalog.dangerous) assertEquals(SettingsSection.Backup, d.section)
     }
+
+    @Test fun `跳转用的下标和设置页的排法一致`() {
+        // 按 SettingsScreen 的 LazyColumn 排一遍：顶栏、(分区标题 + 各项)…、「关于」标题 + 页脚
+        val rows = buildList {
+            add("top")
+            for ((section, list) in SettingsCatalog.sections) {
+                add("s:" + section.name)
+                list.forEach { add(it.name) }
+            }
+            add("s:about")
+            SettingsCatalog.footer.forEach { add(it.name) }
+        }
+        for (item in SettingItem.entries) assertEquals(item.name, rows[SettingsCatalog.lazyIndexOf(item)])
+    }
+
+    @Test fun `RDP 组件放在远控分区（高级），不在别处`() {
+        assertEquals(SettingsSection.Remote, SettingItem.RdpComponent.section)
+        assertEquals(SettingItem.RdpComponent, SettingsCatalog.sections.first { it.first == SettingsSection.Remote }.second.last())
+    }
 }

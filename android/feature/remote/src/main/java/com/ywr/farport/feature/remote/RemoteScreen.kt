@@ -90,8 +90,8 @@ fun RemoteScreen(
     onEditHost: (() -> Unit)? = null,
     /** 会话内文件传输（经 SSH 主机的 SFTP）；null = 这条连接没有可用的 SSH 通道。 */
     onOpenFiles: (() -> Unit)? = null,
-    /** RDP 组件没装时，断开卡片上多一个「导入组件」按钮。 */
-    onInstallRdp: (() -> Unit)? = null,
+    /** RDP 组件加载失败时，断开卡片上多一个「去设置里导入组件包」按钮（只是入口，不在连接流程里弹导入框）。 */
+    onOpenRdpSettings: (() -> Unit)? = null,
     /** 失败卡片上的插画，由 App 给（本模块不画图）。 */
     disconnectedArt: @Composable () -> Unit = {},
 ) {
@@ -268,7 +268,7 @@ fun RemoteScreen(
                     s.failure, chrome,
                     onRetry = { session.reconnectNow() },
                     onEdit = onEditHost,
-                    onInstall = if (s.failure.kind == FailureKind.MissingComponent) onInstallRdp else null,
+                    onOpenRdpSettings = if (s.failure.kind == FailureKind.MissingComponent) onOpenRdpSettings else null,
                     onClose = onClose,
                     art = disconnectedArt,
                     modifier = Modifier.align(Alignment.Center),

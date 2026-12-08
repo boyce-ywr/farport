@@ -52,6 +52,21 @@ object SettingsCatalog {
 
     const val MAX_PER_SECTION = 6
 
+    /**
+     * [item] 在设置页 LazyColumn 里的下标（跳转定位用）。和 SettingsScreen 的排法一一对应：
+     * 顶栏 1 项，每个分区 = 标题 1 项 + 各设置项，页脚 = 「关于」标题 1 项 + 页脚各项。
+     */
+    fun lazyIndexOf(item: SettingItem): Int {
+        var i = 1
+        for ((_, list) in sections) {
+            i++
+            val at = list.indexOf(item)
+            if (at >= 0) return i + at
+            i += list.size
+        }
+        return i + 1 + footer.indexOf(item).coerceAtLeast(0)
+    }
+
     /** 危险操作：点了先弹二次确认。 */
     val dangerous: Set<SettingItem> = setOf(SettingItem.ClearCredentials, SettingItem.ResetSettings)
 }

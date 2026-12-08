@@ -76,6 +76,7 @@ import com.ywr.farport.feature.remote.RemoteChrome
 import com.ywr.farport.feature.remote.RemoteScreen
 import com.ywr.farport.feature.terminal.TerminalScreen
 import com.ywr.farport.session.ActiveSession
+import com.ywr.farport.session.RdpPreflight
 import com.ywr.farport.ui.Art
 import com.ywr.farport.ui.GrantedTree
 import com.ywr.farport.ui.HostEditorScreen
@@ -85,6 +86,9 @@ import com.ywr.farport.ui.KeysScreen
 import com.ywr.farport.ui.LicensesScreen
 import com.ywr.farport.ui.OnboardingScreen
 import com.ywr.farport.ui.RdpInstallDialog
+import com.ywr.farport.ui.RdpUnavailableDialog
+import com.ywr.farport.ui.settings.SettingItem
+import com.ywr.farport.ui.settings.SettingsCatalog
 import com.ywr.farport.ui.tabs.AllSessionsSheet
 import com.ywr.farport.ui.tabs.KindIcon
 import com.ywr.farport.ui.tabs.SessionFrame
@@ -122,8 +126,11 @@ private val ScreenSaver: Saver<Screen, String> = Saver({ Nav.encode(it) }, { Nav
 private sealed interface RootDialog {
     data class Failed(val message: String) : RootDialog
 
-    /** RDP 组件包的安装（下载 / 从文件导入）；装好后重连 [sessionId] 这个会话，或连 [hostId] 这台主机。 */
-    data class RdpInstall(val sessionId: String?, val hostId: String? = null) : RootDialog
+    /** 设置 › 远控 › 高级：替换内置的 RDP 组件（导入组件包）。只从设置进来，连接流程从不打开它。 */
+    data object RdpComponent : RootDialog
+
+    /** 连接 RDP 时组件确实加载失败：提示一次原因（详情折叠），给一个去设置的入口。 */
+    class RdpUnavailable(val failure: RdpLibrary.Status.Failed) : RootDialog
 
     /** 打开 RDP 主机前发现没存密码：就地输一次。 */
     data class PasswordFix(val hostId: String) : RootDialog
@@ -401,21 +408,28 @@ private fun FarportRoot(app: FarportApp, onRecreate: () -> Unit) {
     }
 
     /**
-     * 点主机的主动作。RDP 打开前先查缺的配置，缺什么就地给一步修复（不跳到别处）：
-     * 没有 RDP 组件 → 组件安装框，装好直接连；没存密码 → 输密码框（存下 / 这次连接时再输）。
+     * 点主机的主动作。RDP 打开前先加载内置组件（so 已经在 APK 里，用户不用做任何事）、查有没有存密码：
+     * 没存密码 → 输密码框（存下 / 这次连接时再输）；组件确实加载失败 → 提示一次原因（不弹导入框，见 [RdpPreflight]）。
      */
     fun connect(host: HostProfile) {
         if (host.protocol != Protocol.Rdp) return startSession(host)
         scope.launch {
-            val (ready, hasPassword) = withContext(Dispatchers.IO) {
-                (sessions.rdpLibrary.load() is RdpLibrary.Status.Ready) to app.creds.contains(host.passwordCredId)
+            val (status, hasPassword) = withContext(Dispatchers.IO) {
+                sessions.rdpLibrary.load() to app.creds.contains(host.passwordCredId)
             }
-            when {
-                !ready -> dialog = RootDialog.RdpInstall(sessionId = null, hostId = host.id)
-                !hasPassword -> dialog = RootDialog.PasswordFix(host.id)
-                else -> startSession(host)
+            when (val next = RdpPreflight.decide(status, hasPassword)) {
+                RdpPreflight.Connect -> startSession(host)
+                RdpPreflight.AskPassword -> dialog = RootDialog.PasswordFix(host.id)
+                is RdpPreflight.Unavailable -> dialog = RootDialog.RdpUnavailable(next.failure)
             }
         }
+    }
+
+    /** 去设置里 RDP 组件那一项（远控 › 高级）。 */
+    fun openRdpSettings() {
+        dialog = null
+        screen = Screen.Settings
+        settingsScroll.requestScrollToItem(SettingsCatalog.lazyIndexOf(SettingItem.RdpComponent))
     }
 
     fun deleteHost(h: HostProfile) {
@@ -595,7 +609,7 @@ private fun FarportRoot(app: FarportApp, onRecreate: () -> Unit) {
                 onBack = { screen = Screen.Main },
                 onPermissions = { screen = Screen.Permissions(firstRun = false) },
                 onLicenses = { screen = Screen.Licenses },
-                onRdpComponent = { dialog = RootDialog.RdpInstall(null) },
+                onRdpComponent = { dialog = RootDialog.RdpComponent },
                 onLanguageChanged = onRecreate,
                 onHostLibrary = { screen = Screen.HostLibrary },
                 listState = settingsScroll,
@@ -657,7 +671,7 @@ private fun FarportRoot(app: FarportApp, onRecreate: () -> Unit) {
                                         if (showLocation(key)) drawer = key
                                     }
                                 },
-                                onInstallRdp = { dialog = RootDialog.RdpInstall(active.id) },
+                                onOpenRdpSettings = ::openRdpSettings,
                                 disconnectedArt = { Illustration(Art.Disconnected, size = 88.dp) },
                                 modifier = Modifier.fillMaxSize()
                                     .windowInsetsPadding(WindowInsets.displayCutout.union(WindowInsets.ime)),
@@ -735,13 +749,10 @@ private fun FarportRoot(app: FarportApp, onRecreate: () -> Unit) {
             text = { Text(d.message) },
             confirmButton = { TextButton({ dialog = null }) { Text(tx(R.string.got_it)) } },
         )
-        is RootDialog.RdpInstall -> RdpInstallDialog(
-            library = sessions.rdpLibrary,
-            onInstalled = {
-                dialog = null
-                d.sessionId?.let(sessions::get)?.let { (it as? ActiveSession.Remote)?.desktop?.reconnect() }
-                d.hostId?.let(app.hosts::get)?.let(::connect)
-            },
+        RootDialog.RdpComponent -> RdpInstallDialog(library = sessions.rdpLibrary, onDismiss = { dialog = null })
+        is RootDialog.RdpUnavailable -> RdpUnavailableDialog(
+            failure = d.failure,
+            onOpenSettings = ::openRdpSettings,
             onDismiss = { dialog = null },
         )
         is RootDialog.PasswordFix -> {

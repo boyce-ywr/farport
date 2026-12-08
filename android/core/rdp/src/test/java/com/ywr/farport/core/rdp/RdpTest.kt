@@ -144,6 +144,142 @@ class RdpLibraryTest {
 
     private fun sha(b: ByteArray) = MessageDigest.getInstance("SHA-256").digest(b).joinToString("") { "%02x".format(it) }
 
+    /** 假的原生加载器：[bundled]/[file] 为 null 表示加载成功，否则抛出这句 UnsatisfiedLinkError。 */
+    private class FakeLoader(
+        val bundled: String? = null,
+        val file: String? = null,
+        val versionError: String? = null,
+    ) : RdpLibrary.Loader {
+        val calls = mutableListOf<String>()
+        override fun loadFile(path: String) {
+            calls += "file"
+            file?.let { throw UnsatisfiedLinkError(it) }
+        }
+        override fun loadBundled(name: String) {
+            calls += "bundled:$name"
+            bundled?.let { throw UnsatisfiedLinkError(it) }
+        }
+        override fun version(): String {
+            versionError?.let { throw UnsatisfiedLinkError(it) }
+            return "3.34.2"
+        }
+    }
+
+    private fun failed(st: RdpLibrary.Status): RdpLibrary.Status.Failed {
+        assertTrue("应为 Failed：$st", st is RdpLibrary.Status.Failed)
+        return st as RdpLibrary.Status.Failed
+    }
+
+    // ① 内置 so 可用：首次加载前是 NotLoaded（不是失败），load() 直接 Ready，不需要任何用户操作
+    @Test
+    fun bundledLibraryLoadsWithoutUserAction() {
+        val loader = FakeLoader()
+        var scanned = false
+        val lib = RdpLibrary(tmp.root, "arm64-v8a", bundledAbis = { scanned = true; setOf("arm64-v8a") }, loader = loader)
+        assertEquals(RdpLibrary.Status.NotLoaded, lib.status)
+        assertFalse(lib.status is RdpLibrary.Status.Failed)
+        val st = lib.load()
+        assertEquals(RdpLibrary.Status.Ready("3.34.2", RdpLibrary.SOURCE_APK), st)
+        assertEquals(listOf("bundled:waypoint-rdp"), loader.calls)
+        assertFalse("成功路径不该去扫 APK", scanned)
+        // 已加载：再调不会重复加载
+        assertEquals(st, lib.load())
+        assertEquals(1, loader.calls.size)
+    }
+
+    // ② so 缺失：安装包里没有 lib/<abi>/libwaypoint-rdp.so
+    @Test
+    fun missingLibrary() {
+        val raw = "dlopen failed: library \"libwaypoint-rdp.so\" not found"
+        val lib = RdpLibrary(tmp.root, "arm64-v8a", bundledAbis = { emptySet() }, loader = FakeLoader(bundled = raw))
+        val f = failed(lib.load())
+        assertEquals(RdpLibrary.Problem.Missing, f.problem)
+        assertTrue(f.reason, f.reason.contains("没有带") && f.reason.contains("arm64-v8a"))
+        assertTrue(f.detail!!.contains(raw))
+        // 不知道 APK 内容时，按报错原文也能认出来
+        val jvm = RdpLibrary(tmp.newFolder(), "x86_64", loader = FakeLoader(bundled = "no waypoint-rdp in java.library.path"))
+        assertEquals(RdpLibrary.Problem.Missing, failed(jvm.load()).problem)
+    }
+
+    // ③ ABI 不符：安装包里只有 arm64 的 so，本机是 x86_64
+    @Test
+    fun abiMismatch() {
+        val lib = RdpLibrary(
+            tmp.root, "x86_64", deviceAbis = listOf("x86_64", "x86"), bundledAbis = { setOf("arm64-v8a") },
+            loader = FakeLoader(bundled = "dlopen failed: library \"libwaypoint-rdp.so\" not found"),
+        )
+        val f = failed(lib.load())
+        assertEquals(RdpLibrary.Problem.AbiMismatch, f.problem)
+        assertTrue(f.reason, f.reason.contains("x86_64") && f.reason.contains("架构"))
+        // 只有 linker 原文时：「is for EM_AARCH64 instead of EM_X86_64」
+        val raw = "dlopen failed: \"/data/app/lib/x86_64/libwaypoint-rdp.so\" is for EM_AARCH64 (183) instead of EM_X86_64 (62)"
+        val byMessage = RdpLibrary(tmp.newFolder(), "x86_64", loader = FakeLoader(bundled = raw))
+        val g = failed(byMessage.load())
+        assertEquals(RdpLibrary.Problem.AbiMismatch, g.problem)
+        assertTrue(g.detail!!.contains("EM_AARCH64"))
+    }
+
+    // v1.2.0 的真实故障：so 能 dlopen，但 JNI 符号是旧包名，第一次调原生方法就 No implementation found
+    @Test
+    fun jniMismatchIsAFailureNotNotInstalled() {
+        val raw = "No implementation found for java.lang.String com.ywr.farport.core.rdp.RdpNative.nativeVersion() " +
+            "(tried Java_com_ywr_farport_core_rdp_RdpNative_nativeVersion and Java_com_ywr_farport_core_rdp_RdpNative_nativeVersion__)"
+        val lib = RdpLibrary(tmp.root, "arm64-v8a", bundledAbis = { setOf("arm64-v8a") }, loader = FakeLoader(versionError = raw))
+        val f = failed(lib.load())
+        assertEquals(RdpLibrary.Problem.Incompatible, f.problem)
+        assertTrue(f.reason, f.reason.contains("不匹配") && f.reason.contains("升级应用"))
+        assertTrue(f.detail!!.contains("No implementation found"))
+        assertFalse(f.reason.contains("No implementation"))
+    }
+
+    @Test
+    fun otherDlopenErrorsKeepTheRawMessageInDetail() {
+        val raw = "dlopen failed: cannot locate symbol \"AHardwareBuffer_lock\" referenced by \"libwaypoint-rdp.so\""
+        val lib = RdpLibrary(tmp.root, "arm64-v8a", bundledAbis = { setOf("arm64-v8a") }, loader = FakeLoader(bundled = raw))
+        val f = failed(lib.load())
+        assertEquals(RdpLibrary.Problem.LoadError, f.problem)
+        assertEquals("[apk] $raw", f.detail)
+        assertTrue(f.reason.contains("拒绝加载"))
+    }
+
+    // ④ 导入的组件包非法：能加载的情况下，导入包坏了要退回 APK 自带的，并记下原因
+    @Test
+    fun brokenImportedPackFallsBackToBundled() {
+        val zip = pack(byteArrayOf(1, 2, 3, 4))
+        val lib = RdpLibrary(
+            tmp.root, "x86_64", listOf(RdpLibrary.Pack("x86_64", sha(zip), "t", zip.size.toLong())),
+            loader = FakeLoader(file = "dlopen failed: file offset for the library is too large"),
+        )
+        lib.install(zip.inputStream())
+        val st = lib.load()
+        assertEquals(RdpLibrary.Status.Ready("3.34.2", RdpLibrary.SOURCE_APK), st)
+        assertTrue(lib.packError!!.contains("offset"))
+    }
+
+    @Test
+    fun brokenPackAndBundledBothFailing() {
+        val zip = pack(byteArrayOf(5))
+        val lib = RdpLibrary(
+            tmp.root, "x86_64", listOf(RdpLibrary.Pack("x86_64", sha(zip), "t", 1)), bundledAbis = { emptySet() },
+            loader = FakeLoader(file = "bad pack", bundled = "dlopen failed: library \"libwaypoint-rdp.so\" not found"),
+        )
+        lib.install(zip.inputStream())
+        val f = failed(lib.load())
+        assertEquals(RdpLibrary.Problem.Missing, f.problem)
+        val d = f.detail!!
+        assertTrue(d, d.contains("[pack] bad pack") && d.contains("[apk]"))
+    }
+
+    @Test
+    fun loadedPackReportsPackSource() {
+        val zip = pack(byteArrayOf(6))
+        val loader = FakeLoader()
+        val lib = RdpLibrary(tmp.root, "x86_64", listOf(RdpLibrary.Pack("x86_64", sha(zip), "t", 1)), loader = loader)
+        lib.install(zip.inputStream())
+        assertEquals(RdpLibrary.SOURCE_PACK, (lib.load() as RdpLibrary.Status.Ready).source)
+        assertEquals(listOf("file"), loader.calls)
+    }
+
     @Test
     fun installsOnlyKnownPacks() {
         val zip = pack(byteArrayOf(0x7F, 'E'.code.toByte(), 'L'.code.toByte(), 'F'.code.toByte()))
@@ -155,49 +291,112 @@ class RdpLibraryTest {
         val so = java.io.File(tmp.root, "x86_64/${RdpLibrary.LIB_FILE}")
         assertEquals(4L, so.length())
         assertFalse(so.canWrite())
+        // 同一个包再导一次（覆盖只读文件）也要成功
+        lib.install(zip.inputStream())
+        assertTrue(lib.isInstalled)
         lib.uninstall()
         assertFalse(lib.isInstalled)
     }
 
+    private fun rejected(lib: RdpLibrary, zip: ByteArray): IOException {
+        try {
+            lib.install(zip.inputStream())
+        } catch (e: IOException) {
+            assertFalse(lib.isInstalled)
+            assertFalse("临时文件要清掉", java.io.File(tmp.root, "${lib.abi}/pack.zip.part").exists())
+            return e
+        }
+        fail("应拒绝")
+        throw AssertionError()
+    }
+
     @Test
     fun rejectsUnknownPack() {
-        val lib = RdpLibrary(tmp.root, "arm64-v8a")
-        try {
-            lib.install(pack(byteArrayOf(1, 2, 3)).inputStream())
-            fail()
-        } catch (e: IOException) {
-            assertTrue(e.message!!.contains("不认识"))
-        }
-        assertFalse(lib.isInstalled)
+        val e = rejected(RdpLibrary(tmp.root, "arm64-v8a"), pack(byteArrayOf(1, 2, 3)))
+        assertTrue(e.message!!.contains("不认识"))
     }
 
     @Test
     fun rejectsWrongAbi() {
         val zip = pack(byteArrayOf(9))
-        val lib = RdpLibrary(tmp.root, "arm64-v8a", listOf(RdpLibrary.Pack("x86_64", sha(zip), "t", 1)))
-        try {
-            lib.install(zip.inputStream())
-            fail()
-        } catch (e: IOException) {
-            assertTrue(e.message!!.contains("x86_64"))
-        }
+        val e = rejected(RdpLibrary(tmp.root, "arm64-v8a", listOf(RdpLibrary.Pack("x86_64", sha(zip), "t", 1))), zip)
+        assertTrue(e.message!!.contains("x86_64"))
     }
 
     @Test
     fun rejectsPackWithoutLibrary() {
         val zip = pack(byteArrayOf(9), name = "evil/../../x.so")
-        val lib = RdpLibrary(tmp.root, "x86_64", listOf(RdpLibrary.Pack("x86_64", sha(zip), "t", 1)))
+        val e = rejected(RdpLibrary(tmp.root, "x86_64", listOf(RdpLibrary.Pack("x86_64", sha(zip), "t", 1))), zip)
+        assertTrue(e.message!!.contains("没有"))
+    }
+
+    @Test
+    fun rejectsOversizedPack() {
+        val big = object : java.io.InputStream() {
+            var left = (33L shl 20)
+            override fun read(): Int = if (left-- > 0) 0 else -1
+            override fun read(b: ByteArray, off: Int, len: Int): Int {
+                if (left <= 0) return -1
+                val n = minOf(len.toLong(), left).toInt()
+                left -= n
+                return n
+            }
+        }
+        val lib = RdpLibrary(tmp.root, "x86_64")
         try {
-            lib.install(zip.inputStream())
+            lib.install(big)
             fail()
         } catch (e: IOException) {
-            assertTrue(e.message!!.contains("没有"))
+            assertTrue(e.message!!.contains("过大"))
         }
+        assertFalse(lib.isInstalled)
+    }
+
+    @Test
+    fun scansApkForBundledAbis() {
+        val apk = tmp.newFile("base.apk")
+        ZipOutputStream(apk.outputStream()).use { z ->
+            for (n in listOf("lib/arm64-v8a/${RdpLibrary.LIB_FILE}", "lib/x86_64/libother.so", "assets/lib/x86/${RdpLibrary.LIB_FILE}")) {
+                z.putNextEntry(ZipEntry(n))
+                z.closeEntry()
+            }
+        }
+        val junk = tmp.newFile("broken.apk").apply { writeText("not a zip") }
+        assertEquals(setOf("arm64-v8a"), RdpLibrary.bundledAbisIn(listOf(apk, junk, java.io.File(tmp.root, "missing.apk"))))
     }
 
     @Test
     fun knownPacksCoverBothAbis() {
         assertEquals(setOf("arm64-v8a", "x86_64"), RdpLibrary.KNOWN_PACKS.map { it.abi }.toSet())
         assertTrue(RdpLibrary.KNOWN_PACKS.all { it.sha256.length == 64 })
+    }
+}
+
+/**
+ * JNI 绑定：Kotlin 侧 RdpNative 的类名必须和 so 导出的 `Java_<包>_RdpNative_*` 对上。
+ * v1.2.0 就是这里对不上（类改名成 com.ywr.farport…，so 还是 com.ywr.waypoint…），RDP 整个用不了。
+ */
+class RdpJniBindingTest {
+    private val jniDir: java.io.File by lazy {
+        generateSequence(java.io.File("").absoluteFile) { it.parentFile }
+            .map { java.io.File(it, "third_party/freerdp/jni") }.first { it.isDirectory }
+    }
+
+    private fun jniPrefix(name: String) = "Java_" + name.replace("_", "_1").replace('.', '_') + "_"
+
+    @Test
+    fun kotlinClassMatchesNativeSymbols() {
+        val cls = com.ywr.waypoint.core.rdp.RdpNative::class.java
+        val prefix = jniPrefix(cls.name)
+        val c = java.io.File(jniDir, "waypoint_rdp.c").readText()
+        val macro = Regex("""#define JNI\(ret, name\) JNIEXPORT ret JNICALL (\w+)##name""").find(c)?.groupValues?.get(1)
+        assertEquals("waypoint_rdp.c 的 JNI 宏要和 ${cls.name} 一致", prefix, macro)
+        val exports = java.io.File(jniDir, "exports.map").readText()
+        assertTrue("exports.map 要导出 $prefix*", exports.contains("$prefix*;"))
+        // Kotlin 里声明的每个 external 方法，C 侧都要有实现
+        val natives = cls.declaredMethods.filter { java.lang.reflect.Modifier.isNative(it.modifiers) }.map { it.name }.toSet()
+        assertTrue(natives.isNotEmpty())
+        val implemented = Regex("""JNI\(\s*\w+\s*,\s*(\w+)\s*\)""").findAll(c).map { it.groupValues[1] }.toSet()
+        assertEquals(natives, natives.intersect(implemented))
     }
 }

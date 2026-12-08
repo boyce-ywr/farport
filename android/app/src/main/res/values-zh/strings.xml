@@ -55,7 +55,6 @@
     <string name="scrollback_lines_fmt">%,d 行</string>
     <string name="default_suffix">（默认）</string>
     <string name="each_line_takes_about_10_bytes">每行约占 10 字节 × 列数；20 万行在 80 列下约 160 MB 内存。</string>
-    <string name="rdp_component_version_import_override_pack">RDP 组件（版本 / 导入覆盖包）…</string>
     <string name="save">保存</string>
     <string name="home_title">栖远 Farport</string>
     <string name="terminal_remote_desktop_files_keys">终端 · 远程桌面 · 文件 · 密钥</string>
@@ -196,10 +195,9 @@
     <string name="imported_but_loading_failed">已导入，但加载失败</string>
     <string name="loaded">已加载：%1$s（%2$s）</string>
     <string name="component_pack_imported_it_loads_on">已导入组件包，下次连接 RDP 时加载</string>
-    <string name="not_loaded_yet_the_bundled_component">还没有加载（连接 RDP 时加载 APK 自带的组件）</string>
-    <string name="rdp_component">RDP 组件</string>
+    <string name="not_loaded_yet_the_bundled_component">内置组件，第一次连接 RDP 时自动加载（不需要任何操作）</string>
     <string name="rdp_uses_freerdp_native_library_installed">RDP 用 FreeRDP %1$s（原生库），已经随应用安装。</string>
-    <string name="you_can_import_a_newer_component">这里可以导入新的组件包来替换它，不用重装应用。</string>
+    <string name="you_can_import_a_newer_component">只有要换用别的构建（比如排查问题）时才用得到：导入组件包会替换内置的这份，不用重装应用。</string>
     <string name="this_device_2">本机 %1$s</string>
     <string name="suffix_pack">" · 组件包 %1$s"</string>
     <string name="suffix_no_pack">" · 没有对应的组件包"</string>
@@ -258,7 +256,6 @@
     <string name="settings_remote">远程桌面</string>
     <string name="settings_rdp_quality">RDP 默认画质</string>
     <string name="settings_rdp_quality_detail">画质设为「跟随设置」的 RDP 连接用这一档。</string>
-    <string name="settings_rdp_component_manage">版本 / 导入 / 移除…</string>
     <string name="settings_network">网络</string>
     <string name="settings_proxy">代理</string>
     <string name="settings_proxy_detail">SSH 和直连的 VNC / RDP 都走它；经 SSH 隧道的远程桌面只在 SSH 那一段用代理。不支持需要用户名密码的代理。</string>
@@ -487,4 +484,7 @@
     <string name="a11y_more_actions">更多操作</string>
     <string name="a11y_panel_row">%1$s，%2$s，%3$s</string>
     <string name="a11y_current_suffix">，当前</string>
+    <string name="rdp_replace_component">替换内置的 RDP 组件（一般不需要）</string>
+    <string name="settings_advanced">高级</string>
+    <string name="rdp_details_show">详情</string>
 </resources>

@@ -55,7 +55,6 @@
     <string name="scrollback_lines_fmt">%,d lines</string>
     <string name="default_suffix">" (default)"</string>
     <string name="each_line_takes_about_10_bytes">Each line takes about 10 bytes × columns; 200,000 lines at 80 columns is about 160 MB of memory.</string>
-    <string name="rdp_component_version_import_override_pack">RDP component (version / import override pack)…</string>
     <string name="save">Save</string>
     <string name="home_title">Farport</string>
     <string name="terminal_remote_desktop_files_keys">Terminal · Remote desktop · Files · Keys</string>
@@ -196,10 +195,9 @@
     <string name="imported_but_loading_failed">Imported, but loading failed</string>
     <string name="loaded">Loaded: %1$s (%2$s)</string>
     <string name="component_pack_imported_it_loads_on">Component pack imported; it loads on the next RDP connection</string>
-    <string name="not_loaded_yet_the_bundled_component">Not loaded yet (the bundled component loads when you connect to RDP)</string>
-    <string name="rdp_component">RDP component</string>
+    <string name="not_loaded_yet_the_bundled_component">Bundled; loads automatically on the first RDP connection (nothing to do)</string>
     <string name="rdp_uses_freerdp_native_library_installed">"RDP uses FreeRDP %1$s (native library), installed together with the app. "</string>
-    <string name="you_can_import_a_newer_component">You can import a newer component pack here to replace it without reinstalling the app.</string>
+    <string name="you_can_import_a_newer_component">Only needed to switch to a different build (e.g. while troubleshooting): an imported pack replaces the bundled component without reinstalling the app.</string>
     <string name="this_device_2">This device: %1$s</string>
     <string name="suffix_pack">" · pack %1$s"</string>
     <string name="suffix_no_pack">" · no matching pack"</string>
@@ -258,7 +256,6 @@
     <string name="settings_remote">Remote desktop</string>
     <string name="settings_rdp_quality">RDP default quality</string>
     <string name="settings_rdp_quality_detail">Used by RDP connections whose quality is set to \"Follow settings\".</string>
-    <string name="settings_rdp_component_manage">version, import, remove…</string>
     <string name="settings_network">Network</string>
     <string name="settings_proxy">Proxy</string>
     <string name="settings_proxy_detail">Used by SSH and by direct VNC / RDP connections. A remote desktop that goes through an SSH tunnel uses the proxy only for the SSH leg. Proxies that require a username and password aren\'t supported.</string>
@@ -487,4 +484,7 @@
     <string name="a11y_more_actions">More actions</string>
     <string name="a11y_panel_row">%1$s, %2$s, %3$s</string>
     <string name="a11y_current_suffix">, current</string>
+    <string name="rdp_replace_component">Replace the bundled RDP component (rarely needed)</string>
+    <string name="settings_advanced">Advanced</string>
+    <string name="rdp_details_show">Details</string>
 </resources>

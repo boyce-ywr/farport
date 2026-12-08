@@ -142,8 +142,17 @@ class SessionManager(
     fun sshFor(host: HostProfile, all: List<HostProfile>): HostProfile? =
         host.remote.viaHostId?.let(hostLookup) ?: all.firstOrNull { it.protocol == Protocol.Ssh && it.host.equals(host.host, ignoreCase = true) }
 
-    /** RDP 组件（libwaypoint-rdp.so）：APK 内置或按需安装的组件包。 */
-    val rdpLibrary = RdpLibrary(File(app.filesDir, "rdp"), Build.SUPPORTED_ABIS.firstOrNull() ?: "arm64-v8a")
+    /** RDP 组件（libwaypoint-rdp.so）：APK 内置（正常就用它），或设置里导入的覆盖包。 */
+    val rdpLibrary = RdpLibrary(
+        baseDir = File(app.filesDir, "rdp"),
+        abi = Build.SUPPORTED_ABIS.firstOrNull() ?: "arm64-v8a",
+        deviceAbis = Build.SUPPORTED_ABIS.toList(),
+        // 只在加载失败、要解释原因时才扫 APK（区分「没带 so」和「架构不符」）
+        bundledAbis = {
+            val info = app.applicationInfo
+            RdpLibrary.bundledAbisIn(listOfNotNull(info.sourceDir).plus(info.splitSourceDirs.orEmpty()).map(::File))
+        },
+    )
 
     /** 设置页的代理：每次连接时现取当前配置（改了设置不用重启应用）。SSH 与远程桌面共用。 */
     private val proxyRoute = NetRoute.viaProxy { settings.proxy }

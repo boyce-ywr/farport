@@ -5,13 +5,12 @@
     <string name="remote_rdp_server_certificate">RDP server certificate</string>
     <string name="remote_rdp_cert_detail">%1$s:%2$s\nName: %3$s\nSubject: %4$s\nIssuer: %5$s</string>
     <string name="remote_connecting_to">Connecting to %1$s:%2$s</string>
-    <string name="remote_rdp_not_bundled">This build doesn\'t include the RDP component</string>
     <string name="remote_quality_lossless">Lossless</string>
     <string name="remote_quality_high">High</string>
     <string name="remote_quality_medium">Medium</string>
     <string name="remote_quality_low">Low</string>
     <string name="remote_disconnected">Disconnected</string>
-    <string name="remote_import_rdp_component">Import RDP component</string>
+    <string name="remote_import_rdp_component">Open RDP settings</string>
     <string name="remote_reconnect">Reconnect</string>
     <string name="remote_close_session">Close session</string>
     <string name="remote_state_closed">Closed</string>
@@ -91,8 +90,8 @@
     <string name="remote_fail_unsupported_next">The server requires a protocol version or authentication method this app doesn’t support; try another security type / layer.</string>
     <string name="remote_fail_network_lost">Network lost</string>
     <string name="remote_fail_network_lost_next">It will reconnect automatically when the network is back.</string>
-    <string name="remote_fail_missing_component">RDP component missing</string>
-    <string name="remote_fail_missing_component_next">This build doesn’t include the RDP component; import a component pack in Settings.</string>
+    <string name="remote_fail_missing_component">RDP component unavailable</string>
+    <string name="remote_fail_missing_component_next">Updating the app usually fixes this; advanced users can replace the bundled component in Settings › Remote › Advanced.</string>
     <string name="remote_fail_cancelled">Cancelled</string>
     <string name="remote_fail_cancelled_next">Tap Retry when you are ready to enter the password or confirm the certificate.</string>
     <string name="remote_fail_refused">The server refused the connection</string>
@@ -213,4 +212,6 @@
     <string name="remote_auto_quality_down">Link got worse; quality lowered to “%1$s”</string>
     <string name="remote_auto_quality_up">Link improved; quality raised to “%1$s”</string>
     <string name="remote_reason_stalled">No screen update for %1$d s; the link may be down</string>
+    <string name="remote_fail_outdated_component">RDP component doesn\'t match this app version</string>
+    <string name="remote_fail_outdated_component_next">Update the app; importing a component pack won\'t help.</string>
 </resources>

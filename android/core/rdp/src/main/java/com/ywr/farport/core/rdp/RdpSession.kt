@@ -2,6 +2,7 @@ package com.ywr.farport.core.rdp
 
 import com.ywr.farport.core.base.WpLog
 import com.ywr.farport.core.base.tx
+import com.ywr.waypoint.core.rdp.RdpNative
 import android.graphics.Bitmap
 import java.io.File
 
@@ -201,7 +202,7 @@ class RdpSession(
             if (closed) return false
             val st = library.load()
             if (st !is RdpLibrary.Status.Ready) {
-                setState(RdpState.Disconnected((st as? RdpLibrary.Status.Failed)?.reason ?: tx(R.string.rdp_the_rdp_component_isn_t_installed)))
+                setState(RdpState.Disconnected((st as? RdpLibrary.Status.Failed)?.reason ?: tx(R.string.rdp_problem_load_error)))
                 return false
             }
             release()
