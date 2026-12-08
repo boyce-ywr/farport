@@ -1,5 +1,6 @@
 package com.ywr.waypoint.feature.files.preview
 
+import com.ywr.waypoint.core.base.fmt
 import com.ywr.waypoint.core.base.tx
 import com.ywr.waypoint.feature.files.R
 import android.graphics.Bitmap
@@ -202,7 +203,7 @@ internal fun PdfPreview(file: File) {
                 }
                 val current by remember { derivedStateOf { listState.firstVisibleItemIndex + 1 } }
                 Text(
-                    "$current / ${d.pageCount}" + if (zoom * live > 1.01f) "  ·  %.1f×".format(zoom * live) else "",
+                    "$current / ${d.pageCount}" + if (zoom * live > 1.01f) fmt("  ·  %.1f×", zoom * live) else "",
                     modifier = Modifier
                         .align(Alignment.BottomCenter)
                         .padding(10.dp)

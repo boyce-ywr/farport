@@ -1,5 +1,6 @@
 package com.ywr.waypoint.feature.remote
 
+import com.ywr.waypoint.core.base.fmt
 import com.ywr.waypoint.core.base.tx
 import android.content.ClipData
 import android.content.ClipboardManager
@@ -213,9 +214,9 @@ fun RemoteScreen(
                                 append(label)
                                 stats?.let { st ->
                                     st.latencyMs?.let { append(" · RTT $it ms") }
-                                    append(tx(R.string.remote_stat_fps_fmt).format(st.updatesPerSecond))
-                                    st.kilobytesPerSecond?.let { append(" · %.0f KB/s".format(it)) }
-                                    append(tx(R.string.remote_stat_draw_fmt).format(drawMs))
+                                    append(fmt(tx(R.string.remote_stat_fps_fmt), st.updatesPerSecond))
+                                    st.kilobytesPerSecond?.let { append(fmt(" · %.0f KB/s", it)) }
+                                    append(fmt(tx(R.string.remote_stat_draw_fmt), drawMs))
                                 }
                             }
                             Text(

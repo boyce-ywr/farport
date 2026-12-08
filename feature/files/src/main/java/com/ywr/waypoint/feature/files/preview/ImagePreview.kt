@@ -1,5 +1,6 @@
 package com.ywr.waypoint.feature.files.preview
 
+import com.ywr.waypoint.core.base.fmt
 import com.ywr.waypoint.core.base.tx
 import com.ywr.waypoint.feature.files.R
 import android.graphics.Bitmap
@@ -181,7 +182,7 @@ internal fun ImagePreview(file: File) {
                         if (img.sample > 1) append(tx(R.string.fm_image_sampled, img.sample))
                         if (img.rotation != 0) append(" · EXIF ${img.rotation}°")
                         append(" · ${Formats.size(file.length())}")
-                        if (scale > 1.01f) append(" · %.1f×".format(scale))
+                        if (scale > 1.01f) append(fmt(" · %.1f×", scale))
                     },
                     modifier = Modifier
                         .align(Alignment.BottomCenter)

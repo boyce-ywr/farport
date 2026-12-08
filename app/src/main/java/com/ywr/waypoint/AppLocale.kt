@@ -46,12 +46,15 @@ object AppLocale {
             ?.takeIf { it in Settings.LANGUAGES } ?: Settings.LANGUAGE_SYSTEM
 
     /**
-     * 让进程级的东西跟上当前语言：[Texts]（协议层的文案）和 [Locale.getDefault]（数字、日期的格式）。
+     * 让进程级的东西跟上当前语言：[Texts]（协议层的文案，以及数字、日期格式用的 [Texts.locale]）。
      * 启动时、切换语言后、系统配置变化后（系统会把默认 Locale 改回去）都要调。
      */
     fun apply(app: Context, setting: String) {
-        Locale.setDefault(effective(setting))
+        Texts.localeOverride = localeFor(setting)
         Texts.source = Texts.fromResources(wrap(app, setting).resources)
+        // 第三方 / 平台代码里按默认 Locale 格式化的地方也尽量跟上；系统在配置变化时会把它改回去，
+        // 所以我们自己的格式化一律走 Texts.locale，不依赖这一行
+        Locale.setDefault(effective(setting))
     }
 
     const val PREFS = "settings"

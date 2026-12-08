@@ -1,14 +1,12 @@
 package com.ywr.waypoint.core.vnc
 
+import com.ywr.waypoint.core.base.ProxyException
+import com.ywr.waypoint.core.base.NetErrors
 import com.ywr.waypoint.core.base.WpLog
 import com.ywr.waypoint.core.base.tx
 import java.io.IOException
-import java.net.ConnectException
 import java.net.InetSocketAddress
-import java.net.NoRouteToHostException
 import java.net.Socket
-import java.net.SocketTimeoutException
-import java.net.UnknownHostException
 import java.util.concurrent.atomic.AtomicInteger
 
 sealed interface VncState {
@@ -128,15 +126,15 @@ class VncSession(
         }
 
         fun describe(e: Throwable): String {
-            val root = generateSequence(e) { it.cause }.last()
-            return when {
-                e is RfbProtocolException -> e.message ?: tx(R.string.vnc_protocol_error)
-                root is UnknownHostException -> tx(R.string.vnc_host_not_found)
-                root is ConnectException -> tx(R.string.vnc_connection_refused)
-                root is NoRouteToHostException -> tx(R.string.vnc_network_unreachable)
-                root is SocketTimeoutException -> tx(R.string.vnc_connection_timed_out)
-                e is IOException -> e.message ?: tx(R.string.vnc_connection_lost)
-                else -> e.message ?: e.javaClass.simpleName
+            if (e is RfbProtocolException) return e.message ?: tx(R.string.vnc_protocol_error)
+            // 代理 / SSH 隧道那一段的失败有自己的说法（消息本来就是给用户看的）
+            generateSequence(e) { it.cause }.firstOrNull { it is ProxyException }?.message?.let { return it }
+            return when (NetErrors.kind(e)) {
+                NetErrors.Kind.UnknownHost -> tx(R.string.vnc_host_not_found)
+                NetErrors.Kind.Refused -> tx(R.string.vnc_connection_refused)
+                NetErrors.Kind.Unreachable -> tx(R.string.vnc_network_unreachable)
+                NetErrors.Kind.Timeout -> tx(R.string.vnc_connection_timed_out)
+                NetErrors.Kind.Other -> if (e is IOException) e.message ?: tx(R.string.vnc_connection_lost) else e.message ?: e.javaClass.simpleName
             }
         }
     }

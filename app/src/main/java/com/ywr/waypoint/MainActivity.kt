@@ -18,6 +18,7 @@ import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
@@ -205,6 +206,7 @@ private fun WaypointRoot(app: WaypointApp, onRecreate: () -> Unit) {
         mutableStateOf(if (app.settings.onboardingDone) Screen.Home else Screen.Permissions(firstRun = true))
     }
     var dialog by remember { mutableStateOf<RootDialog?>(null) }
+    val settingsScroll = rememberLazyListState()
     var hasStorage by remember { mutableStateOf(StorageAccess.hasAllFilesAccess(context)) }
     var promptDismissed by remember { mutableStateOf(app.settings.storagePromptDismissed) }
     var trees by remember { mutableStateOf(grantedTrees(context)) }
@@ -358,6 +360,7 @@ private fun WaypointRoot(app: WaypointApp, onRecreate: () -> Unit) {
                 onLicenses = { screen = Screen.Licenses },
                 onRdpComponent = { dialog = RootDialog.RdpInstall(null) },
                 onLanguageChanged = onRecreate,
+                listState = settingsScroll,
             )
         }
         Screen.Licenses -> Box(inset) { LicensesScreen(onBack = { screen = Screen.Settings }) }

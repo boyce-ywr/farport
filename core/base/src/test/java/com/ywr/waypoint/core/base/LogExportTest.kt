@@ -50,3 +50,25 @@ class LogExportTest {
         assertEquals(mapOf("info.txt" to "info"), unzip(buf.toByteArray()))
     }
 }
+
+class FormatLocaleTest {
+    @org.junit.After fun tearDown() {
+        Texts.localeOverride = null
+    }
+
+    @Test fun `应用内选的语言决定数字格式，不看进程默认 Locale`() {
+        val saved = java.util.Locale.getDefault()
+        try {
+            // 模拟系统在配置变化后把默认 Locale 改回系统语言（这里用德语，千分位是点）
+            java.util.Locale.setDefault(java.util.Locale.GERMANY)
+            Texts.localeOverride = null
+            assertEquals("跟随系统", "1.234.567", fmt("%,d", 1_234_567))
+            Texts.localeOverride = java.util.Locale.ENGLISH
+            assertEquals("1,234,567", fmt("%,d", 1_234_567))
+            assertEquals("3.5×", fmt("%.1f×", 3.5f))
+            assertEquals(java.util.Locale.ENGLISH, Texts.locale)
+        } finally {
+            java.util.Locale.setDefault(saved)
+        }
+    }
+}

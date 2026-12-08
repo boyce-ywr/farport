@@ -1,5 +1,6 @@
 package com.ywr.waypoint.core.files
 
+import com.ywr.waypoint.core.base.Texts
 import com.ywr.waypoint.core.base.tx
 import java.time.Instant
 import java.time.ZoneId
@@ -9,14 +10,14 @@ import java.util.Locale
 
 /**
  * 列表与属性页用的格式化（便于单测）。M4 起按 locale：
- * - 数字的小数点 / 千分位跟随当前语言（[Locale.getDefault]，应用内切换语言时 App 会同步改它）
+ * - 数字的小数点 / 千分位跟随当前语言（[Texts.locale]：应用内选的语言，或系统语言）
  * - 日期的写法来自 strings.xml 里的 pattern（中文 `12-08 07:15`，英文 `Dec 8 07:15`），月份名由 locale 给
  * - 时间一律按设备当前时区显示；属性页另外用 [zoneOffset] 标出是哪个时区
  */
 object Formats {
     private val UNITS = arrayOf("B", "KB", "MB", "GB", "TB")
 
-    private fun formatLocale(): Locale = Locale.getDefault(Locale.Category.FORMAT)
+    private fun formatLocale(): Locale = Texts.locale
 
     private class CachedFormatter(val pattern: String, val locale: Locale, val formatter: DateTimeFormatter)
 

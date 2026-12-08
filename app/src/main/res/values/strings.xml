@@ -140,7 +140,7 @@
     <string name="delete_key">Delete key \"%1$s\"?</string>
     <string name="the_private_key_will_be_permanently">The private key will be permanently deleted from this device and can\'t be recovered.</string>
     <string name="list_separator">", "</string>
-    <string name="host_s_still_use_it_they">\n\n%1$s host(s) still use it: %2$s. They won\'t be able to connect after deletion until you pick another key.</string>
+    <string name="host_s_still_use_it_they">\n\nStill in use by these hosts (%1$s): %2$s. They won\'t be able to connect after deletion until you pick another key.</string>
     <string name="export_private_key">Export private key?</string>
     <string name="the_private_key_is_normally_stored">The private key is normally stored encrypted on this device and can\'t be read out. Once exported it is just plain text:</string>
     <string name="anyone_who_gets_it_can_sign">anyone who gets it can sign in to every server that trusts this public key.\n\nExport only when you need to move the key to another device, and delete that copy when done.</string>
@@ -275,7 +275,7 @@
     <string name="settings_logs_detail">Kept only on this device (%1$s, crash reports: %2$s). They contain host addresses and usernames, never passwords or keys.</string>
     <string name="logs_export">Export logs…</string>
     <string name="logs_clear">Clear</string>
-    <string name="logs_exported">Exported %1$s file(s) to the chosen location</string>
+    <string name="logs_exported">Exported to the chosen location (files: %1$s)</string>
     <string name="logs_export_failed">Export failed: %1$s</string>
     <string name="logs_cleared">Logs cleared</string>
     <string name="settings_about">About</string>

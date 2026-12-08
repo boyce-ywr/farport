@@ -6,6 +6,7 @@ import android.util.Log
 import com.ywr.waypoint.core.base.CrashReporter
 import com.ywr.waypoint.core.base.LogExport
 import com.ywr.waypoint.core.base.RollingFileLog
+import com.ywr.waypoint.core.base.Texts
 import com.ywr.waypoint.core.base.WpLog
 import java.io.File
 import java.io.OutputStream
@@ -50,7 +51,7 @@ class Diagnostics(private val app: Context) {
         append("android: ").append(Build.VERSION.RELEASE).append(" (API ").append(Build.VERSION.SDK_INT).append(")\n")
         append("device: ").append(Build.MANUFACTURER).append(' ').append(Build.MODEL).append('\n')
         append("abi: ").append(Build.SUPPORTED_ABIS.joinToString(",")).append('\n')
-        append("locale: ").append(Locale.getDefault().toLanguageTag())
+        append("locale: ").append(Texts.locale.toLanguageTag())
             .append(" (system ").append(AppLocale.systemLocale().toLanguageTag()).append(")\n")
         append("timezone: ").append(ZoneId.systemDefault().id).append('\n')
     }

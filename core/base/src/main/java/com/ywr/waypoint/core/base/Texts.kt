@@ -1,6 +1,7 @@
 package com.ywr.waypoint.core.base
 
 import android.content.res.Resources
+import java.util.Locale
 import java.util.ServiceLoader
 
 /**
@@ -19,6 +20,15 @@ object Texts {
     @Volatile
     var source: Source? = null
 
+    /**
+     * 应用内选定的语言（跟随系统时为 null）。数字、日期的格式化用 [locale]，不要直接用 `Locale.getDefault()`：
+     * 系统每次配置变化都会把进程的默认 Locale 改回系统语言，应用内切到别的语言时两者并不一致。
+     */
+    @Volatile
+    var localeOverride: Locale? = null
+
+    val locale: Locale get() = localeOverride ?: Locale.getDefault(Locale.Category.FORMAT)
+
     fun get(id: Int, vararg args: Any?): String {
         val s = source ?: discover().also { source = it }
         return s.get(id, args)
@@ -36,3 +46,6 @@ object Texts {
 
 /** 取一条界面文字；[args] 对应 strings.xml 里的 `%1$s`、`%2$d`…。任何线程都能调。 */
 fun tx(id: Int, vararg args: Any?): String = Texts.get(id, *args)
+
+/** 按应用当前语言格式化数字（千分位、小数点）：`fmt("%,d", n)`。界面上的数字都走它，不用裸的 `String.format`。 */
+fun fmt(pattern: String, vararg args: Any?): String = String.format(Texts.locale, pattern, *args)

@@ -1,5 +1,6 @@
 package com.ywr.waypoint.core.ssh
 
+import com.ywr.waypoint.core.base.NetErrors
 import com.ywr.waypoint.core.base.tx
 import com.ywr.waypoint.core.base.NetLink
 import com.ywr.waypoint.core.base.NetRoute
@@ -17,14 +18,9 @@ import java.io.ByteArrayOutputStream
 import java.io.Closeable
 import java.io.IOException
 import java.io.OutputStream
-import java.net.ConnectException
-import java.net.NoRouteToHostException
-import java.net.SocketTimeoutException
-import java.net.UnknownHostException
 import java.security.PublicKey
 import java.time.Duration
 import java.util.EnumSet
-import java.util.concurrent.TimeoutException
 import java.util.concurrent.atomic.AtomicBoolean
 
 /**
@@ -120,7 +116,7 @@ class SshConnection(
                     "ssh", "connect",
                     "host" to target.host, "port" to target.port, "user" to target.username,
                     "via" to if (link.host == target.host) "direct" else "proxy",
-                    "ms" to timer.ms(), "tcp_kex_ms" to tcpMs,
+                    "ms" to timer.ms(), "tcp_ms" to tcpMs,
                     "auth" to if (auth is SshAuth.Password) "password" else "publickey",
                     "kex" to session.getNegotiatedKexParameter(KexProposalOption.ALGORITHMS),
                     "hostkey" to session.getNegotiatedKexParameter(KexProposalOption.SERVERKEYS),
@@ -196,11 +192,12 @@ class SshConnection(
         // 代理那一段的失败（代理连不上 / 代理拒绝）有自己的说法，别被下面按根因归成「连接被拒绝（目标主机）」
         generateSequence(e) { it.cause }.firstOrNull { it is ProxyException }?.message?.let { return it }
         val root = generateSequence(e) { it.cause }.last()
+        val kind = NetErrors.kind(e)
         return when {
-            root is UnknownHostException -> tx(R.string.ssh_host_not_found, target.host)
-            root is ConnectException -> tx(R.string.ssh_connection_refused, target.host, target.port)
-            root is NoRouteToHostException -> tx(R.string.ssh_network_unreachable)
-            root is SocketTimeoutException || root is TimeoutException ||
+            kind == NetErrors.Kind.UnknownHost -> tx(R.string.ssh_host_not_found, target.host)
+            kind == NetErrors.Kind.Refused -> tx(R.string.ssh_connection_refused, target.host, target.port)
+            kind == NetErrors.Kind.Unreachable -> tx(R.string.ssh_network_unreachable)
+            kind == NetErrors.Kind.Timeout ||
                 (e is SshException && e.message?.contains("timeout", true) == true) -> tx(R.string.ssh_connection_timed_out)
             e is IllegalArgumentException -> e.message ?: tx(R.string.ssh_invalid_private_key)
             e.message?.contains("No more authentication methods", true) == true -> tx(R.string.ssh_authentication_failed_wrong_username_passwor)

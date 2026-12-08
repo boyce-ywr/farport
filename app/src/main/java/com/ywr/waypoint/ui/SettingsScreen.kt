@@ -1,5 +1,6 @@
 package com.ywr.waypoint.ui
 
+import com.ywr.waypoint.core.base.fmt
 import android.net.Uri
 import android.provider.OpenableColumns
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -12,7 +13,11 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.MaterialTheme
@@ -68,22 +73,20 @@ fun SettingsScreen(
     onLicenses: () -> Unit,
     onRdpComponent: () -> Unit,
     onLanguageChanged: () -> Unit,
+    /** 滚动位置由调用方持有：进「权限」「开源清单」再回来，还停在原来的地方。 */
+    listState: LazyListState = rememberLazyListState(),
 ) {
     val settings = app.settings
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val scheme = MaterialTheme.colorScheme
-    var notice by remember { mutableStateOf<String?>(null) }
-    var noticeIsError by remember { mutableStateOf(false) }
+    // 操作结果就显示在对应的那张卡片里（放页面顶部的话，滚到下面就看不见了）
+    var fontNotice by remember { mutableStateOf<Pair<String, Boolean>?>(null) }
+    var logNotice by remember { mutableStateOf<Pair<String, Boolean>?>(null) }
     // 日志占用：导出 / 清除之后重新数一次
     var logTick by remember { mutableIntStateOf(0) }
     val logSize = remember(logTick) { app.diagnostics.sizeBytes() }
     val crashCount = remember(logTick) { app.diagnostics.crashCount() }
-
-    fun say(text: String, error: Boolean = false) {
-        notice = text
-        noticeIsError = error
-    }
 
     val pickFont = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri: Uri? ->
         if (uri == null) return@rememberLauncherForActivityResult
@@ -94,9 +97,9 @@ fun SettingsScreen(
                     settings.customFontName = name
                     settings.monoFont = MonoFont.Custom
                     app.applyFont()
-                    say(tx(R.string.font_imported, name))
+                    fontNotice = tx(R.string.font_imported, name) to false
                 },
-                onFailure = { say(it.message ?: tx(R.string.font_import_failed), error = true) },
+                onFailure = { fontNotice = (it.message ?: tx(R.string.font_import_failed)) to true },
             )
         }
     }
@@ -112,26 +115,16 @@ fun SettingsScreen(
             result.fold(
                 onSuccess = { n ->
                     WpLog.event("app", "logs.export", "entries" to n)
-                    say(tx(R.string.logs_exported, n))
+                    logNotice = tx(R.string.logs_exported, n) to false
                 },
-                onFailure = { say(tx(R.string.logs_export_failed, it.message ?: it.javaClass.simpleName), error = true) },
+                onFailure = { logNotice = tx(R.string.logs_export_failed, it.message ?: it.javaClass.simpleName) to true },
             )
             logTick++
         }
     }
 
-    LazyColumn(Modifier.fillMaxSize().padding(horizontal = 16.dp)) {
+    LazyColumn(Modifier.fillMaxSize().padding(horizontal = 16.dp), state = listState) {
         item { TopBar(tx(R.string.settings), onBack) }
-        notice?.let { n ->
-            item(key = "notice") {
-                Text(
-                    n,
-                    modifier = Modifier.padding(horizontal = 4.dp, vertical = 6.dp),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = if (noticeIsError) scheme.error else scheme.primary,
-                )
-            }
-        }
 
         // ── 外观 ──
         item { SectionTitle(tx(R.string.settings_appearance)) }
@@ -187,6 +180,9 @@ fun SettingsScreen(
                         runCatching { pickFont.launch(arrayOf("font/*", "application/x-font-ttf", "application/octet-stream", "*/*")) }
                     }
                 }
+                fontNotice?.let { (text, isError) ->
+                    Text(text, style = MaterialTheme.typography.bodySmall, color = if (isError) scheme.error else scheme.primary)
+                }
                 Text(
                     FONT_SAMPLE,
                     style = MaterialTheme.typography.bodyMedium.copy(fontFamily = MonoFamily, fontSize = settings.fontSizeSp.sp),
@@ -216,7 +212,7 @@ fun SettingsScreen(
         item {
             SettingBlock(tx(R.string.settings_scrollback), tx(R.string.settings_scrollback_detail)) {
                 ChoiceRow(
-                    Settings.SCROLLBACK_CHOICES.map { it to tx(R.string.scrollback_choice, "%,d".format(it)) },
+                    Settings.SCROLLBACK_CHOICES.map { it to tx(R.string.scrollback_choice, fmt("%,d", it)) },
                     settings.scrollbackRows,
                 ) { settings.scrollbackRows = it }
             }
@@ -353,15 +349,18 @@ fun SettingsScreen(
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     TextAction(tx(R.string.logs_export), emphasized = true) {
                         runCatching { exportLogs.launch(Diagnostics.exportFileName()) }
-                            .onFailure { say(tx(R.string.logs_export_failed, it.message ?: it.javaClass.simpleName), error = true) }
+                            .onFailure { logNotice = tx(R.string.logs_export_failed, it.message ?: it.javaClass.simpleName) to true }
                     }
                     TextAction(tx(R.string.logs_clear)) {
                         scope.launch {
                             withContext(Dispatchers.IO) { app.diagnostics.clear() }
                             logTick++
-                            say(tx(R.string.logs_cleared))
+                            logNotice = tx(R.string.logs_cleared) to false
                         }
                     }
+                }
+                logNotice?.let { (text, isError) ->
+                    Text(text, style = MaterialTheme.typography.bodySmall, color = if (isError) scheme.error else scheme.primary)
                 }
             }
         }
@@ -445,11 +444,13 @@ fun LicensesScreen(onBack: () -> Unit) {
         item { TopBar(tx(R.string.about_third_party), onBack = { if (fullText != null) fullText = null else onBack() }) }
         if (text != null) {
             item {
+                // 许可证原文是按 80 列排好的：不折行，放不下就横向滑
                 Text(
                     text,
-                    modifier = Modifier.padding(vertical = 8.dp),
+                    modifier = Modifier.padding(vertical = 8.dp).horizontalScroll(rememberScrollState()),
                     style = MaterialTheme.typography.bodySmall.copy(fontFamily = MonoFamily),
                     color = scheme.onSurface,
+                    softWrap = false,
                 )
             }
         } else {

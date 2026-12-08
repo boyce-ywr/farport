@@ -1,5 +1,6 @@
 package com.ywr.waypoint.feature.files.preview
 
+import com.ywr.waypoint.core.base.fmt
 import com.ywr.waypoint.core.base.tx
 import com.ywr.waypoint.feature.files.R
 import android.os.SystemClock
@@ -289,7 +290,7 @@ internal fun TextPreview(backend: FileBackend, entry: FileEntry, language: CodeL
             }
             if (language != null) Tag(language.label, Modifier.padding(start = 6.dp))
             Text(
-                (if (complete) tx(R.string.fm_text_lines_fmt).format(lines) else tx(R.string.fm_text_scanning_fmt).format(lines)),
+                (if (complete) fmt(tx(R.string.fm_text_lines_fmt), lines) else fmt(tx(R.string.fm_text_scanning_fmt), lines)),
                 modifier = Modifier.padding(horizontal = 8.dp),
                 style = MaterialTheme.typography.bodySmall.copy(fontFamily = style.mono),
                 color = scheme.onSurfaceVariant,
@@ -368,7 +369,7 @@ internal fun TextPreview(backend: FileBackend, entry: FileEntry, language: CodeL
                 OutlinedTextField(
                     input, { input = it.filter(Char::isDigit).take(9) },
                     singleLine = true,
-                    placeholder = { Text("1 – %,d".format(lines)) },
+                    placeholder = { Text(fmt("1 – %,d", lines)) },
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                 )
             },
