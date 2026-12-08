@@ -22,9 +22,10 @@
 
 1. 有已保存主机且别名（`HostProfile.name`）非空 → 别名
 2. 有已保存主机 → 主机名（`HostProfile.host`，不带用户名、不带端口）
-3. 本机 shell → 「本机终端 / Local shell」
-4. 远控会话同上取名，**不再**拼「VNC · 」前缀（类型由图标表达）
-5. 同一个名字出现多次 → 按开启顺序第 2 个起加 ` 2`、` 3`（第一个不加）
+3. 本机 shell → 沿用首页同一个字符串「本地 shell / Local shell」（`R.string.local_shell`）
+4. 主机已被删除或临时连接 → 会话自己的名字（兜底，极少出现）
+5. 远控会话同上取名，**不再**拼「VNC · 」前缀（类型由图标表达）
+6. 同一个名字出现多次 → 按开启顺序第 2 个起加 ` 2`、` 3`（第一个不加）
 
 `user@host:port` 只出现在会话头第二行和面板的元信息行（等宽字体），不进标签。
 
@@ -87,7 +88,7 @@
 - 标签：`Role.Tab` + `selected`；朗读「终端，prod-web，已连接，第 1 个，共 4 个」（`a11y_session_tab`）；长按动作标签「更多操作」；另挂一个自定义动作「关闭」（TalkBack 动作菜单里可直接关，不必找 ×）。
 - 「全部会话」按钮：「全部会话，共 4 个」（`a11y_all_sessions`）。
 - 面板行：同标签的朗读 + 自定义动作「关闭」；× 按钮「关闭 prod-web」。
-- 可点区域一律 ≥ 48×48dp：标签整体高 48dp，× 区 40×48dp 视觉但点击区与标签合并后再外扩到 48dp（实现用 `minimumInteractiveComponentSize`）。
+- 可点区域一律 ≥ 48×48dp：标签整体高 48dp、最小宽 88dp；× 区 48×48dp；「全部会话」52×48dp；面板行 ≥ 56dp。
 - 字号跟随系统缩放（sp）；标签最大宽按 dp 固定，大字号时更早省略，不撑破条。
 
 ### 中英文案（新增 string，`app/src/main/res/values{,-zh}/strings.xml`）
@@ -117,9 +118,9 @@
 | 条底色 | `colorScheme.surface`，底边 1dp `outline` |
 | 标签内边距 | 左 12dp；未选中右 12dp；选中右 0（× 区自带宽度） |
 | 图标 ↔ 名字 | 8dp |
-| 标签宽 | 最小 88dp，最大 168dp（名字 end 省略） |
+| 标签宽 | 最小 88dp，最大 168dp（选中标签另加 × 区 48dp；名字 end 省略） |
 | 选中标签 | 底色 `colorScheme.background`（= 终端底色，标签「接」进内容区）；底部 2dp `primary` 下划线，左右各缩 10dp，圆角 1dp |
-| × 区 | 40dp 宽 × 48dp 高，字形 13.5sp `onSurfaceVariant`；只在选中标签出现 |
+| × 区 | 48×48dp 点击区，字形 13.5sp `onSurfaceVariant`；只在选中标签出现 |
 | 「全部会话」按钮 | 52×48dp，固定在条右端，左边 1dp `outline` 分隔线；内容 = 16dp 网格图标 + 数字（bodySmall） |
 | 名字字号 | bodyMedium 13.5sp；选中 `onSurface`，未选中 `onSurfaceVariant` |
 
