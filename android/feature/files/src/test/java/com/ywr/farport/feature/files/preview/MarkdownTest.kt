@@ -204,7 +204,7 @@ class MarkdownTest {
     @Test fun realWorldDocument() {
         val md = javaClass.getResourceAsStream("/sample.md")?.readBytes()?.decodeToString()
             ?: """
-            # Farport · 航点
+            # Farport · 栖远
 
             安卓端的「一台设备管所有机器」：**SSH 终端 + VNC/RDP** + [决策](DECISIONS.md)。
 
