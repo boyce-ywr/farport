@@ -1,0 +1,269 @@
+<!doctype html>
+<html lang="zh">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Farport · 会话 Tab 重设计（A / B / C 三版）</title>
+<style>
+/* 颜色全部取自 app/src/main/java/com/ywr/farport/ui/theme/Theme.kt（WpDark / WpLight + ChromeDark / ChromeLight）。 */
+:root, .dark {
+  --background:#0A0C0F; --onBackground:#E6EDF3; --surface:#12161B; --onSurface:#E6EDF3;
+  --surfaceVariant:#181D24; --onSurfaceVariant:#8B98A5; --outline:#1E252D; --primary:#E0964A;
+  --error:#E5484D; --ok:#3FB950; --busy:#E0964A; --scrim:rgba(0,0,0,.55);
+  --term:#0A0C0F; --termFg:#E6EDF3; --termDim:#6E7681; --termGreen:#56D364; --termBlue:#79C0FF;
+}
+.light {
+  --background:#F6F4F0; --onBackground:#1C1A17; --surface:#FFFFFF; --onSurface:#1C1A17;
+  --surfaceVariant:#EFEBE4; --onSurfaceVariant:#7C736A; --outline:#E3DED6; --primary:#B4552D;
+  --error:#B3261E; --ok:#1A7F37; --busy:#B4552D; --scrim:rgba(28,26,23,.40);
+  --term:#F6F4F0; --termFg:#1C1A17; --termDim:#8C959F; --termGreen:#1A7F37; --termBlue:#0969DA;
+}
+* { box-sizing:border-box; }
+body { margin:0; font:14px/1.5 -apple-system,"PingFang SC","Noto Sans CJK SC","Microsoft YaHei",sans-serif; background:#d9d6d0; color:#1c1a17; }
+body.pagedark { background:#202428; color:#e6edf3; }
+header.page { padding:24px 32px 8px; max-width:1500px; }
+header.page h1 { margin:0 0 6px; font-size:22px; }
+header.page p { margin:4px 0; max-width:980px; }
+.toggle { margin-top:10px; }
+.toggle button { font:inherit; padding:6px 14px; border-radius:8px; border:1px solid #888; background:transparent; color:inherit; cursor:pointer; }
+section.variant { padding:12px 32px 28px; max-width:1500px; }
+section.variant h2 { margin:18px 0 4px; font-size:18px; }
+section.variant .pitch { margin:0 0 14px; max-width:1000px; }
+.rec { display:inline-block; padding:1px 8px; border-radius:8px; background:#B4552D; color:#fff; font-size:12px; margin-left:8px; vertical-align:2px; }
+.frames { display:flex; gap:22px; flex-wrap:wrap; align-items:flex-start; }
+.cap { font-size:12px; margin:6px 2px 0; opacity:.8; max-width:360px; }
+
+/* ── 手机框：360dp 宽（1dp = 1px）── */
+.phone { width:360px; height:420px; border-radius:22px; overflow:hidden; position:relative; background:var(--background); color:var(--onSurface);
+  box-shadow:0 0 0 8px #111, 0 8px 28px rgba(0,0,0,.35); display:flex; flex-direction:column; font-size:13.5px; }
+.phone.tall { height:640px; }
+.phone.tablet { width:760px; height:420px; flex-direction:column; }
+.sysbar { height:24px; flex:none; display:flex; align-items:center; justify-content:space-between; padding:0 14px; font-size:11.5px; color:var(--onSurfaceVariant); background:var(--surface); }
+.term { flex:1; background:var(--term); color:var(--termFg); font:12.5px/1.45 "JetBrains Mono","DejaVu Sans Mono",monospace; padding:6px 8px; overflow:hidden; white-space:pre; }
+.term .g { color:var(--termGreen); } .term .b { color:var(--termBlue); } .term .d { color:var(--termDim); }
+.keybar { height:52px; flex:none; background:var(--surface); display:flex; gap:4px; padding:2px 4px; overflow:hidden; }
+.keybar span { min-width:48px; height:48px; border-radius:8px; background:var(--surfaceVariant); display:flex; align-items:center; justify-content:center; font:12.5px monospace; color:var(--onSurface); }
+
+/* 会话头（两案共用的 D17 状态条，见 tabs-spec.md §会话头） */
+.head { height:52px; flex:none; display:flex; align-items:center; background:var(--surface); padding:0 4px; gap:2px; }
+.head .btn { min-width:44px; height:48px; display:flex; align-items:center; justify-content:center; color:var(--onSurface); font-size:13.5px; padding:0 6px; }
+.head .ttl { flex:1; min-width:0; display:flex; flex-direction:column; justify-content:center; }
+.head .ttl b { font-weight:500; font-size:13.5px; line-height:18px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+.head .ttl i { font-style:normal; font:11.5px/16px monospace; color:var(--onSurfaceVariant); white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+.head .ico { margin:0 8px 0 2px; }
+
+/* ── 方案 A：安静标签（surface 底 + 2dp 强调色下划线）── */
+.stripA { height:48px; flex:none; display:flex; background:var(--surface); border-bottom:1px solid var(--outline); }
+.stripA .scroll { flex:1; display:flex; overflow:hidden; min-width:0; }
+.tabA { height:48px; flex:none; display:flex; align-items:center; gap:8px; padding:0 12px; min-width:88px; max-width:168px; position:relative; color:var(--onSurfaceVariant); }
+.tabA .nm { white-space:nowrap; overflow:hidden; text-overflow:ellipsis; min-width:0; }
+.tabA.on { color:var(--onSurface); background:var(--background); padding-right:0; }
+.tabA.on::after { content:""; position:absolute; left:10px; right:10px; bottom:0; height:2px; border-radius:2px; background:var(--primary); }
+.tabA .x { width:40px; height:48px; flex:none; display:flex; align-items:center; justify-content:center; color:var(--onSurfaceVariant); font-size:15px; }
+.allbtn { width:52px; height:48px; flex:none; display:flex; align-items:center; justify-content:center; gap:3px; border-left:1px solid var(--outline); color:var(--onSurfaceVariant); font-size:11.5px; }
+.allbtn.more { color:var(--primary); }
+
+/* ── 方案 B：分段胶囊（background 底，选中 = surfaceVariant 胶囊，超过 3 个折叠成 +N）── */
+.stripB { height:48px; flex:none; display:flex; align-items:center; gap:4px; background:var(--background); padding:0 6px; border-bottom:1px solid var(--outline); }
+.pill { height:32px; display:flex; align-items:center; gap:6px; padding:0 10px; border-radius:8px; color:var(--onSurfaceVariant); min-width:0; flex:0 1 auto; max-width:132px; }
+.pill .nm { white-space:nowrap; overflow:hidden; text-overflow:ellipsis; min-width:0; }
+.pill.on { background:var(--surfaceVariant); color:var(--onSurface); box-shadow:inset 0 0 0 1px var(--outline); max-width:150px; }
+.pill.plus { flex:none; color:var(--primary); border:1px dashed var(--outline); }
+
+/* ── 方案 C：无标签条，会话头即切换器 ── */
+.headC .ttl b::after { content:" ▾"; color:var(--onSurfaceVariant); font-weight:400; }
+.mini { display:flex; gap:5px; align-items:center; padding:0 6px; height:48px; color:var(--onSurfaceVariant); font-size:11.5px; }
+
+/* ── 全部会话面板（底部面板，三案共用版式；A 推荐稿）── */
+.scrim { position:absolute; inset:0; background:var(--scrim); }
+.sheet { position:absolute; left:0; right:0; bottom:0; background:var(--surface); border-radius:12px 12px 0 0; padding:6px 0 10px; max-height:82%; display:flex; flex-direction:column; }
+.sheet .grab { width:32px; height:4px; border-radius:2px; background:var(--outline); margin:4px auto 6px; }
+.sheet .st { display:flex; align-items:center; padding:2px 8px 2px 16px; }
+.sheet .st b { flex:1; font-weight:500; font-size:15px; }
+.sheet .st span { color:var(--primary); font-size:13.5px; padding:12px 8px; }
+.grp { font-size:11.5px; color:var(--onSurfaceVariant); padding:12px 20px 4px; }
+.row { display:flex; align-items:center; min-height:56px; margin:2px 8px; border-radius:12px; padding-left:12px; position:relative; }
+.row.on { background:var(--surfaceVariant); }
+.row.on::before { content:""; position:absolute; left:0; top:12px; bottom:12px; width:3px; border-radius:2px; background:var(--primary); }
+.row .tx { flex:1; min-width:0; margin-left:12px; }
+.row .tx b { display:block; font-weight:500; font-size:13.5px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+.row .tx i { display:block; font-style:normal; font:11.5px/16px monospace; color:var(--onSurfaceVariant); white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+.row .tag { font-size:11.5px; color:var(--primary); padding:2px 7px; border-radius:8px; background:var(--background); margin-left:6px; }
+.row .x { width:48px; height:48px; display:flex; align-items:center; justify-content:center; color:var(--onSurfaceVariant); font-size:15px; }
+.sheet .foot { margin:8px 16px 0; padding-top:8px; border-top:1px solid var(--outline); display:flex; justify-content:flex-end; }
+.sheet .foot span { color:var(--error); font-size:13.5px; padding:12px 8px; }
+
+/* 长按菜单 */
+.menu { position:absolute; background:var(--surfaceVariant); border-radius:8px; box-shadow:0 6px 18px rgba(0,0,0,.35); padding:6px 0; min-width:184px; }
+.menu div { height:48px; display:flex; align-items:center; padding:0 16px; font-size:13.5px; }
+.menu .danger { color:var(--error); }
+
+/* 平板 / 横屏：左栏垂直标签 */
+.split { flex:1; display:flex; min-height:0; }
+.rail { width:208px; flex:none; background:var(--surface); border-right:1px solid var(--outline); display:flex; flex-direction:column; padding:6px 0; }
+.rail .r { height:48px; display:flex; align-items:center; gap:10px; padding:0 8px 0 16px; color:var(--onSurfaceVariant); position:relative; }
+.rail .r .nm { flex:1; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+.rail .r.on { color:var(--onSurface); background:var(--background); }
+.rail .r.on::before { content:""; position:absolute; left:0; top:10px; bottom:10px; width:3px; border-radius:2px; background:var(--primary); }
+.rail .sp { flex:1; }
+.rail .all { height:48px; display:flex; align-items:center; gap:10px; padding:0 16px; color:var(--onSurfaceVariant); border-top:1px solid var(--outline); font-size:13.5px; }
+.ico { position:relative; width:18px; height:18px; flex:none; display:inline-block; }
+.ico svg.k { width:18px; height:18px; display:block; }
+.ico svg.s { position:absolute; right:-4px; bottom:-3px; width:10px; height:10px; }
+
+/* 现状（owner 截图里的问题，复原给对照） */
+.stripOld { height:48px; flex:none; display:flex; align-items:center; background:#E0964A; padding:0 6px; gap:4px; }
+.stripOld span { padding:5px 9px; border-radius:8px; color:#1A1206; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; max-width:150px; font-size:11.5px; }
+.stripOld span.on { background:rgba(255,255,255,.25); }
+.stripOld i { width:6px; height:6px; border-radius:3px; background:#3FB950; display:inline-block; margin-right:6px; }
+table.cmp { border-collapse:collapse; margin:8px 0 0; font-size:13px; }
+table.cmp td, table.cmp th { border:1px solid #9994; padding:6px 10px; text-align:left; vertical-align:top; }
+</style>
+</head>
+<body>
+<header class="page">
+  <h1>会话 Tab 重设计 · A / B / C 三版</h1>
+  <p>手机框按 360dp 宽画（1dp = 1px），颜色全部用 <code>ui/theme/Theme.kt</code> 的现有 token（深 WpDark / 浅 WpLight；状态色 ChromeDark / ChromeLight）。
+     尺寸、各状态、溢出、长按菜单与读屏文案见同目录 <code>tabs-spec.md</code>。</p>
+  <p>示例会话：<b>prod-web</b>（SSH，已连接）、<b>本机终端</b>（已连接）、<b>Mac mini</b>（VNC，连接中）、<b>nas</b>（SSH，已断开）；文件面板另有一个 SFTP 位置。</p>
+  <p><b>推荐 A「安静标签」</b>：一次点击就能切换、所有会话的状态一眼可见；强调色只剩 2dp 下划线，不和终端配色打架；超过一屏有固定的「全部会话」入口；横屏 / 平板把同一套标签竖着贴左栏即可，规则不变。</p>
+  <div class="toggle"><button onclick="flip()">切换深色 / 浅色</button></div>
+</header>
+
+<section class="variant">
+  <h2>现状（问题复原）</h2>
+  <p class="pitch">整条高饱和琥珀铺底；标签只有 <code>user@host</code> 且被截断，三个标签几乎一样；没有类型图标、没有关闭、状态只有一个对比很差的小绿点；超过三个只能硬挤。</p>
+  <div class="frames" id="old"></div>
+</section>
+
+<section class="variant">
+  <h2>方案 A · 安静标签 <span class="rec">推荐</span></h2>
+  <p class="pitch">标签条与会话头同为 <code>surface</code> 底，连成一块安静的「窗口框」。选中标签换成终端同色的 <code>background</code> 底 + 2dp 强调色下划线（像浏览器标签「接」进内容区），只有它带 ×。
+     每个标签 = 类型图标（右下角叠状态标记）+ 名称。标签可横向滚动；右端固定「全部会话」按钮（网格图标 + 数字），放不下时数字变强调色。</p>
+  <div class="frames" id="A"></div>
+</section>
+
+<section class="variant">
+  <h2>方案 B · 分段胶囊</h2>
+  <p class="pitch">标签条与终端同为 <code>background</code> 底，选中 = <code>surfaceVariant</code> 小胶囊。手机上最多并排 3 个（当前会话永远在内），其余折叠成虚线的「+N」，点开即「全部会话」面板。不横向滚动、不出现半个标签；关闭只走长按菜单与面板。</p>
+  <div class="frames" id="B"></div>
+</section>
+
+<section class="variant">
+  <h2>方案 C · 会话头即切换器</h2>
+  <p class="pitch">不要标签条，把 48dp 还给终端。会话头的标题带 ▾，点一下打开「全部会话」面板；标题右边用一串迷你状态标记概括其他会话（几个、有没有断开的）。最省地方，但切换要两次点击，也看不到别的会话叫什么。</p>
+  <div class="frames" id="C"></div>
+</section>
+
+<section class="variant">
+  <h2>三版对比</h2>
+  <table class="cmp">
+    <tr><th></th><th>A 安静标签（推荐）</th><th>B 分段胶囊</th><th>C 头部切换器</th></tr>
+    <tr><td>切到另一个会话</td><td>1 次点击</td><td>前 3 个 1 次；折叠的 2 次</td><td>2 次</td></tr>
+    <tr><td>其他会话的状态</td><td>全部可见（滚动可达）</td><td>前 3 个可见，「+N」上叠最坏状态</td><td>只见迷你标记</td></tr>
+    <tr><td>竖向占用</td><td>48dp</td><td>48dp</td><td>0</td></tr>
+    <tr><td>&gt; 3 个会话</td><td>横向滚动 + 固定「全部会话」</td><td>折叠「+N」→ 面板</td><td>面板</td></tr>
+    <tr><td>关闭入口</td><td>当前标签的 ×、长按、面板</td><td>长按、面板</td><td>会话头、面板</td></tr>
+    <tr><td>横屏 / 平板左栏</td><td>同一套标签竖排，最自然</td><td>胶囊竖排略显松散</td><td>左栏退化成 A</td></tr>
+    <tr><td>风险</td><td>标签多时要滚动（有面板兜底）</td><td>折叠逻辑让标签位置跳动</td><td>切换慢、可发现性差</td></tr>
+  </table>
+</section>
+
+<script>
+const ICON = {
+  term:'<svg class="k" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><rect x="1.5" y="3" width="17" height="14" rx="2.5"/><path d="M5 7.5 8 10 5 12.5"/><path d="M10 13h4.5"/></svg>',
+  remote:'<svg class="k" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><rect x="1.5" y="2.5" width="17" height="11.5" rx="2"/><path d="M10 14v3M6 17.5h8"/></svg>',
+  files:'<svg class="k" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"><path d="M2 5v11q0 1 1 1h14q1 0 1-1V7.5q0-1-1-1H9.5L7.8 4H3q-1 0-1 1z"/></svg>',
+  grid:'<svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5"><rect x="1.5" y="1.5" width="5" height="5" rx="1.2"/><rect x="9.5" y="1.5" width="5" height="5" rx="1.2"/><rect x="1.5" y="9.5" width="5" height="5" rx="1.2"/><rect x="9.5" y="9.5" width="5" height="5" rx="1.2"/></svg>',
+};
+// 状态标记：已连接 = 实心点；连接中 = 空心环 + 中心点；已断开 = ×；空闲 = 空心环。形状不同，色盲 / 灰度下也分得清。
+function mark(st){
+  const bg = 'var(--surface)';
+  if (st==='ok') return `<svg class="s" viewBox="0 0 10 10"><circle cx="5" cy="5" r="4.6" fill="${bg}"/><circle cx="5" cy="5" r="3.4" fill="var(--ok)"/></svg>`;
+  if (st==='busy') return `<svg class="s" viewBox="0 0 10 10"><circle cx="5" cy="5" r="4.6" fill="${bg}"/><circle cx="5" cy="5" r="3" fill="none" stroke="var(--busy)" stroke-width="1.4"/><circle cx="5" cy="5" r="1.1" fill="var(--busy)"/></svg>`;
+  if (st==='err') return `<svg class="s" viewBox="0 0 10 10"><circle cx="5" cy="5" r="4.6" fill="${bg}"/><path d="M2.6 2.6l4.8 4.8M7.4 2.6l-4.8 4.8" stroke="var(--error)" stroke-width="1.6" stroke-linecap="round"/></svg>`;
+  return `<svg class="s" viewBox="0 0 10 10"><circle cx="5" cy="5" r="4.6" fill="${bg}"/><circle cx="5" cy="5" r="3" fill="none" stroke="var(--onSurfaceVariant)" stroke-width="1.4"/></svg>`;
+}
+const ico = (k, st) => `<span class="ico">${ICON[k]}${st ? mark(st) : ''}</span>`;
+const S = [
+  {k:'term', n:'prod-web', st:'ok', meta:'deploy@10.0.3.21 · 已连接 · RTT 18 ms', addr:'deploy@10.0.3.21'},
+  {k:'term', n:'本机终端', st:'ok', meta:'/system/bin/sh · 已连接'},
+  {k:'remote', n:'Mac mini', st:'busy', meta:'VNC · 正在协商 ARD 认证…'},
+  {k:'term', n:'nas', st:'err', meta:'admin@nas.lan · 连接被对方重置'},
+];
+const FILES = [{k:'files', n:'prod-web', st:'idle', meta:'SFTP · /var/www'}];
+const stTxt = {ok:'已连接', busy:'连接中', err:'已断开', idle:'空闲'};
+const TERM = `<span class="g">deploy@prod-web</span>:<span class="b">~</span>$ uptime
+ 14:02:11 up 41 days,  3:12,  1 user,  load average: 0.08
+<span class="g">deploy@prod-web</span>:<span class="b">~</span>$ systemctl status nginx --no-pager
+<span class="g">●</span> nginx.service - A high performance web server
+     Loaded: loaded (/lib/systemd/system/nginx.service)
+     Active: <span class="g">active (running)</span> since Mon 2026-12-07
+<span class="d">   Main PID: 812 (nginx)</span>
+<span class="g">deploy@prod-web</span>:<span class="b">~</span>$ ▌`;
+const KEYS = '<div class="keybar"><span>Esc</span><span>Tab</span><span>Ctrl</span><span>Alt</span><span>←</span><span>↑</span><span>↓</span></div>';
+function head(s, extra=''){
+  return `<div class="head"><span class="btn">‹</span>${ico(s.k, s.st)}<span class="ttl"><b>${s.n}</b><i>${s.meta}</i></span>${extra}<span class="btn">文件</span><span class="btn">⋯</span></div>`;
+}
+function phone(inner, cls=''){ return `<div class="phone ${cls}"><div class="sysbar"><span>14:02</span><span>▾ ▮ 86%</span></div>${inner}</div>`; }
+function frame(id, html, cap){ document.getElementById(id).insertAdjacentHTML('beforeend', `<div>${html}<p class="cap">${cap}</p></div>`); }
+
+// 现状
+frame('old', phone(`<div class="stripOld">${['yangw…','yangw…','yangw…'].map((_,i)=>`<span class="${i===0?'on':''}"><i></i>user@127.0.0.1…</span>`).join('')}</div>${head({k:'term',n:'user@127.0.0.1',st:'ok',meta:'已连接 · RTT 2 ms'})}<div class="term">${TERM}</div>`), '现状：橘色铺底、名字全是 user@host、状态只有小绿点、三个就挤满。');
+
+// ── A ──
+function stripA(list, active, overflow){
+  const tabs = list.map((s,i)=> i===active
+    ? `<div class="tabA on">${ico(s.k,s.st)}<span class="nm">${s.n}</span><span class="x">✕</span></div>`
+    : `<div class="tabA">${ico(s.k,s.st)}<span class="nm">${s.n}</span></div>`).join('');
+  return `<div class="stripA"><div class="scroll">${tabs}</div><div class="allbtn ${overflow?'more':''}">${ICON.grid}<span>${list.length}</span></div></div>`;
+}
+frame('A', phone(stripA(S.slice(0,2),0,false)+head(S[0])+`<div class="term">${TERM}</div>`+KEYS), '2 个会话：都放得下；当前标签接进终端底色，只有它带 ×。');
+frame('A', phone(stripA(S,0,true)+head(S[0])+`<div class="term">${TERM}</div>`+KEYS), '4 个会话：放不下的标签露出半个、可横向滚动；右端「全部会话 4」变强调色。');
+function sheet(list, files, active){
+  const row = (s,on)=> `<div class="row ${on?'on':''}">${ico(s.k,s.st)}<div class="tx"><b>${s.n}${on?'<span class="tag">当前</span>':''}</b><i>${s.meta}</i></div><span class="x">✕</span></div>`;
+  const terms = list.filter(s=>s.k==='term'), rem = list.filter(s=>s.k==='remote');
+  return `<div class="scrim"></div><div class="sheet"><div class="grab"></div><div class="st"><b>全部会话 · ${list.length + files.length}</b><span>新建</span></div>
+    <div class="grp">终端 · ${terms.length}</div>${terms.map(s=>row(s, s===list[active])).join('')}
+    <div class="grp">远控 · ${rem.length}</div>${rem.map(s=>row(s, s===list[active])).join('')}
+    <div class="grp">文件 · ${files.length}</div>${files.map(s=>row(s,false)).join('')}
+    <div class="foot"><span>关闭已断开的会话（1）</span></div></div>`;
+}
+frame('A', phone(stripA(S,0,true)+head(S[0])+`<div class="term">${TERM}</div>`+KEYS+sheet(S,FILES,0),'tall'), '「全部会话」面板：按类型分组、组内最近使用在前；当前会话高亮 + 「当前」；每行可直接 ×。');
+frame('A', phone(stripA(S,0,true)+head(S[0])+`<div class="term">${TERM}</div>`+KEYS+`<div class="menu" style="left:96px;top:66px"><div>重新连接</div><div>编辑连接</div><div>复制地址</div><div>关闭其他会话</div><div class="danger">关闭</div></div>`), '长按任一标签：重新连接（仅已断开）/ 编辑连接 / 复制地址 / 关闭其他 / 关闭。');
+function railA(list, active){
+  return `<div class="rail">${list.map((s,i)=>`<div class="r ${i===active?'on':''}">${ico(s.k,s.st)}<span class="nm">${s.n}</span>${i===active?'<span style="width:32px;text-align:center">✕</span>':''}</div>`).join('')}<div class="sp"></div><div class="all">${ICON.grid}<span>全部会话 · ${list.length}</span></div></div>`;
+}
+frame('A', `<div class="phone tablet"><div class="sysbar"><span>14:02</span><span>▾ ▮ 86%</span></div><div class="split">${railA(S,0)}<div style="flex:1;display:flex;flex-direction:column;min-width:0">${head(S[0])}<div class="term">${TERM}</div>${KEYS}</div></div></div>`, '横屏 / 平板（宽 ≥ 600dp）：同一套标签竖排贴左栏，选中用左侧 3dp 强调色竖条。');
+
+// ── B ──
+function stripB(list, active){
+  const max = 3; let shown = list.map((s,i)=>i);
+  if (list.length > max) { shown = [0,1].includes(active) ? [0,1] : [0, active]; }
+  const vis = list.length > max ? shown.slice(0, max-1) : shown;
+  const rest = list.length - vis.length;
+  const worst = list.filter((_,i)=>!vis.includes(i)).some(s=>s.st==='err') ? 'err' : null;
+  return `<div class="stripB">${vis.map(i=>`<div class="pill ${i===active?'on':''}">${ico(list[i].k,list[i].st)}<span class="nm">${list[i].n}</span></div>`).join('')}${list.length>max?`<div class="pill plus"><span class="ico" style="width:auto">+${rest}${worst?mark(worst).replace('class="s"','class="s" style="right:-10px"'):''}</span></div>`:''}</div>`;
+}
+frame('B', phone(stripB(S.slice(0,2),0)+head(S[0])+`<div class="term">${TERM}</div>`+KEYS), '2 个会话：两个胶囊，选中的是 surfaceVariant 块。');
+frame('B', phone(stripB(S,0)+head(S[0])+`<div class="term">${TERM}</div>`+KEYS), '4 个会话：并排 2 个 + 「+2」（有断开的会话时右下叠 ×）。');
+frame('B', phone(stripB(S,0)+head(S[0])+`<div class="term">${TERM}</div>`+KEYS+sheet(S,FILES,0),'tall'), '点「+N」：同一个「全部会话」面板。');
+
+// ── C ──
+function headC(s, list){
+  const others = list.filter(x=>x!==s);
+  return `<div class="head headC"><span class="btn">‹</span>${ico(s.k,s.st)}<span class="ttl"><b>${s.n}</b><i>${s.meta}</i></span><span class="mini">${others.map(o=>`<span class="ico" style="width:10px;height:10px">${mark(o.st).replace('class="s"','class="s" style="position:static"')}</span>`).join('')}<span>${list.length}</span></span><span class="btn">⋯</span></div>`;
+}
+frame('C', phone(headC(S[0],S.slice(0,2))+`<div class="term">${TERM}</div>`+KEYS), '2 个会话：没有标签条；标题带 ▾，右侧「● 2」概括另一个会话。');
+frame('C', phone(headC(S[0],S)+`<div class="term">${TERM}</div>`+KEYS), '4 个会话：迷你标记 ● ◎ ×，一眼知道有一个断开了。');
+frame('C', phone(headC(S[0],S)+`<div class="term">${TERM}</div>`+KEYS+sheet(S,FILES,0),'tall'), '点标题：同一个「全部会话」面板。');
+
+function flip(){
+  document.querySelectorAll('.phone').forEach(p=>p.classList.toggle('light'));
+  document.body.classList.toggle('pagedark');
+}
+if (location.hash === '#light') flip();
+document.querySelectorAll('.phone').forEach(p=>p.classList.add('dark'));
+</script>
+</body>
+</html>
