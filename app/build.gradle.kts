@@ -12,8 +12,8 @@ android {
         applicationId = "com.ywr.waypoint"
         minSdk = 26
         targetSdk = 36
-        versionCode = 5
-        versionName = "0.5.0-m4"
+        versionCode = 100
+        versionName = "1.0.0"
 
         // 只带我们自己有的两种语言：依赖库（AndroidX）里其它几十种语言的字符串不进包
         androidResources.localeFilters += listOf("en", "zh")

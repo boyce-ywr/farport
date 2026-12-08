@@ -32,6 +32,11 @@ Haven（`sh.haven.app`）里那些与「管机器」无关的重家伙，一个�
 
 M4 之后：剪贴板贴图、音频重定向、驱动器映射、多显示器、RemoteApp、H.264 硬解、Shizuku 增强。
 
+## 当前版本
+
+**v1.0.0**（versionCode 100）—— M1–M4 与远控体验 v2、WoL 全部合入 `master`，release APK 约 5.2 MB（红线 15 MB）。
+仍未验证/待办见 [docs/m5-backlog.md](docs/m5-backlog.md)（真机项、真实 Windows 的 RDP、协议覆盖与 M5 功能）。
+
 ## 里程碑
 
 - **M1**：可编译骨架 + 终端（本地 shell + SSH）+ 本地文件浏览与基础预览
