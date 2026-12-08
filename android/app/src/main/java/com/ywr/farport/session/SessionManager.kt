@@ -45,8 +45,12 @@ import com.ywr.farport.core.base.NetRoute
 import com.ywr.farport.core.base.WpLog
 import com.ywr.farport.core.mux.MuxAttachment
 import com.ywr.farport.core.mux.MuxExec
+import com.ywr.farport.core.mux.MuxException
 import com.ywr.farport.core.mux.MuxKind
+import com.ywr.farport.core.mux.MuxOpenFlow
+import com.ywr.farport.core.mux.MuxOpenProbe
 import com.ywr.farport.core.mux.MuxResult
+import com.ywr.farport.core.ssh.SshConnectException
 import com.ywr.farport.core.mux.MuxService
 import java.time.Duration
 import java.io.File
@@ -273,8 +277,10 @@ class SessionManager(
 
     /**
      * 接入这台主机上的 tmux / herdr 会话：在共享连接上开一个带 PTY 的 exec 通道跑接入命令（`:core:mux` 生成）。
-     * [create] = herdr 在终端里新建；[detachOthers] = tmux `attach -d`（断开其它已附着的客户端）。
+     * [create] = 新建（tmux `new -As`：有就接入、没有就建；herdr 在终端里跑 `herdr --session`）；
+     * [detachOthers] = 接管会话（tmux `attach -d` / `new -AD`，断开其它已附着的客户端）。
      * 关掉标签 / 断线只是这个客户端离开，**会话不会被结束**；重连时同一条命令再跑一次，回到同一个会话。
+     * tmux 的「新建」只在第一次连接时用：之后重连用普通接入，会话被别处结束了能报「已不存在」而不是悄悄建一个空的。
      */
     fun openMux(host: HostProfile, kind: MuxKind, name: String, create: Boolean = false, detachOthers: Boolean = false): ActiveSession {
         kind.requireValidName(name)
@@ -283,7 +289,8 @@ class SessionManager(
         // 每次（重）连时现取：会话被改名后重连接的是新名字；「断开其它客户端」只在第一次接入时用
         val command = {
             val target = term?.mux ?: MuxAttachment(kind, name)
-            muxService(host, kind).attachCommand(target.session, create, detachOthers && first).also { first = false }
+            val creating = create && (first || kind == MuxKind.Herdr)
+            muxService(host, kind).attachCommand(target.session, creating, detachOthers && first).also { first = false }
         }
         val shell = SshShellSession(connectionFor(host), command = command)
         return add(host.id, TerminalController(shell, settings.scrollbackRows), MuxAttachment(kind, name)).also { term = it as ActiveSession.Terminal }
@@ -298,13 +305,53 @@ class SessionManager(
 
     /** 这台主机上 [kind] 的会话层操作（列、建、改名、结束），命令走共享连接的 exec 通道。阻塞，在后台线程调。 */
     fun muxService(host: HostProfile, kind: MuxKind): MuxService = MuxService(kind, MuxExec { command, timeout ->
-        val r = connectionFor(host).exec(command, Duration.ofSeconds(timeout))
+        val r = connectionFor(host).exec(command, Duration.ofMillis(timeout))
         MuxResult(r.exitCode, r.stdoutText(), r.stderrText())
     })
+
+    /**
+     * 点主机（打开方式是 tmux / herdr）时列会话：复用这台主机已建立的共享连接；没有就建一条，并多留 [WARM_MS]
+     * 给随后的接入用（不然列完没人用，连接立刻断开，接入又要重新握手）。列举限时 [MuxOpenFlow.PROBE_TIMEOUT_MS]。
+     * 连不上 → [MuxOpenProbe.Unreachable]；超时 / 远端报错 → [MuxOpenProbe.Failed]。阻塞，在后台线程调。
+     */
+    fun probeForOpen(host: HostProfile, kind: MuxKind): MuxOpenProbe {
+        val conn = try {
+            connectionFor(host)
+        } catch (e: IllegalArgumentException) {
+            return MuxOpenProbe.Unreachable(e.message ?: tx(R.string.can_t_connect))
+        }
+        val lease = try {
+            conn.acquire()
+        } catch (e: SshConnectException) {
+            return MuxOpenProbe.Unreachable(e.message ?: tx(R.string.can_t_connect))
+        } catch (e: Exception) {
+            return MuxOpenProbe.Unreachable(conn.describe(e))
+        }
+        main.postDelayed({ lease.close() }, WARM_MS)
+        val t0 = android.os.SystemClock.elapsedRealtime()
+        return try {
+            MuxOpenProbe.of(muxService(host, kind).probe(MuxOpenFlow.PROBE_TIMEOUT_MS))
+        } catch (e: MuxException) {
+            MuxOpenProbe.Failed(e.message ?: kind.title)
+        } catch (e: Exception) {
+            val ms = android.os.SystemClock.elapsedRealtime() - t0
+            WpLog.event("mux", "open.probe_failed", "kind" to kind.id, "ms" to ms, "error" to e.javaClass.simpleName)
+            when {
+                !conn.isConnected -> MuxOpenProbe.Unreachable(conn.describe(e))
+                ms >= MuxOpenFlow.PROBE_TIMEOUT_MS - 100 -> MuxOpenProbe.Failed(tx(R.string.open_probe_timeout, kind.title, MuxOpenFlow.PROBE_TIMEOUT_MS / 1000.0))
+                else -> MuxOpenProbe.Failed(conn.describe(e))
+            }
+        }
+    }
 
     /** 这台主机上开着的、接在 [kind] 会话 [name] 上的终端（会话页点同一个会话时回到它，不重复开）。 */
     fun muxTerminal(hostId: String, kind: MuxKind, name: String): ActiveSession.Terminal? =
         roster.latest { it is ActiveSession.Terminal && it.hostId == hostId && it.mux == MuxAttachment(kind, name) } as? ActiveSession.Terminal
+
+    private companion object {
+        /** 点主机列完会话后，共享连接再留多久给接入用。 */
+        const val WARM_MS = 30_000L
+    }
 
     /** 这台主机的 SFTP 后端：复用同一条 SSH 连接。 */
     fun openSftp(host: HostProfile): SftpBackend =
@@ -329,8 +376,8 @@ class SessionManager(
         val jump = chain.lastOrNull()?.let(::connectionFor)
         connections[host.id]?.let { (profile, conn) ->
             // 主机配置没变、上一跳还是同一条连接就复用；改过地址/认证方式/跳板，或跳板的连接换了，旧连接作废
-            // （远程开机配置不影响 SSH 连接）
-            if (profile.copy(wol = null) == host.copy(wol = null) && conn.jump === jump) return conn
+            // （远程开机配置、打开方式不影响 SSH 连接）
+            if (profile.sameConnection(host) && conn.jump === jump) return conn
             conn.close()
         }
         val target = SshTarget(host.host, host.port, host.username)

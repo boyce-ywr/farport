@@ -6,7 +6,7 @@ import java.io.File
 data class MuxMemo(val kind: MuxKind, val session: String, val at: Long)
 
 /**
- * 「接着上次」的本地记忆：每台主机上次接入的会话、以及「连接时进入」用哪种多路复用器（null = 普通终端）。
+ * 「接着上次」的本地记忆：每台主机上次接入的会话（以及 v1.3.0 的「连接时进入」旧记录，见 [takeLegacyEntries]）。
  * 只存会话名与时间，不存命令或输出。落盘在 [file]（一行一条、Tab 分隔，见 [encode]）；[file] 为 null 时只在内存里（单测）。
  * 线程安全；变化后回调 [onChange]（界面据此重绘）。
  */
@@ -34,6 +34,16 @@ class MuxMemory(private val file: File?) {
         change { last[hostId] = MuxMemo(kind, session, now) }
 
     fun setEntry(hostId: String, kind: MuxKind?) = change { if (kind == null) entry.remove(hostId) else entry[hostId] = kind }
+
+    /**
+     * v1.3.0 把「点这台主机时进入 tmux / herdr」记在这里；现在它是主机配置的 `openMode`（[OpenMode]）。
+     * App 启动时取出旧记录迁过去，然后清掉（只迁一次）。没有旧记录时不写盘。
+     */
+    fun takeLegacyEntries(): Map<String, MuxKind> {
+        val taken = synchronized(lock) { HashMap(entry) }
+        if (taken.isNotEmpty()) change { entry.clear() }
+        return taken
+    }
 
     /** 会话被改名：记着的是旧名就跟着改。 */
     fun renamed(hostId: String, kind: MuxKind, from: String, to: String) = change {
@@ -113,15 +123,6 @@ sealed interface MuxResume {
     data class Gone(val memo: MuxMemo, val others: List<MuxSession>) : MuxResume
 }
 
-/** 「连接时进入」：没有会话先问要不要新建；只有一个直接进；多个让用户选（照 macOS 的 `PreferredTmuxConnection`）。 */
-sealed interface MuxEntryPlan {
-    data class AskCreate(val suggested: String) : MuxEntryPlan
-    data class Attach(val session: MuxSession) : MuxEntryPlan
-
-    /** [sessions] 已排好序（上次用的在最前）；[preselected] = 上次用的那个（还在的话）。 */
-    data class Choose(val sessions: List<MuxSession>, val preselected: String?) : MuxEntryPlan
-}
-
 object MuxDecisions {
     /** [memo] 是这台主机记着的上次会话；[listing] 是刚列出来的、同一种工具的会话。 */
     fun resume(memo: MuxMemo?, listing: MuxListing?): MuxResume {
@@ -140,14 +141,4 @@ object MuxDecisions {
                 .thenByDescending { it.lastActiveAt }
                 .thenBy { it.name },
         )
-
-    /** 连接时进入的决策。只看运行中的会话（herdr 已停止的要在会话页里恢复）。 */
-    fun entry(sessions: List<MuxSession>, last: String?): MuxEntryPlan {
-        val running = ordered(sessions.filter { it.running }, last)
-        return when (running.size) {
-            0 -> MuxEntryPlan.AskCreate(MuxNames.suggest(sessions.map { it.name }))
-            1 -> MuxEntryPlan.Attach(running[0])
-            else -> MuxEntryPlan.Choose(running, running.firstOrNull { it.name == last }?.name)
-        }
-    }
 }

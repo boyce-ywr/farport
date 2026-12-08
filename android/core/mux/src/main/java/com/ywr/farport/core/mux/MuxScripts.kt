@@ -69,11 +69,15 @@ object MuxScripts {
     /**
      * 终端里执行的接入命令（交给带 PTY 的 exec 通道）。
      *
-     * - tmux：`attach-session -t =名`。默认**共享**：其它已附着的客户端照常在线，窗口尺寸跟最近活动的客户端走
-     *   （tmux 3.x 默认 `window-size latest`）；[detachOthers] = `-d`，接入的同时把其它客户端都断开（它们的终端回到 shell，
+     * - tmux 接入：`attach-session -t =名`。默认**共享**：其它已附着的客户端照常在线，窗口尺寸跟最近活动的客户端走
+     *   （tmux 3.x 默认 `window-size latest`）；[detachOthers] = `-d`（「接管会话」），接入的同时把其它客户端都断开（它们的终端回到 shell，
      *   会话本身不受影响），适合「电脑上忘了退出、手机上要独占全屏」。接入前先 `has-session`：会话没了以 [GONE_EXIT] 退出。
+     * - tmux 新建（[create]）：`new-session -A -s 名`（即 `tmux new -As 名`）：有就接入、没有就建（[detachOthers] 对应 `-D`）。
      * - herdr：[create] = `herdr --session 名`（没有就在终端里新建，有就进入）；否则 `herdr session attach 名`
      *   （已停止的会话会被恢复：布局与目录还在，原来运行的命令不会重跑）。
+     *
+     * tmux 两种都带 [narrowStatus]：手机竖屏（几十列）下默认状态栏左边的会话名被截、右边的主机名被切掉一截，
+     * 这里给会话补一套按客户端宽度切换的状态栏（只在用户没改过状态栏时，宽屏客户端看到的仍是原样）。
      *
      * 断开 SSH 只会让这个客户端离开，**会话不会被结束**；重连时同一条命令再跑一次，回到同一个会话。
      */
@@ -81,13 +85,53 @@ object MuxScripts {
         val n = quote(name)
         val body = when (kind) {
             MuxKind.Tmux -> {
-                val gone = quote(tx(R.string.mux_attach_gone, kind.title, name))
-                "${tmux(socket)} has-session -t ${tmuxTarget(name)} 2>/dev/null || { printf '\\r\\n%s\\r\\n' $gone; exit $GONE_EXIT; }\n" +
-                    "exec ${tmux(socket)} attach-session" + (if (detachOthers) " -d" else "") + " -t " + tmuxTarget(name)
+                val t = tmux(socket)
+                val status = narrowStatus(t, name)
+                if (create) {
+                    status + "\nexec $t new-session -A" + (if (detachOthers) " -D" else "") + " -s $n \"\$@\""
+                } else {
+                    val gone = quote(tx(R.string.mux_attach_gone, kind.title, name))
+                    "$t has-session -t ${tmuxTarget(name)} 2>/dev/null || { printf '\\r\\n%s\\r\\n' $gone; exit $GONE_EXIT; }\n" +
+                        status + "\nexec $t attach-session" + (if (detachOthers) " -d" else "") + " -t " + tmuxTarget(name) + " \"\$@\""
+                }
             }
             MuxKind.Herdr -> if (create) "exec $EXE --session $n" else "exec $EXE session attach $n"
         }
         return wrap(kind, body)
+    }
+
+    /** 客户端窄于这么多列时用 [NARROW_STATUS_RIGHT] 的短格式。tmux 默认的右侧最长 40 列，加上左侧与窗口列表，80 列以下就挤了。 */
+    const val NARROW_COLUMNS = 80
+
+    /** 左侧（`[会话名] `）的长度上限：tmux 默认 10，超过 8 个字符的会话名就被截掉；放宽到 24（会话名 ≤ 21 个字符时完整）。 */
+    const val STATUS_LEFT_LENGTH = 24
+
+    /** tmux 3.x（≥ 3.0）默认的 `status-right`：只有它没被改过时才替换。 */
+    const val TMUX_DEFAULT_STATUS_RIGHT = "#{?window_bigger,[#{window_offset_x}#,#{window_offset_y}] ,}\"#{=21:pane_title}\" %H:%M %d-%b-%y"
+
+    /** 窄客户端：窗格标题（默认是主机名）最多 16 列、超出用 `..`（ASCII：远端没有 UTF-8 locale 时 `…` 会被 tmux 换成 `_`），只带时间；宽客户端仍是默认格式。 */
+    const val NARROW_STATUS_RIGHT = "#{?#{e|<:#{client_width},$NARROW_COLUMNS},#{=/16/..:pane_title} %H:%M,$TMUX_DEFAULT_STATUS_RIGHT}"
+
+    /**
+     * 给会话 [name] 补窄屏状态栏的 sh 片段：把要追加的 tmux 命令（`; set-option -t =名: …`）放进位置参数 `"$@"`，
+     * 跟在 attach / new-session 后面一起执行（会话还没建出来时也能跟上）。只在这些条件都满足时才加：
+     * tmux ≥ 3.2（`#{e|<:…}` 比较从 3.2 起才有）、全局值还是 tmux 默认（用户自己配过的不动）、这个会话上还没单独设过（重复接入不重复设）。
+     * 设的是**会话级**选项，不碰全局与用户的配置文件；宽屏客户端按条件看到的仍是默认格式。
+     */
+    fun narrowStatus(tmux: String, name: String): String {
+        val target = quote("=$name:")
+        return """
+            set --
+            case "${'$'}($tmux -V 2>/dev/null)" in 'tmux 3.'[2-9]*|'tmux 3.'[1-9][0-9]*|'tmux '[4-9]*|'tmux next-'*) farport_narrow=1 ;; *) farport_narrow= ;; esac
+            if [ -n "${'$'}farport_narrow" ]; then
+                if [ "${'$'}($tmux start-server \; show-options -gv status-right 2>/dev/null)" = ${quote(TMUX_DEFAULT_STATUS_RIGHT)} ] && [ -z "${'$'}($tmux show-options -qv -t $target status-right 2>/dev/null)" ]; then
+                    set -- "${'$'}@" ';' set-option -t $target status-right ${quote(NARROW_STATUS_RIGHT)}
+                fi
+                if [ "${'$'}($tmux start-server \; show-options -gv status-left-length 2>/dev/null)" = 10 ] && [ -z "${'$'}($tmux show-options -qv -t $target status-left-length 2>/dev/null)" ]; then
+                    set -- "${'$'}@" ';' set-option -t $target status-left-length $STATUS_LEFT_LENGTH
+                fi
+            fi
+        """.trimIndent()
     }
 }
 

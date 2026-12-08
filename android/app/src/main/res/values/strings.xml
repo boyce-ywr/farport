@@ -501,7 +501,7 @@
     <string name="mux_recreate">Create it again</string>
     <string name="mux_attach">Attach</string>
     <string name="mux_resume">Resume</string>
-    <string name="mux_attach_detach">Attach and detach the other %1$d client(s)</string>
+    <string name="mux_attach_detach">Take over (detach the other %1$d client(s))</string>
     <string name="mux_rename_menu">Rename…</string>
     <string name="mux_stop_menu">Stop…</string>
     <string name="mux_kill_menu">End session…</string>
@@ -521,8 +521,7 @@
     <string name="mux_missing_herdr">herdr isn\'t installed here (optional). See https://herdr.dev to install it; a plain shell works meanwhile.</string>
     <string name="mux_open_herdr_site">Open herdr.dev</string>
     <string name="mux_entry_title">When I tap this host</string>
-    <string name="mux_entry_plain">Plain terminal</string>
-    <string name="mux_entry_detail">With tmux or herdr: no sessions → asks to create one; one session → attaches right away; several → lets you pick. “Plain shell” and new windows from the menu stay plain shells.</string>
+    <string name="mux_entry_detail">Overrides the global default (Settings → Terminal). With tmux or herdr: the last session is attached if it\'s still there, one session → attached right away, several → you pick, none → asks to create one. “Plain shell” and new windows from the menu stay plain shells.</string>
     <string name="mux_footer">Closing a terminal tab only disconnects; the session and its jobs keep running. Only “End session” stops them.</string>
     <string name="mux_session_name">Session name</string>
     <string name="mux_name_in_use">“%1$s” is already in use.</string>
@@ -552,4 +551,26 @@
     <string name="mux_note_alive">The %1$s session “%2$s” is still running. Reconnect to get back to it.</string>
     <string name="mux_note_gone">The %1$s session “%2$s” no longer exists.</string>
     <string name="mux_note_unknown">Reconnecting attaches to the %1$s session “%2$s” again.</string>
+    <!-- 打开方式（openMode） -->
+    <string name="settings_open_mode">When opening a host</string>
+    <string name="settings_open_mode_detail">What a tap on an SSH host opens, unless the host picks its own (Edit host → Open with). With tmux or herdr: the last session is attached if it\'s still there, a single session is attached right away, several let you pick, none asks to create one.</string>
+    <string name="open_mode_follow">Follow global</string>
+    <string name="open_mode_follow_current">Follow global = currently %1$s</string>
+    <string name="open_mode_shell">Plain shell</string>
+    <string name="open_mode_shell_detail">A new login shell every time</string>
+    <string name="open_mode_mux_detail">List the %1$s sessions first and attach</string>
+    <string name="host_open_mode">Open with</string>
+    <string name="host_open_mode_detail">Long-press the host for a one-off choice; it isn\'t saved.</string>
+    <string name="a11y_pick_open_mode">Choose how this host opens</string>
+    <string name="open_with">Open with %1$s</string>
+    <string name="open_with_shell">Open in a plain shell</string>
+    <string name="open_with_default">%1$s (default)</string>
+    <string name="open_badge_desc">Opens with %1$s</string>
+    <string name="open_fallback_missing">%1$s isn\'t installed on this machine — opened a plain shell.</string>
+    <string name="open_fallback_outdated">%1$s %2$s is too old (needs %3$s+) — opened a plain shell.</string>
+    <string name="open_fallback_unreachable">Can\'t reach %1$s: %2$s</string>
+    <string name="open_fallback_failed">Couldn\'t list %1$s sessions (%2$s) — opened a plain shell.</string>
+    <string name="open_probe_timeout">listing %1$s sessions timed out after %2$.1f s</string>
+    <string name="open_empty_title">No %1$s sessions yet. Create one?</string>
+    <string name="open_new_title">New %1$s session on %2$s</string>
 </resources>

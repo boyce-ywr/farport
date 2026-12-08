@@ -118,6 +118,8 @@ dependencies {
 
     testImplementation(project(":testing"))
     testImplementation("junit:junit:4.13.2")
+    // 单测里 android.jar 的 org.json 只是桩：hosts.json 的读写（HostOpenModeTest）要一个真的实现
+    testImplementation("org.json:json:20240303")
     // 设备上的防回归：内置 so 加载后 JNI 方法真的能调到（connectedDebugAndroidTest，见 RdpBundledLibraryTest）
     androidTestImplementation("androidx.test:runner:1.6.2")
     androidTestImplementation("androidx.test.ext:junit:1.2.1")

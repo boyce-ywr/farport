@@ -38,6 +38,7 @@ import com.ywr.farport.core.base.tx
 import com.ywr.farport.core.session.SessionState
 import com.ywr.farport.core.wol.WakeState
 import com.ywr.farport.core.mux.MuxMemo
+import com.ywr.farport.core.mux.OpenMode
 import com.ywr.farport.data.HostProfile
 import com.ywr.farport.data.HostUsage
 import com.ywr.farport.data.HostViews
@@ -76,6 +77,10 @@ class ShellActions(
     val resumeMux: (HostProfile) -> Unit,
     /** 这台主机记着的上次会话（没有为 null）：主机行据此给「继续 <名>」。 */
     val lastMux: (HostProfile) -> MuxMemo?,
+    /** 长按菜单的一次性覆盖：这一次用 [OpenMode]（普通 shell / tmux / herdr）打开，不写回配置。 */
+    val connectWith: (HostProfile, OpenMode) -> Unit = { h, _ -> connect(h) },
+    /** 设置里的全局打开方式（主机选「跟随全局」时用它）。 */
+    val globalOpenMode: () -> OpenMode = { OpenMode.GLOBAL_DEFAULT },
     val hostLibrary: () -> Unit,
     val keys: () -> Unit,
     val settings: () -> Unit,
@@ -312,6 +317,7 @@ private fun LazyListScope.hostItems(
                 clickLabel = tx(R.string.connect),
                 menu = hostMenu(h, usage, actions, requestDelete),
                 route = routeChip(h, allHosts),
+                modeBadge = if (h.protocol == Protocol.Ssh) OpenMode.badge(h.openMode, actions.globalOpenMode()) else null,
                 action = if (h.protocol == Protocol.Ssh && live == null) actions.lastMux(h)?.let { m ->
                     RowAction(tx(R.string.mux_continue, m.session)) { actions.resumeMux(h) }
                 } else null,
@@ -329,7 +335,16 @@ private fun LazyListScope.hostItems(
 
 /** 主机的长按菜单（终端页、远控页、主机库共用）。删除只是发起，二次确认由调用方弹。 */
 fun hostMenu(h: HostProfile, usage: HostUsage, actions: ShellActions, requestDelete: (HostProfile) -> Unit): List<RowAction> = buildList {
-    add(RowAction(tx(R.string.connect)) { actions.connect(h) })
+    if (h.protocol == Protocol.Ssh) {
+        // 一次性覆盖打开方式（不写回配置）；当前默认的那一项标「默认」
+        val current = h.openMode.resolve(actions.globalOpenMode())
+        for (m in OpenMode.GLOBAL_CHOICES) {
+            val label = if (m == OpenMode.Shell) tx(R.string.open_with_shell) else tx(R.string.open_with, m.id)
+            add(RowAction(if (m == current) tx(R.string.open_with_default, label) else label) { actions.connectWith(h, m) })
+        }
+    } else {
+        add(RowAction(tx(R.string.connect)) { actions.connect(h) })
+    }
     if (h.protocol == Protocol.Ssh) add(RowAction(tx(R.string.mux_remote_sessions_menu)) { actions.muxSessions(h) })
     if (h.protocol == Protocol.Ssh) add(RowAction(tx(R.string.shell_browse_files)) { actions.browseFiles(h) })
     add(RowAction(tx(R.string.edit)) { actions.editHost(h, h.protocol) })

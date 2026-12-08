@@ -2,6 +2,7 @@ package com.ywr.farport.ui.shell
 
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -96,6 +97,8 @@ fun HostRow(
     route: RouteChip? = null,
     /** 行尾的一步动作（比如「继续 work」：接回上次的 tmux 会话）；放在徽标后面，不占第二行。 */
     action: RowAction? = null,
+    /** 打开方式的小徽标（`tmux` / `herdr`，等宽小字）：点这一行会用什么打开；普通 shell 为 null。 */
+    modeBadge: String? = null,
 ) {
     val scheme = MaterialTheme.colorScheme
     var open by remember { mutableStateOf(false) }
@@ -127,6 +130,9 @@ fun HostRow(
                         overflow = TextOverflow.Ellipsis,
                     )
                 }
+            }
+            if (modeBadge != null) {
+                ModeBadge(modeBadge, Modifier.padding(start = 8.dp, end = if (badge == null) 8.dp else 0.dp))
             }
             if (badge != null) {
                 Badge(badge, badgeTone, Modifier.padding(start = 8.dp, end = 8.dp))
@@ -167,6 +173,23 @@ fun Badge(text: String, tone: BadgeTone = BadgeTone.Accent, modifier: Modifier =
             BadgeTone.Muted -> scheme.onSurfaceVariant
             BadgeTone.Warning -> scheme.onErrorContainer
         },
+        maxLines = 1,
+    )
+}
+
+/** 主机行的打开方式徽标（`tmux` / `herdr`）：等宽小字、描边小圆角，与置顶 / 类型徽标区分开；读屏念「用 tmux 打开」。 */
+@Composable
+private fun ModeBadge(text: String, modifier: Modifier = Modifier) {
+    val scheme = MaterialTheme.colorScheme
+    Text(
+        text,
+        modifier = modifier
+            .clip(RoundedCornerShape(Ui.RadiusSmall))
+            .border(1.dp, scheme.outline, RoundedCornerShape(Ui.RadiusSmall))
+            .padding(horizontal = 6.dp, vertical = 2.dp)
+            .clearAndSetSemantics { contentDescription = tx(R.string.open_badge_desc, text) },
+        style = MaterialTheme.typography.bodySmall.copy(fontFamily = MonoFamily),
+        color = scheme.primary,
         maxLines = 1,
     )
 }

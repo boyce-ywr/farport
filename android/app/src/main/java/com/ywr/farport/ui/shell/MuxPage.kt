@@ -14,10 +14,6 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.RadioButton
-import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.selection.selectable
-import androidx.compose.ui.semantics.Role
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -39,10 +35,11 @@ import com.ywr.farport.core.base.WpLog
 import com.ywr.farport.core.base.tx
 import com.ywr.farport.core.mux.MuxAvailability
 import com.ywr.farport.core.mux.MuxDecisions
-import com.ywr.farport.core.mux.MuxEntryPlan
 import com.ywr.farport.core.mux.MuxKind
 import com.ywr.farport.core.mux.MuxMemo
 import com.ywr.farport.core.mux.MuxNames
+import com.ywr.farport.core.mux.MuxOpenProbe
+import com.ywr.farport.core.mux.OpenMode
 import com.ywr.farport.core.mux.MuxProbe
 import com.ywr.farport.core.mux.MuxResume
 import com.ywr.farport.core.mux.MuxService
@@ -65,11 +62,22 @@ import kotlinx.coroutines.withContext
 class MuxHost(
     val host: HostProfile,
     val service: (MuxKind) -> MuxService,
-    /** 接入（[create] = herdr 在终端里新建；[detachOthers] = tmux `-d`）。会顺带记成「上次的会话」。 */
+    /**
+     * 接入（[create] = 新建：tmux `new -As`，herdr 在终端里跑 `herdr --session`；[detachOthers] = 接管会话，tmux `-d`）。
+     * 会顺带记成「上次的会话」。
+     */
     val attach: (kind: MuxKind, name: String, create: Boolean, detachOthers: Boolean) -> Unit,
     val plainShell: () -> Unit,
     val renamed: (MuxKind, String, String) -> Unit,
     val ended: (MuxKind, String) -> Unit,
+    /** 点主机时列会话：先看 30 秒缓存，没有再经共享连接限时 1.5 秒探测（阻塞，在 IO 线程调）。 */
+    val probeOpen: (MuxKind) -> MuxOpenProbe = { MuxOpenProbe.Failed("") },
+    /** 会话页刷新拿到了新列表：更新点主机用的缓存。 */
+    val listed: (MuxKind, MuxProbe) -> Unit = { _, _ -> },
+    /** 一句不打断的提示（回退普通 shell 时说明原因）。 */
+    val notify: (String) -> Unit = {},
+    /** 有指纹确认 / 输密码这类询问正在等用户（读 Compose 状态）：「正在读取」框让开，免得盖住它。 */
+    val promptPending: () -> Boolean = { false },
 )
 
 /** 远端命令（阻塞）放到 IO 线程；[MuxException] 与连接失败都变成一句给人看的话。 */
@@ -107,8 +115,10 @@ private val PAGE_KINDS = listOf(MuxKind.Tmux, MuxKind.Herdr)
 fun MuxSessionsScreen(
     mux: MuxHost,
     last: MuxMemo?,
-    entry: MuxKind?,
-    onEntry: (MuxKind?) -> Unit,
+    /** 这台主机的打开方式与全局默认（「点这台主机时」一栏，改的是主机配置）。 */
+    openMode: OpenMode,
+    globalMode: OpenMode,
+    onOpenMode: (OpenMode) -> Unit,
     onBack: () -> Unit,
 ) {
     val scope = rememberCoroutineScope()
@@ -124,7 +134,7 @@ fun MuxSessionsScreen(
             scope.async {
                 val st = sections.getValue(kind)
                 muxCall { mux.service(kind).probe() }
-                    .onSuccess { st.probe = it; st.error = null }
+                    .onSuccess { st.probe = it; st.error = null; mux.listed(kind, it) }
                     .onFailure { st.error = it.text() }
             }
         }.forEach { it.await() }
@@ -187,7 +197,7 @@ fun MuxSessionsScreen(
             }
         }
         if (last != null) {
-            item(key = "last") { LastSessionRow(last, sections.getValue(last.kind), mux, busy) { perform(it) } }
+            item(key = "last") { LastSessionRow(last, sections.getValue(last.kind), mux, busy) }
         }
 
         section(
@@ -205,10 +215,10 @@ fun MuxSessionsScreen(
         item(key = "entry") {
             Column {
                 ChoiceRow(
-                    listOf<Pair<MuxKind?, String>>(null to tx(R.string.mux_entry_plain)) +
-                        PAGE_KINDS.filter { sections.getValue(it).available || it == entry }.map { it to it.title },
-                    entry,
-                ) { onEntry(it) }
+                    OpenMode.entries.filter { m -> m.kind == null || sections.getValue(m.kind ?: MuxKind.Tmux).available || m == openMode }
+                        .map { it to openModeLabel(it, globalMode, short = true) },
+                    openMode,
+                ) { onOpenMode(it) }
                 Text(
                     tx(R.string.mux_entry_detail),
                     Modifier.padding(start = 4.dp, top = 2.dp),
@@ -239,8 +249,8 @@ fun MuxSessionsScreen(
             onDismiss = { ask = null },
         ) { kind, name ->
             ask = null
-            if (kind.createsInBackground) perform({ mux.service(kind).create(name) }) { mux.attach(kind, name, false, false) }
-            else mux.attach(kind, name, true, false)
+            // tmux `new -As`（有就接入、没有就建）/ herdr 在终端里新建：都直接开终端
+            mux.attach(kind, name, true, false)
         }
         is MuxAsk.Rename -> NameDialog(
             title = tx(R.string.mux_rename_title, a.session.name),
@@ -273,7 +283,7 @@ fun MuxSessionsScreen(
 
 /** 「上次」那一行：会话还在 = 一步继续；不在了 = 新建同名。 */
 @Composable
-private fun LastSessionRow(last: MuxMemo, st: MuxSectionState, mux: MuxHost, busy: Boolean, perform: (() -> Unit) -> Unit) {
+private fun LastSessionRow(last: MuxMemo, st: MuxSectionState, mux: MuxHost, busy: Boolean) {
     if (!st.loaded) return
     val resume = MuxDecisions.resume(last, st.probe?.listing)
     val ago = relativeTime(last.at)
@@ -291,10 +301,7 @@ private fun LastSessionRow(last: MuxMemo, st: MuxSectionState, mux: MuxHost, bus
             onClick = {},
             clickLabel = tx(R.string.mux_recreate),
             status = WpTheme.extras.chrome.error,
-            action = if (st.available && !busy) RowAction(tx(R.string.mux_recreate)) {
-                if (last.kind.createsInBackground) perform { mux.service(last.kind).create(last.session); mux.attach(last.kind, last.session, false, false) }
-                else mux.attach(last.kind, last.session, true, false)
-            } else null,
+            action = if (st.available && !busy) RowAction(tx(R.string.mux_recreate)) { mux.attach(last.kind, last.session, true, false) } else null,
         )
         MuxResume.Nothing -> {}
     }
@@ -437,209 +444,6 @@ private fun NameDialog(
         confirmButton = { TextButton({ onConfirm(kind, name) }, enabled = problem == null) { Text(confirm) } },
         dismissButton = { TextButton(onDismiss) { Text(tx(R.string.cancel)) } },
     )
-}
-
-// ── 连接时进入 / 继续上次：一个小对话框走完「读会话 → 决定 → 接入」 ──
-
-/** 对话框要做的事。 */
-sealed interface MuxFlow {
-    /** 点主机、这台主机设了「连接时进入 [kind]」。 */
-    data class Entry(val kind: MuxKind) : MuxFlow
-
-    /** 点「继续 <名>」。 */
-    data class Resume(val memo: MuxMemo) : MuxFlow
-}
-
-private sealed interface FlowStep {
-    data object Loading : FlowStep
-    data class Failed(val message: String) : FlowStep
-    data class Missing(val kind: MuxKind) : FlowStep
-    data class Plan(val kind: MuxKind, val plan: MuxEntryPlan) : FlowStep
-    data class Gone(val memo: MuxMemo, val others: List<MuxSession>) : FlowStep
-}
-
-/**
- * 接入流程（照 macOS「连接时进入」）：没有会话先问要不要新建；只有一个直接进；多个让用户选。
- * 「继续 <名>」：会话还在一步接回去；不在了给「新建同名」「打开会话页」。任何时候都能改成普通 shell。
- */
-@Composable
-fun MuxFlowDialog(
-    flow: MuxFlow,
-    mux: MuxHost,
-    last: MuxMemo?,
-    onSessions: () -> Unit,
-    onDismiss: () -> Unit,
-) {
-    val scope = rememberCoroutineScope()
-    var step by remember { mutableStateOf<FlowStep>(FlowStep.Loading) }
-    val kind = when (flow) {
-        is MuxFlow.Entry -> flow.kind
-        is MuxFlow.Resume -> flow.memo.kind
-    }
-    LaunchedEffect(flow) {
-        val probe = muxCall { mux.service(kind).probe() }.getOrElse {
-            step = FlowStep.Failed(it.text())
-            return@LaunchedEffect
-        }
-        val listing = probe.listing
-        step = when {
-            probe.availability == MuxAvailability.Missing -> FlowStep.Missing(kind)
-            listing == null -> FlowStep.Failed(tx(R.string.mux_outdated_note, kind.title, (probe.availability as? MuxAvailability.Outdated)?.version.orEmpty(), kind.minimum.toString()))
-            flow is MuxFlow.Resume -> when (val r = MuxDecisions.resume(flow.memo, listing)) {
-                is MuxResume.Continue -> {
-                    onDismiss()
-                    mux.attach(kind, r.session.name, false, false)
-                    return@LaunchedEffect
-                }
-                is MuxResume.Gone -> FlowStep.Gone(r.memo, r.others.filter { it.running })
-                MuxResume.Nothing -> FlowStep.Gone(flow.memo, emptyList())
-            }
-            else -> when (val plan = MuxDecisions.entry(listing.sessions, last?.takeIf { it.kind == kind }?.session)) {
-                is MuxEntryPlan.Attach -> {
-                    onDismiss()
-                    mux.attach(kind, plan.session.name, false, false)
-                    return@LaunchedEffect
-                }
-                else -> FlowStep.Plan(kind, plan)
-            }
-        }
-    }
-
-    fun create(name: String) {
-        if (kind.createsInBackground) {
-            step = FlowStep.Loading
-            scope.launch {
-                muxCall { mux.service(kind).create(name) }
-                    .onSuccess {
-                        onDismiss()
-                        mux.attach(kind, name, false, false)
-                    }
-                    .onFailure { step = FlowStep.Failed(it.text()) }
-            }
-        } else {
-            onDismiss()
-            mux.attach(kind, name, true, false)
-        }
-    }
-
-    val plain = {
-        onDismiss()
-        mux.plainShell()
-    }
-    var name by remember { mutableStateOf("") }
-    var chosen by remember { mutableStateOf<String?>(null) }
-    val s = step
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = {
-            Text(
-                when (s) {
-                    is FlowStep.Gone -> tx(R.string.mux_gone_title, s.memo.session)
-                    is FlowStep.Missing -> tx(R.string.mux_missing_title, kind.title)
-                    else -> tx(R.string.mux_flow_title, kind.title, mux.host.name.ifBlank { mux.host.host })
-                },
-            )
-        },
-        text = {
-            Column {
-                when (s) {
-                    FlowStep.Loading -> Text(tx(R.string.mux_loading, kind.title))
-                    is FlowStep.Failed -> Text(s.message, color = MaterialTheme.colorScheme.error)
-                    is FlowStep.Missing -> {
-                        Text(tx(if (kind == MuxKind.Tmux) R.string.mux_missing_tmux else R.string.mux_missing_herdr))
-                        if (kind == MuxKind.Herdr) Text(HERDR_URL, style = MaterialTheme.typography.bodySmall.copy(fontFamily = MonoFamily), color = MaterialTheme.colorScheme.primary)
-                    }
-                    is FlowStep.Gone -> Text(tx(R.string.mux_gone_detail, s.memo.kind.title, s.memo.session))
-                    is FlowStep.Plan -> when (val p = s.plan) {
-                        is MuxEntryPlan.AskCreate -> {
-                            if (name.isEmpty()) name = p.suggested
-                            Text(tx(R.string.mux_empty_ask, kind.title))
-                            val problem = kind.nameProblem(name)
-                            OutlinedTextField(
-                                value = name,
-                                onValueChange = { name = it.trim() },
-                                label = { Text(tx(R.string.mux_session_name)) },
-                                singleLine = true,
-                                isError = problem != null,
-                                supportingText = problem?.let { pr -> { Text(pr) } },
-                                textStyle = MaterialTheme.typography.bodyMedium.copy(fontFamily = MonoFamily),
-                                keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.None, autoCorrectEnabled = false, keyboardType = KeyboardType.Ascii),
-                                modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
-                            )
-                        }
-                        is MuxEntryPlan.Choose -> {
-                            if (chosen == null) chosen = p.preselected ?: p.sessions.first().name
-                            Text(tx(R.string.mux_choose, p.sessions.size, kind.title), Modifier.padding(bottom = 4.dp))
-                            ChoiceList(p.sessions, chosen, last?.takeIf { it.kind == kind }?.session) { chosen = it }
-                        }
-                        is MuxEntryPlan.Attach -> Text(tx(R.string.mux_loading, kind.title))
-                    }
-                }
-            }
-        },
-        confirmButton = {
-            when (s) {
-                is FlowStep.Plan -> when (val p = s.plan) {
-                    is MuxEntryPlan.AskCreate -> TextButton({ create(name) }, enabled = kind.isValidName(name)) { Text(tx(R.string.mux_create_and_attach)) }
-                    is MuxEntryPlan.Choose -> TextButton({
-                        val pick = chosen ?: return@TextButton
-                        onDismiss()
-                        mux.attach(kind, pick, false, false)
-                    }) { Text(tx(R.string.mux_attach)) }
-                    is MuxEntryPlan.Attach -> {}
-                }
-                is FlowStep.Gone -> TextButton({ create(s.memo.session) }) { Text(tx(R.string.mux_recreate)) }
-                else -> TextButton(plain) { Text(tx(R.string.mux_plain_shell)) }
-            }
-        },
-        dismissButton = {
-            Row {
-                when (s) {
-                    is FlowStep.Gone -> TextButton({
-                        onDismiss()
-                        onSessions()
-                    }) { Text(tx(R.string.mux_open_sessions)) }
-                    is FlowStep.Plan -> TextButton(plain) { Text(tx(R.string.mux_plain_shell)) }
-                    else -> {}
-                }
-                TextButton(onDismiss) { Text(tx(R.string.cancel)) }
-            }
-        },
-    )
-}
-
-/** 多个会话时的单选列表（名字等宽、带窗口数 / 附着数）。 */
-@Composable
-private fun ChoiceList(sessions: List<MuxSession>, chosen: String?, last: String?, onPick: (String) -> Unit) {
-    val scheme = MaterialTheme.colorScheme
-    Column {
-        for (s in sessions.take(8)) {
-            val on = s.name == chosen
-            Row(
-                Modifier
-                    .fillMaxWidth()
-                    .heightIn(min = 48.dp)
-                    .selectable(selected = on, role = Role.RadioButton) { onPick(s.name) },
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                RadioButton(selected = on, onClick = null)
-                Text(
-                    s.name,
-                    Modifier.weight(1f).padding(start = 8.dp),
-                    style = MaterialTheme.typography.bodyMedium.copy(fontFamily = MonoFamily),
-                    color = if (on) scheme.primary else scheme.onSurface,
-                    maxLines = 1,
-                )
-                val meta = buildList {
-                    if (s.kind == MuxKind.Tmux) add(tx(R.string.mux_windows, s.windows))
-                    if (s.attached > 0) add(tx(R.string.mux_attached, s.attached))
-                    if (s.name == last) add(tx(R.string.mux_badge_last))
-                }.joinToString(" · ")
-                Text(meta, style = MaterialTheme.typography.bodySmall, color = scheme.onSurfaceVariant)
-            }
-        }
-        if (sessions.size > 8) Text(tx(R.string.mux_more_in_page, sessions.size - 8), style = MaterialTheme.typography.bodySmall, color = scheme.onSurfaceVariant)
-    }
 }
 
 // ── 终端断开时：看一眼会话还在不在 ──

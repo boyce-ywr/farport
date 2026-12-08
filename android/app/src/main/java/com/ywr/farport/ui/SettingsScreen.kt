@@ -54,6 +54,8 @@ import com.ywr.farport.data.Settings
 import com.ywr.farport.data.ThemeMode
 import com.ywr.farport.feature.remote.PointerMode
 import com.ywr.farport.ui.settings.SettingItem
+import com.ywr.farport.core.mux.OpenMode
+import com.ywr.farport.ui.shell.openModeLabel
 import com.ywr.farport.ui.settings.SettingsCatalog
 import com.ywr.farport.ui.settings.SettingsSection
 import com.ywr.farport.ui.shell.ConfirmDialog
@@ -269,6 +271,9 @@ fun SettingsScreen(
                         }
                     }
                 }
+            }
+            SettingItem.OpenMode -> SettingBlock(tx(R.string.settings_open_mode), tx(R.string.settings_open_mode_detail)) {
+                ChoiceRow(OpenMode.GLOBAL_CHOICES.map { it to openModeLabel(it, it) }, settings.openMode) { settings.openMode = it }
             }
             SettingItem.RdpQuality -> SettingBlock(tx(R.string.settings_rdp_quality), tx(R.string.settings_rdp_quality_detail)) {
                 ChoiceRow(

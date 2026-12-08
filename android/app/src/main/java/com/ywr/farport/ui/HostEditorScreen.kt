@@ -51,6 +51,8 @@ import com.ywr.farport.data.RemoteOptions
 import com.ywr.farport.data.WolConfig
 import com.ywr.farport.data.jumpCandidates
 import com.ywr.farport.data.routeOf
+import com.ywr.farport.core.mux.OpenMode
+import com.ywr.farport.ui.shell.openModeLabel
 import androidx.compose.foundation.layout.Box
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -83,6 +85,8 @@ fun HostEditorScreen(
     hosts: List<HostProfile>,
     /** 设置页的「RDP 默认画质」：RDP 连接选「跟随设置」时用它（这里只用来显示当前是哪一档）。 */
     rdpDefaultQuality: String,
+    /** 设置里的「打开主机时」：「跟随全局」那一项的副标题显示它。 */
+    globalOpenMode: OpenMode,
     gate: BiometricGate,
     /** [connect]：点的是「保存并连接」。 */
     onSave: (HostProfile, connect: Boolean) -> Unit,
@@ -115,6 +119,7 @@ fun HostEditorScreen(
     val r0 = initial?.remote ?: RemoteOptions()
     var viaHostId by remember { mutableStateOf(r0.viaHostId) }
     var jumpHostId by remember { mutableStateOf(initial?.jumpHostId) }
+    var openMode by remember { mutableStateOf(initial?.openMode ?: OpenMode.FollowGlobal) }
     // 「经由」下拉的候选：已保存的 SSH 主机，排除自己、会成环的、选了会超过 3 台跳板的（规则在 JumpChain）
     val gatewayChoices = jumpCandidates(initial?.id, hosts)
     var quality by remember { mutableStateOf(r0.quality) }
@@ -199,6 +204,7 @@ fun HostEditorScreen(
             ),
             wol = wol,
             jumpHostId = jumpHostId.takeIf { protocol == Protocol.Ssh },
+            openMode = if (protocol == Protocol.Ssh) openMode else OpenMode.FollowGlobal,
         )
         // 跳板链 / 隧道主机的链有问题（被删、成环、超过 3 台）就不让存
         runCatching { routeOf(profile, hosts) }.exceptionOrNull()?.let {
@@ -373,6 +379,7 @@ fun HostEditorScreen(
             if (jumpHostId != null) {
                 Text(tx(R.string.jump_hint), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
+            OpenModePicker(openMode, globalOpenMode) { openMode = it }
             Row(Modifier.selectableGroup(), verticalAlignment = Alignment.CenterVertically) {
                 for ((method, label) in listOf(AuthMethod.Password to tx(R.string.password), AuthMethod.PublicKey to tx(R.string.public_key))) {
                     Row(
@@ -617,6 +624,58 @@ private fun GatewayPicker(
                 DropdownMenuItem({ Text(tx(R.string.jump_no_candidates), color = scheme.onSurfaceVariant) }, onClick = { open = false }, enabled = false)
             }
         }
+    }
+}
+
+/**
+ * 「打开方式」下拉：跟随全局（副标题「跟随全局 = 当前 <值>」）/ 普通 shell / tmux / herdr。
+ * 选 tmux / herdr 时点主机先列会话：上次的还在或只有一个直接进，多个让选，没有就问要不要新建。
+ */
+@Composable
+private fun OpenModePicker(selected: OpenMode, global: OpenMode, onPick: (OpenMode) -> Unit) {
+    var open by remember { mutableStateOf(false) }
+    val scheme = MaterialTheme.colorScheme
+    val title = tx(R.string.host_open_mode)
+    val shown = openModeLabel(selected, global)
+    Column {
+        Box {
+            OutlinedTextField(
+                shown, {}, readOnly = true, singleLine = true,
+                label = { Text(title) },
+                trailingIcon = { Text("▾", color = scheme.onSurfaceVariant) },
+                modifier = Modifier.fillMaxWidth(),
+            )
+            Box(
+                Modifier
+                    .matchParentSize()
+                    .clickable(onClickLabel = tx(R.string.a11y_pick_open_mode)) { open = true }
+                    .semantics { contentDescription = "$title: $shown" },
+            )
+            DropdownMenu(open, onDismissRequest = { open = false }) {
+                for (m in OpenMode.entries) {
+                    DropdownMenuItem(
+                        {
+                            Column {
+                                Text(openModeLabel(m, global, short = true), color = if (m == selected) scheme.primary else scheme.onSurface)
+                                val sub = when (m) {
+                                    OpenMode.FollowGlobal -> tx(R.string.open_mode_follow_current, openModeLabel(global, global))
+                                    OpenMode.Shell -> tx(R.string.open_mode_shell_detail)
+                                    OpenMode.Tmux, OpenMode.Herdr -> tx(R.string.open_mode_mux_detail, m.id)
+                                }
+                                Text(sub, style = MaterialTheme.typography.bodySmall, color = scheme.onSurfaceVariant)
+                            }
+                        },
+                        onClick = { open = false; onPick(m) },
+                    )
+                }
+            }
+        }
+        Text(
+            tx(R.string.host_open_mode_detail),
+            Modifier.padding(start = 4.dp, top = 2.dp),
+            style = MaterialTheme.typography.bodySmall,
+            color = scheme.onSurfaceVariant,
+        )
     }
 }
 
