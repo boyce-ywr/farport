@@ -94,6 +94,9 @@ class SessionManager(
     /** 切到这个会话看了：记成最近用过的。 */
     fun markViewed(id: String) = roster.touch(id)
 
+    /** 用过的先后名次（越大越近，没记过为 null）：「全部会话」面板组内排序用。 */
+    fun recency(id: String): Int? = roster.recency(id)
+
     /** [hostId] 这台主机（null = 本机 shell）开着的终端里最近用过的那个：列表页「进行中」点一下回到它。 */
     fun latestTerminal(hostId: String?): ActiveSession? = roster.latest { it is ActiveSession.Terminal && it.hostId == hostId }
 

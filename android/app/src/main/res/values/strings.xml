@@ -462,4 +462,29 @@
     <string name="hosts_repaired_hint">If you need the removed addresses, add them as separate hosts (long-press a host → Duplicate, then change the address).</string>
     <string name="host_keep_first_line">Keep first line only</string>
     <string name="host_address_invalid">The address of %1$s is invalid: %2$s Fix it under \"Edit\".</string>
+    <!-- 会话 Tab（docs/design/tabs） -->
+    <string name="tabs_all_sessions">All sessions</string>
+    <string name="tabs_all_sessions_count">All sessions · %1$d</string>
+    <string name="tabs_new">New</string>
+    <string name="tabs_current">Current</string>
+    <string name="tabs_group_terminal">Terminal</string>
+    <string name="tabs_group_remote">Remote</string>
+    <string name="tabs_group_files">Files</string>
+    <string name="tabs_close_disconnected">Close disconnected (%1$d)</string>
+    <string name="tabs_menu_reconnect">Reconnect</string>
+    <string name="tabs_menu_edit">Edit connection</string>
+    <string name="tabs_menu_copy">Copy address</string>
+    <string name="tabs_menu_close_others">Close other sessions</string>
+    <string name="tabs_menu_close">Close</string>
+    <string name="tabs_state_connected">Connected</string>
+    <string name="tabs_state_connecting">Connecting</string>
+    <string name="tabs_state_disconnected">Disconnected</string>
+    <string name="tabs_state_idle">Idle</string>
+    <string name="tabs_address_copied">Address copied</string>
+    <string name="a11y_session_tab">%1$s, %2$s, %3$s, %4$d of %5$d</string>
+    <string name="a11y_all_sessions">All sessions, %1$d open</string>
+    <string name="a11y_close_named">Close %1$s</string>
+    <string name="a11y_more_actions">More actions</string>
+    <string name="a11y_panel_row">%1$s, %2$s, %3$s</string>
+    <string name="a11y_current_suffix">, current</string>
 </resources>

@@ -63,6 +63,8 @@ fun TextAction(
     emphasized: Boolean = false,
     enabled: Boolean = true,
     description: String? = null,
+    /** 非空时覆盖文字颜色（例如危险操作用 `error`）。 */
+    color: Color? = null,
     onClick: () -> Unit,
 ) {
     val scheme = MaterialTheme.colorScheme
@@ -80,6 +82,7 @@ fun TextAction(
             style = MaterialTheme.typography.bodyMedium,
             color = when {
                 !enabled -> scheme.onSurfaceVariant.copy(alpha = 0.5f)
+                color != null -> color
                 emphasized -> scheme.primary
                 else -> scheme.onSurface
             },

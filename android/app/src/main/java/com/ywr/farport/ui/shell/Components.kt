@@ -320,7 +320,7 @@ private fun PillarIcon(p: Pillar, color: Color, modifier: Modifier) {
     }
 }
 
-private fun DrawScope.terminalIcon(c: Color, u: Float, stroke: Stroke) {
+internal fun DrawScope.terminalIcon(c: Color, u: Float, stroke: Stroke) {
     drawRoundRect(c, Offset(1.5f * u, 3f * u), Size(17f * u, 14f * u), CornerRadius(2.5f * u), style = stroke)
     val chevron = Path().apply {
         moveTo(5f * u, 7.5f * u)
@@ -331,13 +331,13 @@ private fun DrawScope.terminalIcon(c: Color, u: Float, stroke: Stroke) {
     drawLine(c, Offset(10f * u, 13f * u), Offset(14.5f * u, 13f * u), strokeWidth = stroke.width, cap = StrokeCap.Round)
 }
 
-private fun DrawScope.remoteIcon(c: Color, u: Float, stroke: Stroke) {
+internal fun DrawScope.remoteIcon(c: Color, u: Float, stroke: Stroke) {
     drawRoundRect(c, Offset(1.5f * u, 2.5f * u), Size(17f * u, 11.5f * u), CornerRadius(2f * u), style = stroke)
     drawLine(c, Offset(10f * u, 14f * u), Offset(10f * u, 17f * u), strokeWidth = stroke.width, cap = StrokeCap.Round)
     drawLine(c, Offset(6f * u, 17.5f * u), Offset(14f * u, 17.5f * u), strokeWidth = stroke.width, cap = StrokeCap.Round)
 }
 
-private fun DrawScope.filesIcon(c: Color, u: Float, stroke: Stroke) {
+internal fun DrawScope.filesIcon(c: Color, u: Float, stroke: Stroke) {
     val folder = Path().apply {
         moveTo(2f * u, 5f * u)
         lineTo(2f * u, 16f * u)
