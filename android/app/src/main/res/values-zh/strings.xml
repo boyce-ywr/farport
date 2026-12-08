@@ -294,7 +294,7 @@
     <string name="tp_openssl">FreeRDP 的 TLS 与 NLA</string>
     <string name="tp_androidx">界面框架与系统能力</string>
     <string name="tp_kotlin">语言运行库与协程</string>
-    <string name="onboarding_title">欢迎使用 Farport 航点</string>
+    <string name="onboarding_title">欢迎使用栖远 Farport</string>
     <string name="onboarding_intro">下面三项系统授权能让 Farport 用起来最顺手。都不是必须的：现在可以跳过任何一项，以后在设置里随时改。</string>
     <string name="onboarding_done">开始使用</string>
     <string name="onboarding_skip">先跳过，直接开始</string>
