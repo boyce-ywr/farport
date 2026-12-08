@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="wol_err_mac_bytes">MAC 应为 6 字节</string>
+    <string name="wol_err_port_range">端口应在 1–65535</string>
+    <string name="wol_err_bad_mac">MAC 地址格式不对：%1$s</string>
+    <string name="wol_err_bad_broadcast">广播地址应是 IPv4（如 255.255.255.255 或 192.168.1.255）：%1$s</string>
+    <string name="wol_err_bad_port">端口应在 1–65535：%1$d</string>
+    <string name="wol_desc_local">本机广播 → %1$s:%2$d</string>
+    <string name="wol_desc_relay">经 %1$s（%3$s）广播 → %2$s</string>
+    <string name="wol_step_bios">确认目标机的 BIOS/UEFI 与网卡驱动都开了 Wake-on-LAN（Windows：设备管理器 → 网卡 → 电源管理 / 高级 → 魔术包唤醒；关掉「快速启动」）</string>
+    <string name="wol_step_power">确认目标机插着电、网线连着（多数笔记本只在接电源、有线网时支持；Wi-Fi 唤醒很少见）</string>
+    <string name="wol_step_domain">确认发包的一方与目标在同一广播域：本机不在那个内网时，改用「经 SSH 中继」并选内网里一台常开的机器</string>
+    <string name="wol_step_address">检查广播地址与端口：试试子网定向广播（如 192.168.1.255）或端口 7</string>
+    <string name="wol_relay_no_tool">中继主机上没有 python3 / python / perl / wakeonlan，发不了广播包</string>
+    <string name="wol_relay_exit_code">退出码 %1$s</string>
+    <string name="wol_relay_failed">中继主机发包失败：%1$s</string>
+</resources>

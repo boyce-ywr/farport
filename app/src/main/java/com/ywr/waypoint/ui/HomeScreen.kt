@@ -36,6 +36,10 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.mutableLongStateOf
+import com.ywr.waypoint.core.wol.WakeState
+import kotlinx.coroutines.delay
 import com.ywr.waypoint.core.session.SessionState
 import com.ywr.waypoint.data.AuthMethod
 import com.ywr.waypoint.data.HostProfile
@@ -77,6 +81,11 @@ fun HomeScreen(
     onDuplicateHost: (HostProfile) -> Unit,
     onDeleteHost: (HostProfile) -> Unit,
     onWake: (HostProfile) -> Unit,
+    /** 远程开机：每台主机正在进行 / 刚结束的唤醒状态（状态条画在卡片下面）。 */
+    wakeStates: Map<String, WakeState>,
+    wakeClock: () -> Long,
+    onCancelWake: (HostProfile) -> Unit,
+    onDismissWake: (HostProfile) -> Unit,
     onKeys: () -> Unit,
     onSettings: () -> Unit,
     onStorageGranted: () -> Unit,
@@ -162,11 +171,20 @@ fun HomeScreen(
                 )
             }
             items(list, key = { it.id }) { h ->
+              Column {
                 HostCard(
                     h, usage, hostStatus(h),
                     onConnect = { onConnect(h) }, onSftp = { onSftp(h) }, onEdit = { onEditHost(h) },
                     onDuplicate = { onDuplicateHost(h) }, onDelete = { onDeleteHost(h) }, onWake = { onWake(h) },
                 )
+                wakeStates[h.id]?.let { st ->
+                    WakeStatusBar(
+                        st, wakeClock,
+                        onCancel = { onCancelWake(h) }, onRetry = { onWake(h) },
+                        onConnect = { onConnect(h) }, onDismiss = { onDismissWake(h) },
+                    )
+                }
+              }
             }
         }
         item {
@@ -286,7 +304,7 @@ private fun HostCard(
                 { Text(tx(if (usage.isPinned(h.id)) R.string.menu_unpin else R.string.menu_pin)) },
                 onClick = { menu = false; usage.setPinned(h.id, !usage.isPinned(h.id)) },
             )
-            if (h.remote.mac.isNotBlank()) DropdownMenuItem({ Text(tx(R.string.menu_wake)) }, onClick = { menu = false; onWake() })
+            if (h.effectiveWol != null) DropdownMenuItem({ Text(tx(R.string.menu_wake)) }, onClick = { menu = false; onWake() })
             DropdownMenuItem({ Text(tx(R.string.delete), color = scheme.error) }, onClick = { menu = false; confirmDelete = true })
         }
     }
@@ -298,6 +316,60 @@ private fun HostCard(
             confirmButton = { TextButton({ confirmDelete = false; onDelete() }) { Text(tx(R.string.delete), color = scheme.error) } },
             dismissButton = { TextButton({ confirmDelete = false }) { Text(tx(R.string.cancel)) } },
         )
+    }
+}
+
+/**
+ * 远程开机的状态条（连接卡片下面）：状态点 + 一句话 + 动作。颜色用终端那组 ok / busy / error。
+ * 等待开机时本地每秒走一次秒数（状态机只在探测前后才更新）。
+ */
+@Composable
+private fun WakeStatusBar(
+    st: WakeState,
+    clock: () -> Long,
+    onCancel: () -> Unit,
+    onRetry: () -> Unit,
+    onConnect: () -> Unit,
+    onDismiss: () -> Unit,
+) {
+    val chrome = WpTheme.extras.chrome
+    var now by remember { mutableLongStateOf(clock()) }
+    LaunchedEffect(st) {
+        while (st is WakeState.Waiting) {
+            now = clock()
+            delay(1000)
+        }
+    }
+    val (dot, text) = when (st) {
+        WakeState.Idle, WakeState.Sending -> chrome.busy to tx(R.string.wol_sending)
+        is WakeState.Waiting -> chrome.busy to tx(
+            R.string.wol_waiting, st.via, ((now - st.sentAt) / 1000).coerceAtLeast(0).toInt(), st.probes + 1,
+            ((st.nextProbeAt - now + 999) / 1000).coerceAtLeast(0).toInt(),
+        )
+        is WakeState.Online -> chrome.ok to tx(R.string.wol_online, "%.1f".format(st.elapsedMs / 1000.0))
+        is WakeState.TimedOut -> chrome.error to tx(R.string.wol_timeout, (st.elapsedMs / 1000).toInt()) +
+            "\n" + tx(R.string.wol_timeout_steps)
+        is WakeState.SendFailed -> chrome.error to tx(R.string.wol_failed, st.reason)
+        WakeState.Cancelled -> chrome.error to tx(R.string.wol_cancelled)
+    }
+    Row(
+        Modifier.fillMaxWidth().padding(start = 14.dp, end = 4.dp, bottom = 4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        StatusDot(dot)
+        Spacer(Modifier.width(8.dp))
+        Text(text, Modifier.weight(1f), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        when (st) {
+            WakeState.Idle, WakeState.Sending, is WakeState.Waiting -> TextAction(tx(R.string.wol_cancel), onClick = onCancel)
+            is WakeState.Online -> {
+                TextAction(tx(R.string.wol_connect), emphasized = true, onClick = onConnect)
+                TextAction("×", onClick = onDismiss)
+            }
+            else -> {
+                TextAction(tx(R.string.wol_retry), emphasized = true, onClick = onRetry)
+                TextAction("×", onClick = onDismiss)
+            }
+        }
     }
 }
 

@@ -58,6 +58,35 @@ data class RemoteOptions(
     }
 }
 
+/**
+ * Wake-on-LAN（D15 补充）：这台主机的网卡 MAC、往哪个广播地址 / 端口发，以及是不是经内网里一台已保存的 SSH 主机中继发包。
+ * 空的 [broadcast] = 255.255.255.255；[relayHostId] 为空且 [viaSsh] 时用这条连接自己的隧道主机（[RemoteOptions.viaHostId]）。
+ */
+data class WolConfig(
+    val mac: String,
+    val broadcast: String = "",
+    val port: Int = 9,
+    val viaSsh: Boolean = false,
+    val relayHostId: String? = null,
+) {
+    fun toJson(): JSONObject = JSONObject().put("mac", mac).put("broadcast", broadcast).put("port", port)
+        .put("viaSsh", viaSsh).put("relay", relayHostId ?: "")
+
+    companion object {
+        fun fromJson(o: JSONObject?): WolConfig? {
+            val mac = o?.optString("mac").orEmpty()
+            if (mac.isBlank()) return null
+            return WolConfig(
+                mac = mac,
+                broadcast = o?.optString("broadcast").orEmpty(),
+                port = o?.optInt("port", 9) ?: 9,
+                viaSsh = o?.optBoolean("viaSsh") ?: false,
+                relayHostId = o?.optString("relay")?.takeIf { it.isNotEmpty() },
+            )
+        }
+    }
+}
+
 /** 一台保存的主机。只存「怎么连」，不存任何秘密——秘密在 CredentialStore 里按 [credentialId] 取。 */
 data class HostProfile(
     val id: String = UUID.randomUUID().toString(),
@@ -70,7 +99,16 @@ data class HostProfile(
     /** 用密钥库里的哪把密钥（[SshKeyEntry.id]）；null 表示用这台主机自带的那把（M1 的做法）。 */
     val keyId: String? = null,
     val remote: RemoteOptions = RemoteOptions(),
+    /** 远程开机配置；null = 没配。 */
+    val wol: WolConfig? = null,
 ) {
+    /**
+     * 实际生效的远程开机配置：完整配置 [wol] 优先；只有旧版（#6）的 [RemoteOptions.mac] 时按缺省广播地址 / 端口本机直发。
+     * 两者并存不覆盖：编辑器保存时把 [wol] 的 MAC 同步回 [RemoteOptions.mac]。
+     */
+    val effectiveWol: WolConfig?
+        get() = wol ?: remote.mac.takeIf { it.isNotBlank() }?.let { WolConfig(mac = it) }
+
     val passwordCredId get() = "host-$id.password"
     val keyCredId get() = "host-$id.key"
     val keyPassphraseCredId get() = "host-$id.keypass"
@@ -126,12 +164,23 @@ class HostRepository(context: Context) {
                             mac = r.optString("mac"),
                         )
                     } ?: RemoteOptions(),
+                    wol = WolConfig.fromJson(o.optJSONObject("wol")),
                 )
             }
         }.getOrDefault(emptyList())
     }
 
     private fun save() {
+        val tmp = File(file.path + ".tmp")
+        tmp.writeText(exportJson())
+        tmp.renameTo(file)
+    }
+
+    /**
+     * 全部主机配置的 JSON（与 `hosts.json` 同一格式，含远程开机配置；**不含任何密码 / 私钥**——它们在凭据库里）。
+     * 设置 →「导出连接配置」用它做备份。
+     */
+    fun exportJson(): String {
         val arr = JSONArray()
         hosts.forEach { h ->
             arr.put(
@@ -149,12 +198,11 @@ class HostRepository(context: Context) {
                                     .put("mac", r.mac),
                             )
                         }
+                        h.wol?.let { put("wol", it.toJson()) }
                     },
             )
         }
-        val tmp = File(file.path + ".tmp")
-        tmp.writeText(arr.toString(1))
-        tmp.renameTo(file)
+        return arr.toString(1)
     }
 }
 

@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="wol_err_mac_bytes">A MAC address is 6 bytes</string>
+    <string name="wol_err_port_range">Port must be 1–65535</string>
+    <string name="wol_err_bad_mac">MAC address looks wrong: %1$s</string>
+    <string name="wol_err_bad_broadcast">Broadcast address must be IPv4 (e.g. 255.255.255.255 or 192.168.1.255): %1$s</string>
+    <string name="wol_err_bad_port">Port must be 1–65535: %1$d</string>
+    <string name="wol_desc_local">local broadcast → %1$s:%2$d</string>
+    <string name="wol_desc_relay">via %1$s (%3$s) broadcast → %2$s</string>
+    <string name="wol_step_bios">Make sure Wake-on-LAN is enabled in the target’s BIOS/UEFI and NIC driver (Windows: Device Manager → network adapter → Power Management / Advanced → Wake on Magic Packet; turn off Fast Startup)</string>
+    <string name="wol_step_power">Make sure the target is on mains power and wired Ethernet (most laptops only wake that way; Wi-Fi wake is rare)</string>
+    <string name="wol_step_domain">Make sure the sender is in the target’s broadcast domain; if this device is not on that LAN, send through an always-on SSH host there</string>
+    <string name="wol_step_address">Check the broadcast address and port: try the subnet broadcast (e.g. 192.168.1.255) or port 7</string>
+    <string name="wol_relay_no_tool">The relay host has no python3 / python / perl / wakeonlan, so it can’t send a broadcast</string>
+    <string name="wol_relay_exit_code">exit code %1$s</string>
+    <string name="wol_relay_failed">The relay host failed to send: %1$s</string>
+</resources>

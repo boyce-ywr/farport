@@ -104,6 +104,25 @@ fun SettingsScreen(
         }
     }
 
+    // 导出连接配置（备份）：hosts.json 同格式，含远程开机配置，不含任何密码 / 私钥
+    var hostsNotice by remember { mutableStateOf<Pair<String, Boolean>?>(null) }
+    val exportHosts = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/json")) { uri: Uri? ->
+        if (uri == null) return@rememberLauncherForActivityResult
+        val json = app.hosts.exportJson()
+        val count = app.hosts.hosts.size
+        scope.launch {
+            val result = withContext(Dispatchers.IO) {
+                runCatching {
+                    (context.contentResolver.openOutputStream(uri, "wt") ?: error(tx(R.string.can_t_open_the_selected_file))).use { it.write(json.toByteArray()) }
+                }
+            }
+            hostsNotice = result.fold(
+                onSuccess = { tx(R.string.export_hosts_done, count) to false },
+                onFailure = { tx(R.string.export_hosts_failed, it.message ?: it.javaClass.simpleName) to true },
+            )
+        }
+    }
+
     val exportLogs = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/zip")) { uri: Uri? ->
         if (uri == null) return@rememberLauncherForActivityResult
         scope.launch {
@@ -338,6 +357,20 @@ fun SettingsScreen(
                 Column(Modifier.weight(1f).padding(vertical = 4.dp)) {
                     Text(tx(R.string.settings_permissions), style = MaterialTheme.typography.bodyMedium, color = scheme.onSurface)
                     Text(tx(R.string.settings_permissions_detail), style = MaterialTheme.typography.bodySmall, color = scheme.onSurfaceVariant)
+                }
+            }
+        }
+
+        // ── 备份 ──
+        item { SectionTitle(tx(R.string.settings_backup)) }
+        item {
+            SettingBlock(tx(R.string.export_hosts_title), tx(R.string.export_hosts_detail)) {
+                TextAction(tx(R.string.export_hosts), emphasized = true) {
+                    runCatching { exportHosts.launch("waypoint-hosts.json") }
+                        .onFailure { hostsNotice = tx(R.string.export_hosts_failed, it.message ?: it.javaClass.simpleName) to true }
+                }
+                hostsNotice?.let { (text, isError) ->
+                    Text(text, style = MaterialTheme.typography.bodySmall, color = if (isError) scheme.error else scheme.primary)
                 }
             }
         }

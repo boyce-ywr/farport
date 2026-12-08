@@ -226,11 +226,14 @@ class SessionManager(
     fun openSftp(host: HostProfile): SftpBackend =
         SftpBackend(connectionFor(host), displayName = host.name.ifBlank { host.address })
 
+    /** 这台 SSH 主机的共享连接（远程开机经它中继发包 / 探测端口时用）。 */
+    fun sshConnection(host: HostProfile): SshConnection = connectionFor(host)
+
     @Synchronized
     private fun connectionFor(host: HostProfile): SshConnection {
         connections[host.id]?.let { (profile, conn) ->
-            // 主机配置没变就复用；改过地址/认证方式的话旧连接作废
-            if (profile == host) return conn
+            // 主机配置没变就复用；改过地址/认证方式的话旧连接作废（远程开机配置不影响 SSH 连接）
+            if (profile.copy(wol = null) == host.copy(wol = null)) return conn
             conn.close()
         }
         val target = SshTarget(host.host, host.port, host.username)

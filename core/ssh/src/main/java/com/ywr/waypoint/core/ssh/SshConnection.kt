@@ -228,6 +228,22 @@ class SshConnection(
         }
     }
 
+    /**
+     * 经这条连接探测「SSH 主机那一侧」的 [host]:[port] 能不能连上（开一个 direct-tcpip 通道，开成功就立即关掉）。
+     * 给 Wake-on-LAN 用：目标在内网、本机够不着时，由网关替我们敲门。连不上 / 超时返回 false；SSH 本身连不上照常抛异常。
+     */
+    fun probeTcp(host: String, port: Int, timeout: Duration = Duration.ofSeconds(3)): Boolean = acquire().use { lease ->
+        try {
+            lease.session.createDirectTcpipChannel(SshdSocketAddress("127.0.0.1", 0), SshdSocketAddress(host, port)).use { ch ->
+                ch.open().verify(timeout)
+                true
+            }
+        } catch (e: IOException) {
+            if (!lease.session.isOpen) throw e
+            false
+        }
+    }
+
     class ExecResult(val exitCode: Int?, val stdout: ByteArray, val stderr: ByteArray) {
         val ok: Boolean get() = exitCode == 0
         fun stdoutText(): String = String(stdout, Charsets.UTF_8)

@@ -213,5 +213,4 @@
     <string name="remote_auto_quality_down">链路变差，画质自动降到「%1$s」</string>
     <string name="remote_auto_quality_up">链路变好，画质自动升到「%1$s」</string>
     <string name="remote_reason_stalled">画面 %1$d 秒没有更新，链路可能断了</string>
-    <string name="remote_wol_bad_mac">MAC 地址应为 6 字节</string>
 </resources>
