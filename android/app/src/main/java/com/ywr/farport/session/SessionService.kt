@@ -8,9 +8,12 @@ import android.app.Service
 import android.content.Context
 import android.content.Intent
 import android.content.pm.ServiceInfo
+import android.content.res.Configuration
+import android.content.res.Resources
 import android.os.IBinder
 import androidx.core.app.NotificationCompat
 import androidx.core.app.ServiceCompat
+import androidx.core.content.ContextCompat
 import com.ywr.farport.MainActivity
 import com.ywr.farport.R
 
@@ -48,13 +51,25 @@ class SessionService : Service() {
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
         )
         return NotificationCompat.Builder(this, CHANNEL)
-            .setSmallIcon(R.drawable.ic_stat_waypoint)
+            .setSmallIcon(R.drawable.ic_stat_farport)
+            .setColor(ContextCompat.getColor(this, notificationAccent()))
             .setContentTitle(getString(R.string.app_name))
             .setContentText(getString(R.string.notif_sessions, count))
             .setOngoing(true)
             .setContentIntent(open)
             .setForegroundServiceBehavior(NotificationCompat.FOREGROUND_SERVICE_IMMEDIATE)
             .build()
+    }
+
+    /**
+     * 通知小图标的品牌绿。通知栏跟的是**系统**深浅色，而应用内选了深 / 浅色会经 setApplicationNightMode
+     * 改掉本进程的 uiMode，所以这里看 Resources.getSystem() 而不是自己的资源配置：
+     * 浅色通知栏用深绿（白色剪影叠在上面对比度 ≥ 4.5:1），深色通知栏用图标原色。
+     */
+    private fun notificationAccent(): Int {
+        val night = Resources.getSystem().configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK ==
+            Configuration.UI_MODE_NIGHT_YES
+        return if (night) R.color.icon_glyph else R.color.notification_accent_light
     }
 
     companion object {
