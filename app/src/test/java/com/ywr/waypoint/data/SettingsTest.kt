@@ -130,7 +130,11 @@ class SettingsTest {
         assertEquals("High", unset.effectiveQuality(Protocol.Rdp, rdpDefault = "High"))
         assertEquals("Low", RemoteOptions(quality = "Low").effectiveQuality(Protocol.Rdp, rdpDefault = "High"))
         assertEquals("High", RemoteOptions(quality = "High").effectiveQuality(Protocol.Rdp, rdpDefault = "Low"))
-        assertEquals("RDP 没有中档：按没选过处理", "Low", RemoteOptions(quality = "Medium").effectiveQuality(Protocol.Rdp))
+        // 远控 v2：RDP 也有四档（低 / 中 / 高 / 4K），选过的原样生效；不认识的值按没选过处理
+        assertEquals("Medium", RemoteOptions(quality = "Medium").effectiveQuality(Protocol.Rdp, rdpDefault = "High"))
+        assertEquals("Ultra", RemoteOptions(quality = "Ultra").effectiveQuality(Protocol.Rdp))
+        assertEquals("Low", RemoteOptions(quality = "bogus").effectiveQuality(Protocol.Rdp))
+        assertEquals("M3 的「无损」= 4K 档", "Ultra", RemoteOptions(quality = "Lossless").effectiveQuality(Protocol.Vnc))
         assertEquals("VNC 不看 RDP 的默认值", "High", unset.effectiveQuality(Protocol.Vnc, rdpDefault = "Low"))
         assertEquals("Medium", RemoteOptions(quality = "Medium").effectiveQuality(Protocol.Vnc))
     }

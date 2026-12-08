@@ -59,7 +59,7 @@
             android:foregroundServiceType="specialUse">
             <property
                 android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
-                android:value="Keeps user-initiated interactive SSH / local terminal sessions and SFTP file transfers alive while the app is in background." />
+                android:value="Keeps user-initiated interactive SSH / local terminal / remote desktop (VNC, RDP) sessions and SFTP file transfers alive while the app is in background." />
         </service>
     </application>
 </manifest>

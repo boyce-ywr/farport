@@ -97,7 +97,7 @@ internal object RfbSecurity {
 
     fun vncAuth(input: RfbInput, out: OutputStream, creds: RfbCredentials) {
         val challenge = input.readBytes(16)
-        val pw = creds.password(SecurityType.VNC_AUTH) ?: throw RfbAuthException(tx(R.string.vnc_password_entry_cancelled))
+        val pw = creds.password(SecurityType.VNC_AUTH) ?: throw RfbAuthException(tx(R.string.vnc_password_entry_cancelled), RfbAuthException.Kind.Cancelled)
         try {
             out.write(vncResponse(challenge, pw))
             out.flush()
@@ -171,7 +171,7 @@ internal object RfbSecurity {
         val prime = input.readBytes(keyLen)
         val serverPublic = input.readBytes(keyLen)
         val user = creds.username() ?: throw RfbAuthException(tx(R.string.vnc_apple_remote_desktop_needs_a_username))
-        val pw = creds.password(SecurityType.ARD) ?: throw RfbAuthException(tx(R.string.vnc_password_entry_cancelled))
+        val pw = creds.password(SecurityType.ARD) ?: throw RfbAuthException(tx(R.string.vnc_password_entry_cancelled), RfbAuthException.Kind.Cancelled)
         try {
             out.write(ardPayload(generator, prime, serverPublic, user, pw).payload)
             out.flush()
@@ -183,7 +183,7 @@ internal object RfbSecurity {
     /** VeNCrypt Plain：`u32 userLen u32 passLen user pass`。 */
     fun plain(out: OutputStream, creds: RfbCredentials) {
         val user = (creds.username() ?: "").toByteArray(Charsets.UTF_8)
-        val pw = creds.password(VeNCryptSubtype.PLAIN) ?: throw RfbAuthException(tx(R.string.vnc_password_entry_cancelled))
+        val pw = creds.password(VeNCryptSubtype.PLAIN) ?: throw RfbAuthException(tx(R.string.vnc_password_entry_cancelled), RfbAuthException.Kind.Cancelled)
         val pwBytes = String(pw).toByteArray(Charsets.UTF_8)
         pw.fill('\u0000')
         try {

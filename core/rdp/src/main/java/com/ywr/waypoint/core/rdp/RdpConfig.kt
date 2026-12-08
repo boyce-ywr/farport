@@ -34,6 +34,8 @@ data class RdpConfig(
      * （1080p，见 docs/m3-remote.md）。画质「低」时关掉。
      */
     val graphicsPipeline: Boolean = true,
+    /** GFX 的小缓存（4096 槽）。关掉 = 完整缓存（画质「4K」档：缓存命中更高、内存更多）。 */
+    val gfxSmallCache: Boolean = true,
     /** 证书校验用的服务器名（走 SSH 隧道时 [host] 是 127.0.0.1，这里填真实主机名）。 */
     val serverName: String? = null,
 )
@@ -69,7 +71,7 @@ object RdpArgs {
             // 图形管线（RDPGFX）：没有 H.264（体积），走 RemoteFX Progressive / Planar 等编码；
             // small-cache：缓存槽 25600 → 4096，限制服务端能让我们缓存的瓦片数（内存）；关掉时不写参数
             // （显式写 -gfx 实测反而多占约 60 MB，原因没查清，见 docs/m3-remote.md）
-            if (c.graphicsPipeline) add("/gfx:small-cache")
+            if (c.graphicsPipeline) add(if (c.gfxSmallCache) "/gfx:small-cache" else "/gfx:small-cache:off")
             add("/network:auto")
             add("+auto-reconnect")
             add("/auto-reconnect-max-retries:5")

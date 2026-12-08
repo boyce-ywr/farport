@@ -47,6 +47,7 @@ import com.ywr.waypoint.data.AuthMethod
 import com.ywr.waypoint.data.HostProfile
 import com.ywr.waypoint.data.Protocol
 import com.ywr.waypoint.data.RemoteOptions
+import com.ywr.waypoint.feature.remote.WakeOnLan
 import com.ywr.waypoint.data.SshKeyEntry
 import com.ywr.waypoint.session.BiometricGate
 import com.ywr.waypoint.ui.theme.MonoFamily
@@ -71,7 +72,8 @@ fun HostEditorScreen(
     /** 设置页的「RDP 默认画质」：RDP 连接选「跟随设置」时用它（这里只用来显示当前是哪一档）。 */
     rdpDefaultQuality: String,
     gate: BiometricGate,
-    onSave: (HostProfile) -> Unit,
+    /** [connect]：点的是「保存并连接」。 */
+    onSave: (HostProfile, connect: Boolean) -> Unit,
     onDelete: (HostProfile) -> Unit,
     onCancel: () -> Unit,
     onManageKeys: () -> Unit,
@@ -101,6 +103,7 @@ fun HostEditorScreen(
     var resolution by remember { mutableStateOf(r0.width to r0.height) }
     var scale by remember { mutableStateOf(r0.scalePercent) }
     var security by remember { mutableStateOf(r0.security) }
+    var mac by remember { mutableStateOf(r0.mac) }
 
     LaunchedEffect(initial?.id) {
         val h = initial ?: return@LaunchedEffect
@@ -122,11 +125,15 @@ fun HostEditorScreen(
         }
     }
 
-    fun save() {
+    fun save(connect: Boolean = false) {
         val p = port.toIntOrNull()
         val needUser = protocol == Protocol.Ssh
         if (host.isBlank() || (needUser && user.isBlank()) || p == null || p !in 1..65535) {
             errorText = if (needUser) tx(R.string.host_username_and_port_1_65535) else tx(R.string.host_and_port_1_65535_are)
+            return
+        }
+        if (protocol != Protocol.Ssh && mac.isNotBlank() && WakeOnLan.parseMac(mac) == null) {
+            errorText = tx(R.string.wol_bad_mac)
             return
         }
         val profile = (initial ?: HostProfile(name = "", host = "", username = "")).copy(
@@ -135,14 +142,15 @@ fun HostEditorScreen(
             remote = if (protocol == Protocol.Ssh) RemoteOptions() else RemoteOptions(
                 viaHostId = viaHostId?.takeIf { id -> hosts.any { it.id == id && it.protocol == Protocol.Ssh } },
                 // RDP：没明确选过高 / 低就存空串 = 跟随设置页的默认画质
-                quality = if (protocol == Protocol.Rdp) quality.takeIf { it == "High" || it == "Low" }.orEmpty() else r0.copy(quality = quality).effectiveQuality(protocol),
+                quality = if (protocol == Protocol.Rdp) quality.takeIf { it in RemoteOptions.QUALITIES }.orEmpty() else r0.copy(quality = quality).effectiveQuality(protocol),
                 domain = domain.trim(), width = resolution.first, height = resolution.second,
                 scalePercent = scale, security = security,
+                mac = WakeOnLan.parseMac(mac)?.let(WakeOnLan::formatMac).orEmpty(),
             ),
         )
         if (protocol != Protocol.Ssh) {
             if (password.isEmpty()) {
-                onSave(profile)
+                onSave(profile, connect)
                 return
             }
             busy = true
@@ -151,7 +159,7 @@ fun HostEditorScreen(
                     gate.unlockingAsync(tx(R.string.save_credentials_to_encrypted_storage)) { creds.putString(profile.passwordCredId, password) }
                 }.exceptionOrNull()?.message
                 busy = false
-                if (err != null) errorText = err else onSave(profile)
+                if (err != null) errorText = err else onSave(profile, connect)
             }
             return
         }
@@ -177,20 +185,23 @@ fun HostEditorScreen(
                 }
             }.exceptionOrNull()?.message
             busy = false
-            if (err != null) errorText = err else onSave(profile)
+            if (err != null) errorText = err else onSave(profile, connect)
         }
     }
 
+    Column(Modifier.fillMaxSize()) {
+    // 顶栏不随表单滚动：「保存并连接」一直够得着（新建连接 3 步：新建 → 填主机 / 密码 → 保存并连接）
+    Row(Modifier.padding(start = 16.dp, end = 16.dp, top = 16.dp), verticalAlignment = Alignment.CenterVertically) {
+        TextAction(tx(R.string.back), onClick = onCancel)
+        Spacer(Modifier.weight(1f))
+        if (initial != null) TextAction(tx(R.string.delete)) { onDelete(initial) }
+        TextAction(if (busy) tx(R.string.saving) else tx(R.string.save)) { if (!busy) save() }
+        TextAction(tx(R.string.save_and_connect), emphasized = true) { if (!busy) save(connect = true) }
+    }
     Column(
-        Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp),
+        Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 10.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            TextAction(tx(R.string.back), onClick = onCancel)
-            Spacer(Modifier.weight(1f))
-            if (initial != null) TextAction(tx(R.string.delete)) { onDelete(initial) }
-            TextAction(if (busy) tx(R.string.saving) else tx(R.string.save), emphasized = true) { if (!busy) save() }
-        }
         Text(if (initial == null) tx(R.string.title_new_connection) else tx(R.string.edit_connection), style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onBackground)
 
         Row(Modifier.selectableGroup(), verticalAlignment = Alignment.CenterVertically) {
@@ -250,11 +261,17 @@ fun HostEditorScreen(
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
                 modifier = Modifier.fillMaxWidth(),
             )
+            OutlinedTextField(
+                mac, { mac = it.take(17) },
+                label = { Text(tx(R.string.editor_mac)) }, singleLine = true,
+                textStyle = MaterialTheme.typography.bodyMedium.copy(fontFamily = MonoFamily),
+                modifier = Modifier.fillMaxWidth(),
+            )
             RemoteOptionsEditor(
                 protocol = protocol,
                 sshHosts = hosts.filter { it.protocol == Protocol.Ssh && it.id != initial?.id },
                 viaHostId = viaHostId, onVia = { viaHostId = it },
-                quality = if (protocol == Protocol.Rdp) quality.takeIf { it == "High" || it == "Low" }.orEmpty() else RemoteOptions(quality = quality).effectiveQuality(protocol),
+                quality = if (protocol == Protocol.Rdp) quality.takeIf { it in RemoteOptions.QUALITIES }.orEmpty() else RemoteOptions(quality = quality).effectiveQuality(protocol),
                 onQuality = { quality = it },
                 rdpDefaultQuality = rdpDefaultQuality,
                 resolution = resolution, onResolution = { resolution = it },
@@ -340,6 +357,7 @@ fun HostEditorScreen(
         }
         errorText?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodyMedium) }
     }
+    }
 }
 
 @Composable
@@ -372,19 +390,25 @@ private fun RemoteOptionsEditor(
         )
     }
     if (protocol == Protocol.Vnc) {
-        Choices(tx(R.string.quality), listOf("Lossless" to tx(R.string.quality_lossless), "High" to tx(R.string.quality_high), "Medium" to tx(R.string.quality_medium), "Low" to tx(R.string.quality_low)), quality, onQuality)
+        Choices(
+            tx(R.string.quality_start_vnc),
+            listOf("Low" to tx(R.string.quality_low), "Medium" to tx(R.string.quality_medium), "High" to tx(R.string.quality_high_default), "Ultra" to tx(R.string.quality_ultra_lossless)),
+            quality, onQuality,
+        )
     } else {
         val followed = if (rdpDefaultQuality == "High") tx(R.string.quality_high) else tx(R.string.quality_low)
         Choices(
-            tx(R.string.quality),
+            tx(R.string.quality_start_rdp),
             listOf(
                 "" to tx(R.string.quality_follow_settings, followed),
                 "Low" to tx(R.string.low_16_bit_colour_default),
+                "Medium" to tx(R.string.quality_rdp_medium),
                 "High" to tx(R.string.high_32_bit_colour_graphics_pipeline),
+                "Ultra" to tx(R.string.quality_rdp_ultra),
             ),
             quality, onQuality,
         )
-        if (quality == "High" || (quality.isEmpty() && rdpDefaultQuality == "High")) {
+        if (quality == "High" || quality == "Ultra" || (quality.isEmpty() && rdpDefaultQuality == "High")) {
             Text(
                 tx(R.string.high_quality_gives_a_higher_frame),
                 style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error,
@@ -392,7 +416,7 @@ private fun RemoteOptionsEditor(
         }
         Choices(
             tx(R.string.resolution),
-            listOf(0 to 0 to tx(R.string.resolution_match_screen), 1920 to 1080 to "1920×1080", 2560 to 1440 to "2560×1440", 1600 to 900 to "1600×900", 1280 to 720 to "1280×720"),
+            listOf(0 to 0 to tx(R.string.resolution_match_screen), 1920 to 1080 to "1920×1080", 2560 to 1440 to "2560×1440", 3840 to 2160 to "3840×2160", 1600 to 900 to "1600×900", 1280 to 720 to "1280×720"),
             resolution, onResolution,
         )
         Choices(tx(R.string.remote_scaling_windows_display_scale), listOf(100 to "100%", 125 to "125%", 150 to "150%", 200 to "200%"), scale, onScale)

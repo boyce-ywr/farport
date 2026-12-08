@@ -10,6 +10,17 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.Box
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.graphics.Color
+import com.ywr.waypoint.data.HostUsage
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
@@ -60,6 +71,12 @@ fun HomeScreen(
     onConnect: (HostProfile) -> Unit,
     onSftp: (HostProfile) -> Unit,
     onEditHost: (HostProfile?) -> Unit,
+    usage: HostUsage,
+    /** 这台主机开着的远程桌面 / 终端会话的状态色；没开着为 null。 */
+    hostStatus: @Composable (HostProfile) -> Color?,
+    onDuplicateHost: (HostProfile) -> Unit,
+    onDeleteHost: (HostProfile) -> Unit,
+    onWake: (HostProfile) -> Unit,
     onKeys: () -> Unit,
     onSettings: () -> Unit,
     onStorageGranted: () -> Unit,
@@ -115,6 +132,49 @@ fun HomeScreen(
             }
         }
 
+        // ── 连接（放在「本机」前面）：置顶 → 最近使用 → 其他；长按出快捷菜单 ──
+        if (hosts.isEmpty()) {
+            item { SectionTitle(tx(R.string.section_connections)) }
+            item(key = "no-hosts") {
+                EmptyState(
+                    Art.Connections,
+                    title = tx(R.string.home_no_connections_title),
+                    detail = tx(R.string.home_no_connections_detail),
+                )
+            }
+        }
+        val sorted = usage.sorted(hosts)
+        val anyUsed = sorted.any { usage.isPinned(it.id) || usage.lastUsed(it.id) > 0 }
+        val groups = listOf(
+            "pinned" to sorted.filter { usage.isPinned(it.id) },
+            "recent" to sorted.filter { !usage.isPinned(it.id) && usage.lastUsed(it.id) > 0 },
+            "other" to sorted.filter { !usage.isPinned(it.id) && usage.lastUsed(it.id) == 0L },
+        )
+        for ((group, list) in groups) {
+            if (list.isEmpty()) continue
+            item(key = "title:$group") {
+                SectionTitle(
+                    when (group) {
+                        "pinned" -> tx(R.string.section_pinned)
+                        "recent" -> tx(R.string.section_recent)
+                        else -> tx(if (anyUsed) R.string.section_other_connections else R.string.section_connections)
+                    },
+                )
+            }
+            items(list, key = { it.id }) { h ->
+                HostCard(
+                    h, usage, hostStatus(h),
+                    onConnect = { onConnect(h) }, onSftp = { onSftp(h) }, onEdit = { onEditHost(h) },
+                    onDuplicate = { onDuplicateHost(h) }, onDelete = { onDeleteHost(h) }, onWake = { onWake(h) },
+                )
+            }
+        }
+        item {
+            Row(Modifier.fillMaxWidth().padding(vertical = 12.dp), horizontalArrangement = Arrangement.Center) {
+                TextAction(tx(R.string.new_connection), emphasized = true) { onEditHost(null) }
+            }
+        }
+
         item { SectionTitle(tx(R.string.this_device)) }
         item {
             ListCard(onClick = onLocalFiles) {
@@ -144,45 +204,100 @@ fun HomeScreen(
                 }
             }
         }
+        item { Spacer(Modifier.height(16.dp)) }
+    }
+}
 
-        item { SectionTitle(tx(R.string.section_connections)) }
-        if (hosts.isEmpty()) {
-            item(key = "no-hosts") {
-                EmptyState(
-                    Art.Connections,
-                    title = tx(R.string.home_no_connections_title),
-                    detail = tx(R.string.home_no_connections_detail),
+/** 「3 分钟前」「昨天」这类相对时间。 */
+private fun relativeTime(at: Long, now: Long = System.currentTimeMillis()): String {
+    val d = (now - at).coerceAtLeast(0) / 1000
+    return when {
+        d < 60 -> tx(R.string.rel_just_now)
+        d < 3600 -> tx(R.string.rel_minutes_ago, (d / 60).toInt())
+        d < 86400 -> tx(R.string.rel_hours_ago, (d / 3600).toInt())
+        d < 2 * 86400 -> tx(R.string.rel_yesterday)
+        d < 30 * 86400 -> tx(R.string.rel_days_ago, (d / 86400).toInt())
+        else -> tx(R.string.rel_long_ago)
+    }
+}
+
+/**
+ * 连接卡片：类型徽标（ssh / vnc / rdp）、名字、状态点（开着会话时：绿 = 已连接、琥珀 = 连接中、红 = 断开）、
+ * 地址与最近使用时间；点一下连接，长按出快捷菜单（连接 / 编辑 / 复制 / 置顶 / 远程开机 / 删除）。
+ * 「编辑」仍在行内（M4 的无障碍约定：每个动作都有可点的目标与读屏说明）。
+ */
+@Composable
+private fun HostCard(
+    h: HostProfile,
+    usage: HostUsage,
+    status: Color?,
+    onConnect: () -> Unit,
+    onSftp: () -> Unit,
+    onEdit: () -> Unit,
+    onDuplicate: () -> Unit,
+    onDelete: () -> Unit,
+    onWake: () -> Unit,
+) {
+    val scheme = MaterialTheme.colorScheme
+    val hostName = h.name.ifBlank { h.host }
+    var menu by remember { mutableStateOf(false) }
+    var confirmDelete by remember { mutableStateOf(false) }
+    Box {
+        ListCard(
+            onClick = onConnect, clickLabel = tx(R.string.connect),
+            onLongClick = { menu = true }, onLongClickLabel = tx(R.string.a11y_host_menu),
+        ) {
+            ProtocolBadge(h.protocol.label.lowercase())
+            Column(Modifier.weight(1f)) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    if (status != null) {
+                        StatusDot(status)
+                        Spacer(Modifier.width(6.dp))
+                    }
+                    Text(
+                        hostName, style = MaterialTheme.typography.bodyMedium, color = scheme.onSurface,
+                        maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false),
+                    )
+                    if (usage.isPinned(h.id)) {
+                        Text("  " + tx(R.string.badge_pinned), style = MaterialTheme.typography.bodySmall, color = scheme.primary)
+                    }
+                }
+                Text(
+                    h.address + when {
+                        h.protocol != Protocol.Ssh && h.remote.viaHostId != null -> tx(R.string.suffix_via_ssh)
+                        h.protocol != Protocol.Ssh -> ""
+                        h.auth == AuthMethod.PublicKey -> tx(R.string.suffix_key)
+                        else -> tx(R.string.suffix_password)
+                    } + usage.lastUsed(h.id).takeIf { it > 0 }?.let { "  · " + relativeTime(it) }.orEmpty(),
+                    style = MaterialTheme.typography.bodySmall.copy(fontFamily = MonoFamily),
+                    color = scheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
                 )
             }
+            if (h.protocol == Protocol.Ssh) TextAction(tx(R.string.badge_files), description = tx(R.string.a11y_host_files, hostName), onClick = onSftp)
+            TextAction(tx(R.string.edit), description = tx(R.string.a11y_edit_host, hostName), onClick = onEdit)
         }
-        items(hosts, key = { it.id }) { h ->
-            val hostName = h.name.ifBlank { h.host }
-            ListCard(onClick = { onConnect(h) }, clickLabel = tx(R.string.connect)) {
-                ProtocolBadge(h.protocol.label)
-                Column(Modifier.weight(1f)) {
-                    Text(h.name.ifBlank { h.host }, style = MaterialTheme.typography.bodyMedium, color = scheme.onSurface, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    Text(
-                        h.address + when {
-                            h.protocol != Protocol.Ssh && h.remote.viaHostId != null -> tx(R.string.suffix_via_ssh)
-                            h.protocol != Protocol.Ssh -> ""
-                            h.auth == AuthMethod.PublicKey -> tx(R.string.suffix_key)
-                            else -> tx(R.string.suffix_password)
-                        },
-                        style = MaterialTheme.typography.bodySmall.copy(fontFamily = MonoFamily),
-                        color = scheme.onSurfaceVariant,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                }
-                if (h.protocol == Protocol.Ssh) TextAction(tx(R.string.badge_files), description = tx(R.string.a11y_host_files, hostName)) { onSftp(h) }
-                TextAction(tx(R.string.edit), description = tx(R.string.a11y_edit_host, hostName)) { onEditHost(h) }
-            }
+        DropdownMenu(menu, onDismissRequest = { menu = false }) {
+            DropdownMenuItem({ Text(tx(R.string.connect)) }, onClick = { menu = false; onConnect() })
+            DropdownMenuItem({ Text(tx(R.string.edit)) }, onClick = { menu = false; onEdit() })
+            DropdownMenuItem({ Text(tx(R.string.menu_duplicate)) }, onClick = { menu = false; onDuplicate() })
+            DropdownMenuItem(
+                { Text(tx(if (usage.isPinned(h.id)) R.string.menu_unpin else R.string.menu_pin)) },
+                onClick = { menu = false; usage.setPinned(h.id, !usage.isPinned(h.id)) },
+            )
+            if (h.remote.mac.isNotBlank()) DropdownMenuItem({ Text(tx(R.string.menu_wake)) }, onClick = { menu = false; onWake() })
+            DropdownMenuItem({ Text(tx(R.string.delete), color = scheme.error) }, onClick = { menu = false; confirmDelete = true })
         }
-        item {
-            Row(Modifier.fillMaxWidth().padding(vertical = 12.dp), horizontalArrangement = Arrangement.Center) {
-                TextAction(tx(R.string.new_connection), emphasized = true) { onEditHost(null) }
-            }
-        }
+    }
+    if (confirmDelete) {
+        AlertDialog(
+            onDismissRequest = { confirmDelete = false },
+            title = { Text(tx(R.string.delete_host_title, hostName)) },
+            text = { Text(tx(R.string.delete_host_detail)) },
+            confirmButton = { TextButton({ confirmDelete = false; onDelete() }) { Text(tx(R.string.delete), color = scheme.error) } },
+            dismissButton = { TextButton({ confirmDelete = false }) { Text(tx(R.string.cancel)) } },
+        )
     }
 }
 

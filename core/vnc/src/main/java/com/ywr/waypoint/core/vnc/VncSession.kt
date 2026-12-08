@@ -13,8 +13,16 @@ sealed interface VncState {
     data class Connecting(val step: String, val attempt: Int = 0) : VncState
     data class Connected(val info: RfbServerInfo) : VncState
 
-    /** [authFailed] 时不会自动重连（密码错再试只会被锁）。 */
-    data class Disconnected(val reason: String, val authFailed: Boolean = false) : VncState
+    /**
+     * [authFailed] 时不会自动重连（密码错再试只会被锁）。[cause] 是原始异常（界面按类型给「下一步」），
+     * [securityType] 是断开时已经协商出的安全类型（-1 = 还没到那一步）。
+     */
+    data class Disconnected(
+        val reason: String,
+        val authFailed: Boolean = false,
+        val cause: Throwable? = null,
+        val securityType: Int = -1,
+    ) : VncState
     data object Closed : VncState
 }
 
@@ -29,11 +37,16 @@ class VncSession(
     private val images: ImageDecoder?,
     private val transport: (onStep: (String) -> Unit) -> Socket,
     private val onState: (VncState) -> Unit,
+    /** 自动重连次数；0 = 不自己重连（由上层的重连策略接管，见 :feature:remote 的 RemoteSession）。 */
+    private val maxRetries: Int = MAX_RETRIES,
 ) {
     @Volatile var client: RfbClient? = null
         private set
     @Volatile private var closed = false
     private val generation = AtomicInteger()
+
+    /** 下一次（重）连用的画质（在线换档后，重连也保持新档位）。 */
+    @Volatile var quality: RfbQuality = config.quality
     private var thread: Thread? = null
 
     @Synchronized
@@ -63,7 +76,7 @@ class VncSession(
         var attempt = 0
         var everConnected = false
         while (!closed && gen == generation.get()) {
-            val c = RfbClient(config, creds, listener, images)
+            val c = RfbClient(config.copy(quality = quality), creds, listener, images)
             val timer = WpLog.timer()
             try {
                 onState(VncState.Connecting(tx(R.string.vnc_connecting_to, config.host, config.port), attempt))
@@ -84,11 +97,11 @@ class VncSession(
                 onState(VncState.Connected(info))
                 c.runLoop()
                 if (closed) return
-                onState(VncState.Disconnected(tx(R.string.vnc_err_disconnected)))
+                onState(VncState.Disconnected(tx(R.string.vnc_err_disconnected), securityType = c.securityType))
             } catch (e: RfbAuthException) {
                 c.close()
                 WpLog.event("vnc", "connect.failed", "host" to config.host, "port" to config.port, "ms" to timer.ms(), "error" to "auth")
-                if (!closed) onState(VncState.Disconnected(e.message ?: tx(R.string.vnc_authentication_failed), authFailed = true))
+                if (!closed) onState(VncState.Disconnected(e.message ?: tx(R.string.vnc_authentication_failed), authFailed = true, cause = e, securityType = c.securityType))
                 return
             } catch (e: Exception) {
                 c.close()
@@ -99,15 +112,12 @@ class VncSession(
                     "host" to config.host, "port" to config.port, "ms" to timer.ms(), "attempt" to attempt,
                     "error" to generateSequence<Throwable>(e) { it.cause }.last().javaClass.simpleName, "reason" to reason,
                 )
-                if (!everConnected || attempt >= MAX_RETRIES) {
-                    onState(VncState.Disconnected(reason))
-                    return
-                }
-                onState(VncState.Disconnected(reason))
+                onState(VncState.Disconnected(reason, cause = e, securityType = c.securityType))
+                if (!everConnected || attempt >= maxRetries) return
             }
             if (!everConnected) return
             attempt++
-            if (attempt > MAX_RETRIES) return
+            if (attempt > maxRetries) return
             try {
                 Thread.sleep(1000L shl (attempt - 1))
             } catch (_: InterruptedException) {
