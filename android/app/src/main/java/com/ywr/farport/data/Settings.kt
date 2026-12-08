@@ -112,6 +112,25 @@ class Settings(private val store: KeyValueStore) {
     /** 首次启动引导走完（或跳过）了。 */
     var onboardingDone: Boolean by bool("onboarding_done", false)
 
+    /**
+     * 设置页「恢复默认设置」：外观 / 终端 / 远控 / 网络各项回到出厂值。不动主机、密钥、凭据，
+     * 也不动生物识别锁（它连着凭据库的加密方式，只能在密钥页里开关）和首次引导的完成标记。
+     */
+    fun resetToDefaults() {
+        theme = ThemeMode.System
+        language = LANGUAGE_SYSTEM
+        monoFont = MonoFont.System
+        customFontName = ""
+        fontSizeSp = DEFAULT_FONT_SP
+        scrollbackRows = DEFAULT_SCROLLBACK
+        localShell = DEFAULT_SHELL
+        rdpDefaultQuality = "Low"
+        proxyType = ProxyType.None
+        proxyHost = ""
+        proxyPort = 0
+        proxyBypassLocal = true
+    }
+
     companion object {
         const val LANGUAGE_SYSTEM = "system"
         val LANGUAGES = listOf(LANGUAGE_SYSTEM, "zh", "en")

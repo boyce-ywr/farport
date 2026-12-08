@@ -31,18 +31,15 @@ import com.ywr.farport.feature.remote.RemoteState
 import com.ywr.farport.ui.theme.WpTheme
 
 /**
- * 会话标签条：所有开着的终端 + 文件管理，一点就切。只有同时开着不止一个会话时才显示（一个会话时不占高度）。
- * [activeSessionId] 为 null 表示当前在文件管理里。
+ * 会话标签条：所有开着的终端会话，一点就切（D17：跨页保留）。只有同时开着不止一个会话时才显示（一个会话时不占高度）。
  */
 @Composable
 fun SessionTabs(
     sessions: List<ActiveSession>,
-    filesOpen: Boolean,
     activeSessionId: String?,
     onSession: (ActiveSession) -> Unit,
-    onFiles: () -> Unit,
 ) {
-    if (sessions.size + (if (filesOpen) 1 else 0) < 2) return
+    if (sessions.size < 2) return
     val scheme = MaterialTheme.colorScheme
     Row(
         Modifier.fillMaxWidth().background(scheme.background).horizontalScroll(rememberScrollState()).padding(horizontal = 6.dp),
@@ -52,7 +49,6 @@ fun SessionTabs(
             val (dot, _) = sessionStatus(s)
             Chip(label = s.displayName, dot = dot, active = s.id == activeSessionId) { onSession(s) }
         }
-        if (filesOpen) Chip(label = tx(R.string.badge_files), dot = WpTheme.extras.chrome.ok, active = activeSessionId == null, onClick = onFiles)
     }
 }
 
@@ -69,7 +65,7 @@ private fun Chip(label: String, dot: Color, active: Boolean, onClick: () -> Unit
     ) {
         Row(
             Modifier
-                .clip(RoundedCornerShape(7.dp))
+                .clip(RoundedCornerShape(8.dp))
                 .background(if (active) scheme.surfaceVariant else scheme.surface)
                 .padding(horizontal = 9.dp, vertical = 5.dp),
             verticalAlignment = Alignment.CenterVertically,

@@ -81,6 +81,8 @@ fun FilesScreen(
     onBack: () -> Unit,
     onAddLocation: () -> Unit,
     modifier: Modifier = Modifier,
+    /** false：不画顶部的位置标签条（外壳自己画了位置栏，或者是会话里的文件抽屉）。 */
+    showTabStrip: Boolean = true,
 ) {
     val tab = workspace.active
     var searchOpen by remember(tab) { mutableStateOf(false) }
@@ -103,7 +105,7 @@ fun FilesScreen(
         val twoPane = maxWidth >= TWO_PANE_MIN_WIDTH
         val preview = workspace.previews.lastOrNull()
         Column(Modifier.fillMaxSize()) {
-            if (twoPane || preview == null) TabStrip(workspace, onBack, onAddLocation)
+            if (showTabStrip && (twoPane || preview == null)) TabStrip(workspace, onBack, onAddLocation)
             when {
                 tab == null -> CenterMessage(
                     tx(R.string.fm_no_location_is_open_yet),

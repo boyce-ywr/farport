@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.toggleable
@@ -51,6 +52,11 @@ import com.ywr.farport.core.rdp.RdpLibrary
 import com.ywr.farport.data.MonoFont
 import com.ywr.farport.data.Settings
 import com.ywr.farport.data.ThemeMode
+import com.ywr.farport.feature.remote.PointerMode
+import com.ywr.farport.ui.settings.SettingItem
+import com.ywr.farport.ui.settings.SettingsCatalog
+import com.ywr.farport.ui.settings.SettingsSection
+import com.ywr.farport.ui.shell.ConfirmDialog
 import com.ywr.farport.ui.theme.MonoFamily
 import com.ywr.farport.ui.theme.loadFontFile
 import kotlinx.coroutines.Dispatchers
@@ -59,9 +65,9 @@ import kotlinx.coroutines.withContext
 import java.io.File
 
 /**
- * 设置页（M4）。改了立刻生效、立刻落盘，没有「保存」按钮：
- * 外观（主题 / 语言）、终端（字体 / 字号 / 回滚行数 / 本地 shell）、远程桌面（RDP 默认画质 / RDP 组件）、
- * 网络（代理）、权限、诊断（日志导出）、关于。
+ * 设置页（M4，D17 重排）。改了立刻生效、立刻落盘，没有「保存」按钮。
+ * 按 [SettingsCatalog] 分六区画：外观 / 终端 / 远控 / 网络与跳板 / 备份 / 实验室，每区 ≤ 6 项；页脚是版本与开源清单。
+ * 危险操作（清除全部凭据、恢复默认设置）各自二次确认。
  *
  * @param onLanguageChanged 语言换了：由 Activity 重建界面（recreate），回来还停在设置页
  */
@@ -73,6 +79,8 @@ fun SettingsScreen(
     onLicenses: () -> Unit,
     onRdpComponent: () -> Unit,
     onLanguageChanged: () -> Unit,
+    /** 「网络与跳板」里的跳板说明 → 主机库（跳板 / 隧道按主机配置）。 */
+    onHostLibrary: () -> Unit,
     /** 滚动位置由调用方持有：进「权限」「开源清单」再回来，还停在原来的地方。 */
     listState: LazyListState = rememberLazyListState(),
 ) {
@@ -142,13 +150,20 @@ fun SettingsScreen(
         }
     }
 
-    LazyColumn(Modifier.fillMaxSize().padding(horizontal = 16.dp), state = listState) {
-        item { TopBar(tx(R.string.settings), onBack) }
+    // 远控偏好不是 Compose 状态（SharedPreferences 直读）：在这里镜像一份，改了立即重画
+    val remotePrefs = app.sessions.remotePrefs
+    var autoQuality by remember { mutableStateOf(remotePrefs.autoQuality) }
+    var fpsCap by remember { mutableIntStateOf(remotePrefs.frameRateCap) }
+    var pointerMode by remember { mutableStateOf(remotePrefs.pointerMode) }
+    var landscape by remember { mutableStateOf(remotePrefs.landscape) }
+    var statsOverlay by remember { mutableStateOf(remotePrefs.statsOverlay) }
+    var dangerNotice by remember { mutableStateOf<String?>(null) }
+    var confirm by remember { mutableStateOf<SettingItem?>(null) }
 
-        // ── 外观 ──
-        item { SectionTitle(tx(R.string.settings_appearance)) }
-        item {
-            SettingBlock(tx(R.string.settings_theme)) {
+    @Composable
+    fun Item(item: SettingItem) {
+        when (item) {
+            SettingItem.Theme -> SettingBlock(tx(R.string.settings_theme)) {
                 ChoiceRow(
                     listOf(
                         ThemeMode.System to tx(R.string.follow_system),
@@ -158,9 +173,7 @@ fun SettingsScreen(
                     settings.theme,
                 ) { settings.theme = it }
             }
-        }
-        item {
-            SettingBlock(tx(R.string.settings_language), tx(R.string.settings_language_detail)) {
+            SettingItem.Language -> SettingBlock(tx(R.string.settings_language), tx(R.string.settings_language_detail)) {
                 ChoiceRow(
                     listOf(
                         Settings.LANGUAGE_SYSTEM to tx(R.string.follow_system),
@@ -177,12 +190,7 @@ fun SettingsScreen(
                     }
                 }
             }
-        }
-
-        // ── 终端 ──
-        item { SectionTitle(tx(R.string.settings_terminal)) }
-        item {
-            SettingBlock(tx(R.string.settings_font), tx(R.string.settings_font_detail)) {
+            SettingItem.Font -> SettingBlock(tx(R.string.settings_font), tx(R.string.settings_font_detail)) {
                 ChoiceRow(
                     listOfNotNull(
                         MonoFont.System to tx(R.string.font_system),
@@ -209,9 +217,7 @@ fun SettingsScreen(
                     maxLines = 2,
                 )
             }
-        }
-        item {
-            SettingBlock(tx(R.string.settings_font_size)) {
+            SettingItem.FontSize -> SettingBlock(tx(R.string.settings_font_size)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     TextAction("A−", description = tx(R.string.a11y_font_smaller), enabled = settings.fontSizeSp > Settings.MIN_FONT_SP) {
                         settings.fontSizeSp -= 1f
@@ -219,7 +225,7 @@ fun SettingsScreen(
                     Text(
                         tx(R.string.font_size_value, settings.fontSizeSp.toInt()),
                         modifier = Modifier.padding(horizontal = 10.dp),
-                        style = MaterialTheme.typography.bodyMedium.copy(fontFamily = MonoFamily),
+                        style = MaterialTheme.typography.bodyMedium,
                         color = scheme.onSurface,
                     )
                     TextAction("A+", description = tx(R.string.a11y_font_larger), enabled = settings.fontSizeSp < Settings.MAX_FONT_SP) {
@@ -227,51 +233,44 @@ fun SettingsScreen(
                     }
                 }
             }
-        }
-        item {
-            SettingBlock(tx(R.string.settings_scrollback), tx(R.string.settings_scrollback_detail)) {
+            SettingItem.Scrollback -> SettingBlock(tx(R.string.settings_scrollback), tx(R.string.settings_scrollback_detail)) {
                 ChoiceRow(
                     Settings.SCROLLBACK_CHOICES.map { it to tx(R.string.scrollback_choice, fmt("%,d", it)) },
                     settings.scrollbackRows,
                 ) { settings.scrollbackRows = it }
             }
-        }
-        item {
-            var path by rememberSaveable { mutableStateOf(settings.localShell) }
-            val usable = remember(path) { path.startsWith("/") && File(path).let { it.isFile && it.canExecute() } }
-            SettingBlock(tx(R.string.settings_shell), tx(R.string.settings_shell_detail)) {
-                OutlinedTextField(
-                    value = path,
-                    onValueChange = {
-                        path = it.trim()
-                        // 只把能执行的路径存下来：存了一个起不来的 shell，「本地 shell」就废了
-                        if (path.startsWith("/") && File(path).let { f -> f.isFile && f.canExecute() }) settings.localShell = path
-                    },
-                    label = { Text(tx(R.string.shell_path_label)) },
-                    singleLine = true,
-                    isError = !usable,
-                    textStyle = MaterialTheme.typography.bodyMedium.copy(fontFamily = MonoFamily),
-                    modifier = Modifier.fillMaxWidth().padding(top = 6.dp),
-                )
-                Text(
-                    if (usable) tx(R.string.shell_ok, path) else tx(R.string.shell_not_found, path.ifBlank { "—" }, settings.localShell),
-                    modifier = Modifier.padding(top = 4.dp),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = if (usable) scheme.onSurfaceVariant else scheme.error,
-                )
-                if (path != Settings.DEFAULT_SHELL) {
-                    TextAction(tx(R.string.shell_reset)) {
-                        path = Settings.DEFAULT_SHELL
-                        settings.localShell = Settings.DEFAULT_SHELL
+            SettingItem.LocalShell -> {
+                var path by rememberSaveable { mutableStateOf(settings.localShell) }
+                val usable = remember(path) { path.startsWith("/") && File(path).let { it.isFile && it.canExecute() } }
+                SettingBlock(tx(R.string.settings_shell), tx(R.string.settings_shell_detail)) {
+                    OutlinedTextField(
+                        value = path,
+                        onValueChange = {
+                            path = it.trim()
+                            // 只把能执行的路径存下来：存了一个起不来的 shell，「本地 shell」就废了
+                            if (path.startsWith("/") && File(path).let { f -> f.isFile && f.canExecute() }) settings.localShell = path
+                        },
+                        label = { Text(tx(R.string.shell_path_label)) },
+                        singleLine = true,
+                        isError = !usable,
+                        textStyle = MaterialTheme.typography.bodyMedium.copy(fontFamily = MonoFamily),
+                        modifier = Modifier.fillMaxWidth().padding(top = 6.dp),
+                    )
+                    Text(
+                        if (usable) tx(R.string.shell_ok, path) else tx(R.string.shell_not_found, path.ifBlank { "—" }, settings.localShell),
+                        modifier = Modifier.padding(top = 4.dp),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = if (usable) scheme.onSurfaceVariant else scheme.error,
+                    )
+                    if (path != Settings.DEFAULT_SHELL) {
+                        TextAction(tx(R.string.shell_reset)) {
+                            path = Settings.DEFAULT_SHELL
+                            settings.localShell = Settings.DEFAULT_SHELL
+                        }
                     }
                 }
             }
-        }
-
-        // ── 远程桌面 ──
-        item { SectionTitle(tx(R.string.settings_remote)) }
-        item {
-            SettingBlock(tx(R.string.settings_rdp_quality), tx(R.string.settings_rdp_quality_detail)) {
+            SettingItem.RdpQuality -> SettingBlock(tx(R.string.settings_rdp_quality), tx(R.string.settings_rdp_quality_detail)) {
                 ChoiceRow(
                     listOf("Low" to tx(R.string.low_16_bit_colour_default), "High" to tx(R.string.high_32_bit_colour_graphics_pipeline)),
                     settings.rdpDefaultQuality,
@@ -280,91 +279,94 @@ fun SettingsScreen(
                     Text(tx(R.string.high_quality_gives_a_higher_frame), style = MaterialTheme.typography.bodySmall, color = scheme.error)
                 }
             }
-        }
-        item {
-            val library = app.sessions.rdpLibrary
-            ListCard(onClick = onRdpComponent) {
-                Column(Modifier.weight(1f).padding(vertical = 4.dp)) {
-                    Text(tx(R.string.rdp_component), style = MaterialTheme.typography.bodyMedium, color = scheme.onSurface)
-                    Text(
-                        "FreeRDP ${RdpLibrary.FREERDP_VERSION} · ${library.abi} · " + tx(R.string.settings_rdp_component_manage),
-                        style = MaterialTheme.typography.bodySmall, color = scheme.onSurfaceVariant,
-                    )
+            SettingItem.AutoQuality -> SwitchBlock(tx(R.string.settings_auto_quality), tx(R.string.settings_auto_quality_detail), autoQuality) {
+                autoQuality = it
+                remotePrefs.autoQuality = it
+            }
+            SettingItem.FrameRate -> SettingBlock(tx(R.string.settings_frame_rate), tx(R.string.settings_frame_rate_detail)) {
+                ChoiceRow(listOf(30 to tx(R.string.settings_fps, 30), 60 to tx(R.string.settings_fps, 60)), fpsCap) {
+                    fpsCap = it
+                    remotePrefs.frameRateCap = it
                 }
             }
-        }
-
-        // ── 网络 ──
-        item { SectionTitle(tx(R.string.settings_network)) }
-        item {
-            var host by rememberSaveable { mutableStateOf(settings.proxyHost) }
-            var port by rememberSaveable { mutableStateOf(settings.proxyPort.takeIf { it > 0 }?.toString().orEmpty()) }
-            SettingBlock(tx(R.string.settings_proxy), tx(R.string.settings_proxy_detail)) {
-                ChoiceRow(
-                    listOf(ProxyType.None to tx(R.string.proxy_none), ProxyType.Socks5 to "SOCKS5", ProxyType.Http to "HTTP"),
-                    settings.proxyType,
-                ) { settings.proxyType = it }
-                if (settings.proxyType != ProxyType.None) {
-                    Row(Modifier.padding(top = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-                        OutlinedTextField(
-                            value = host,
-                            onValueChange = {
-                                host = it.trim()
-                                settings.proxyHost = host
-                            },
-                            label = { Text(tx(R.string.proxy_host)) },
-                            singleLine = true,
-                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri),
-                            textStyle = MaterialTheme.typography.bodyMedium.copy(fontFamily = MonoFamily),
-                            modifier = Modifier.weight(1f),
-                        )
-                        Spacer(Modifier.width(8.dp))
-                        OutlinedTextField(
-                            value = port,
-                            onValueChange = { v ->
-                                port = v.filter(Char::isDigit).take(5)
-                                settings.proxyPort = port.toIntOrNull() ?: 0
-                            },
-                            label = { Text(tx(R.string.port)) },
-                            singleLine = true,
-                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                            textStyle = MaterialTheme.typography.bodyMedium.copy(fontFamily = MonoFamily),
-                            modifier = Modifier.width(104.dp),
+            SettingItem.PointerMode -> SettingBlock(tx(R.string.settings_pointer_mode), tx(R.string.settings_pointer_mode_detail)) {
+                ChoiceRow(PointerMode.entries.map { it to it.label }, pointerMode) {
+                    pointerMode = it
+                    remotePrefs.pointerMode = it
+                }
+            }
+            SettingItem.Landscape -> SwitchBlock(tx(R.string.settings_landscape), tx(R.string.settings_landscape_detail), landscape) {
+                landscape = it
+                remotePrefs.landscape = it
+            }
+            SettingItem.RdpComponent -> {
+                val library = app.sessions.rdpLibrary
+                ListCard(onClick = onRdpComponent) {
+                    Column(Modifier.weight(1f).padding(vertical = 4.dp)) {
+                        Text(tx(R.string.rdp_component), style = MaterialTheme.typography.bodyMedium, color = scheme.onSurface)
+                        Text(
+                            "FreeRDP ${RdpLibrary.FREERDP_VERSION} · ${library.abi} · " + tx(R.string.settings_rdp_component_manage),
+                            style = MaterialTheme.typography.bodySmall, color = scheme.onSurfaceVariant,
                         )
                     }
-                    Row(
-                        Modifier.fillMaxWidth().toggleable(settings.proxyBypassLocal, role = Role.Switch) { settings.proxyBypassLocal = it }
-                            .padding(top = 2.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Text(tx(R.string.proxy_bypass_local), Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium, color = scheme.onSurface)
-                        Switch(settings.proxyBypassLocal, onCheckedChange = null)
+                }
+            }
+            SettingItem.Proxy -> {
+                var host by rememberSaveable { mutableStateOf(settings.proxyHost) }
+                var port by rememberSaveable { mutableStateOf(settings.proxyPort.takeIf { it > 0 }?.toString().orEmpty()) }
+                SettingBlock(tx(R.string.settings_proxy), tx(R.string.settings_proxy_detail)) {
+                    ChoiceRow(
+                        listOf(ProxyType.None to tx(R.string.proxy_none), ProxyType.Socks5 to "SOCKS5", ProxyType.Http to "HTTP"),
+                        settings.proxyType,
+                    ) { settings.proxyType = it }
+                    if (settings.proxyType != ProxyType.None) {
+                        Row(Modifier.padding(top = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                            OutlinedTextField(
+                                value = host,
+                                onValueChange = {
+                                    host = it.trim()
+                                    settings.proxyHost = host
+                                },
+                                label = { Text(tx(R.string.proxy_host)) },
+                                singleLine = true,
+                                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri),
+                                textStyle = MaterialTheme.typography.bodyMedium.copy(fontFamily = MonoFamily),
+                                modifier = Modifier.weight(1f),
+                            )
+                            Spacer(Modifier.width(8.dp))
+                            OutlinedTextField(
+                                value = port,
+                                onValueChange = { v ->
+                                    port = v.filter(Char::isDigit).take(5)
+                                    settings.proxyPort = port.toIntOrNull() ?: 0
+                                },
+                                label = { Text(tx(R.string.port)) },
+                                singleLine = true,
+                                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                                textStyle = MaterialTheme.typography.bodyMedium.copy(fontFamily = MonoFamily),
+                                modifier = Modifier.width(104.dp),
+                            )
+                        }
+                        Row(
+                            Modifier.fillMaxWidth().toggleable(settings.proxyBypassLocal, role = Role.Switch) { settings.proxyBypassLocal = it }
+                                .padding(top = 2.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Text(tx(R.string.proxy_bypass_local), Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium, color = scheme.onSurface)
+                            Switch(settings.proxyBypassLocal, onCheckedChange = null)
+                        }
+                        val p = settings.proxy
+                        Text(
+                            if (p.enabled) tx(R.string.proxy_active, p.type.name.uppercase(), p.host, p.port) else tx(R.string.proxy_incomplete),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = if (p.enabled) scheme.primary else scheme.error,
+                        )
                     }
-                    val p = settings.proxy
-                    Text(
-                        if (p.enabled) tx(R.string.proxy_active, p.type.name.uppercase(), p.host, p.port) else tx(R.string.proxy_incomplete),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = if (p.enabled) scheme.primary else scheme.error,
-                    )
                 }
             }
-        }
-
-        // ── 权限 ──
-        item { SectionTitle(tx(R.string.settings_permissions)) }
-        item {
-            ListCard(onClick = onPermissions) {
-                Column(Modifier.weight(1f).padding(vertical = 4.dp)) {
-                    Text(tx(R.string.settings_permissions), style = MaterialTheme.typography.bodyMedium, color = scheme.onSurface)
-                    Text(tx(R.string.settings_permissions_detail), style = MaterialTheme.typography.bodySmall, color = scheme.onSurfaceVariant)
-                }
-            }
-        }
-
-        // ── 备份 ──
-        item { SectionTitle(tx(R.string.settings_backup)) }
-        item {
-            SettingBlock(tx(R.string.export_hosts_title), tx(R.string.export_hosts_detail)) {
+            SettingItem.JumpHosts -> LinkCard(tx(R.string.settings_jump_hosts), tx(R.string.settings_jump_hosts_detail), onHostLibrary)
+            SettingItem.Permissions -> LinkCard(tx(R.string.settings_permissions), tx(R.string.settings_permissions_detail), onPermissions)
+            SettingItem.ExportHosts -> SettingBlock(tx(R.string.export_hosts_title), tx(R.string.export_hosts_detail)) {
                 TextAction(tx(R.string.export_hosts), emphasized = true) {
                     runCatching { exportHosts.launch("waypoint-hosts.json") }
                         .onFailure { hostsNotice = tx(R.string.export_hosts_failed, it.message ?: it.javaClass.simpleName) to true }
@@ -373,12 +375,7 @@ fun SettingsScreen(
                     Text(text, style = MaterialTheme.typography.bodySmall, color = if (isError) scheme.error else scheme.primary)
                 }
             }
-        }
-
-        // ── 诊断 ──
-        item { SectionTitle(tx(R.string.settings_diagnostics)) }
-        item {
-            SettingBlock(tx(R.string.settings_logs), tx(R.string.settings_logs_detail, Formats.size(logSize), crashCount)) {
+            SettingItem.Logs -> SettingBlock(tx(R.string.settings_logs), tx(R.string.settings_logs_detail, Formats.size(logSize), crashCount)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     TextAction(tx(R.string.logs_export), emphasized = true) {
                         runCatching { exportLogs.launch(Diagnostics.exportFileName()) }
@@ -396,25 +393,117 @@ fun SettingsScreen(
                     Text(text, style = MaterialTheme.typography.bodySmall, color = if (isError) scheme.error else scheme.primary)
                 }
             }
-        }
-
-        // ── 关于 ──
-        item { SectionTitle(tx(R.string.settings_about)) }
-        item {
-            SettingBlock(
-                tx(R.string.home_title),
-                tx(R.string.about_version_value, BuildConfig.VERSION_NAME, BuildConfig.VERSION_CODE) + "\n" + tx(R.string.about_license_value),
-            )
-        }
-        item {
-            ListCard(onClick = onLicenses) {
-                Column(Modifier.weight(1f).padding(vertical = 4.dp)) {
-                    Text(tx(R.string.about_third_party), style = MaterialTheme.typography.bodyMedium, color = scheme.onSurface)
-                    Text(tx(R.string.about_third_party_detail, THIRD_PARTY.size), style = MaterialTheme.typography.bodySmall, color = scheme.onSurfaceVariant)
-                }
+            SettingItem.ClearCredentials -> SettingBlock(tx(R.string.settings_clear_creds), tx(R.string.settings_clear_creds_detail)) {
+                TextAction(tx(R.string.settings_clear_creds_action)) { confirm = item }
             }
+            SettingItem.ResetSettings -> SettingBlock(tx(R.string.settings_reset), tx(R.string.settings_reset_detail)) {
+                TextAction(tx(R.string.settings_reset_action)) { confirm = item }
+                dangerNotice?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = scheme.primary) }
+            }
+            SettingItem.StatsOverlay -> SwitchBlock(tx(R.string.settings_stats_overlay), tx(R.string.settings_stats_overlay_detail), statsOverlay) {
+                statsOverlay = it
+                remotePrefs.statsOverlay = it
+            }
+            SettingItem.About -> Text(
+                tx(R.string.home_title) + " · " + tx(R.string.about_version_value, BuildConfig.VERSION_NAME, BuildConfig.VERSION_CODE) +
+                    "\n" + tx(R.string.about_license_value),
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 8.dp),
+                style = MaterialTheme.typography.bodySmall,
+                color = scheme.onSurfaceVariant,
+            )
+            SettingItem.Licenses -> LinkCard(tx(R.string.about_third_party), tx(R.string.about_third_party_detail, THIRD_PARTY.size), onLicenses)
         }
-        item { Spacer(Modifier.height(24.dp)) }
+    }
+
+    LazyColumn(Modifier.fillMaxSize().padding(horizontal = 16.dp), state = listState) {
+        item(key = "top") { TopBar(tx(R.string.settings), onBack) }
+        for ((section, list) in SettingsCatalog.sections) {
+            item(key = "s:" + section.name) { SectionTitle(sectionTitle(section)) }
+            items(list, key = { it.name }) { Item(it) }
+        }
+        item(key = "s:about") { SectionTitle(tx(R.string.settings_about)) }
+        items(SettingsCatalog.footer, key = { it.name }) { Item(it) }
+        item(key = "end") { Spacer(Modifier.height(24.dp)) }
+    }
+
+    when (confirm) {
+        SettingItem.ClearCredentials -> ConfirmDialog(
+            title = tx(R.string.settings_clear_creds_confirm_title),
+            detail = tx(R.string.settings_clear_creds_confirm_detail, app.keys.keys.size),
+            confirm = tx(R.string.settings_clear_creds_action),
+            onConfirm = {
+                val keyIds = app.keys.keys.map { it.id }
+                keyIds.forEach(app.keys::delete)
+                scope.launch {
+                    val n = withContext(Dispatchers.IO) {
+                        val ids = app.creds.ids()
+                        ids.forEach { runCatching { app.creds.delete(it) } }
+                        ids.size
+                    }
+                    WpLog.event("app", "creds.clear", "count" to n, "keys" to keyIds.size)
+                    dangerNotice = tx(R.string.settings_clear_creds_done, n)
+                }
+            },
+            onDismiss = { confirm = null },
+        )
+        SettingItem.ResetSettings -> ConfirmDialog(
+            title = tx(R.string.settings_reset_confirm_title),
+            detail = tx(R.string.settings_reset_confirm_detail),
+            confirm = tx(R.string.settings_reset_action),
+            onConfirm = {
+                val languageChanged = settings.language != Settings.LANGUAGE_SYSTEM
+                settings.resetToDefaults()
+                app.applyFont()
+                remotePrefs.autoQuality = true.also { autoQuality = it }
+                remotePrefs.frameRateCap = 60.also { fpsCap = it }
+                remotePrefs.pointerMode = PointerMode.Trackpad.also { pointerMode = it }
+                remotePrefs.landscape = true.also { landscape = it }
+                remotePrefs.statsOverlay = false.also { statsOverlay = it }
+                WpLog.event("app", "settings.reset")
+                dangerNotice = tx(R.string.settings_reset_done)
+                if (languageChanged) {
+                    app.applyLanguage()
+                    onLanguageChanged()
+                }
+            },
+            onDismiss = { confirm = null },
+        )
+        else -> {}
+    }
+}
+
+private fun sectionTitle(s: SettingsSection): String = when (s) {
+    SettingsSection.Appearance -> tx(R.string.settings_appearance)
+    SettingsSection.Terminal -> tx(R.string.settings_terminal)
+    SettingsSection.Remote -> tx(R.string.settings_section_remote)
+    SettingsSection.Network -> tx(R.string.settings_section_network)
+    SettingsSection.Backup -> tx(R.string.settings_backup)
+    SettingsSection.Lab -> tx(R.string.settings_section_lab)
+}
+
+/** 一个开关项：整行可点（读屏报「开关」）。 */
+@Composable
+private fun SwitchBlock(title: String, detail: String, checked: Boolean, onChange: (Boolean) -> Unit) {
+    val scheme = MaterialTheme.colorScheme
+    ListCard(onClick = null, modifier = Modifier.toggleable(checked, role = Role.Switch, onValueChange = onChange)) {
+        Column(Modifier.weight(1f).padding(vertical = 4.dp)) {
+            Text(title, style = MaterialTheme.typography.bodyMedium, color = scheme.onSurface)
+            Text(detail, style = MaterialTheme.typography.bodySmall, color = scheme.onSurfaceVariant)
+        }
+        Switch(checked, onCheckedChange = null, modifier = Modifier.padding(horizontal = 8.dp))
+    }
+}
+
+/** 点进下一级的一项：标题 + 一行说明 + 「›」。 */
+@Composable
+private fun LinkCard(title: String, detail: String, onClick: () -> Unit) {
+    val scheme = MaterialTheme.colorScheme
+    ListCard(onClick = onClick) {
+        Column(Modifier.weight(1f).padding(vertical = 4.dp)) {
+            Text(title, style = MaterialTheme.typography.bodyMedium, color = scheme.onSurface)
+            Text(detail, style = MaterialTheme.typography.bodySmall, color = scheme.onSurfaceVariant)
+        }
+        Text("›", modifier = Modifier.padding(horizontal = 10.dp), style = MaterialTheme.typography.bodyLarge, color = scheme.onSurfaceVariant)
     }
 }
 

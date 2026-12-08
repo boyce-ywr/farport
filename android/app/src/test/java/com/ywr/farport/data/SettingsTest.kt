@@ -138,4 +138,32 @@ class SettingsTest {
         assertEquals("VNC 不看 RDP 的默认值", "High", unset.effectiveQuality(Protocol.Vnc, rdpDefault = "Low"))
         assertEquals("Medium", RemoteOptions(quality = "Medium").effectiveQuality(Protocol.Vnc))
     }
+
+    @Test fun `恢复默认设置：各项回到出厂值，生物识别锁与引导标记不动`() {
+        val s = reopen()
+        s.theme = ThemeMode.Dark
+        s.language = "en"
+        s.monoFont = MonoFont.Serif
+        s.fontSizeSp = 20f
+        s.scrollbackRows = 200_000
+        s.rdpDefaultQuality = "High"
+        s.proxyType = ProxyType.Socks5
+        s.proxyHost = "127.0.0.1"
+        s.proxyPort = 1080
+        s.proxyBypassLocal = false
+        s.biometricLock = true
+        s.onboardingDone = true
+        s.resetToDefaults()
+        val r = reopen()
+        assertEquals(ThemeMode.System, r.theme)
+        assertEquals("system", r.language)
+        assertEquals(MonoFont.System, r.monoFont)
+        assertEquals(13f, r.fontSizeSp, 0f)
+        assertEquals(50_000, r.scrollbackRows)
+        assertEquals("Low", r.rdpDefaultQuality)
+        assertEquals(ProxyConfig.NONE, r.proxy)
+        assertTrue(r.proxyBypassLocal)
+        assertTrue("生物识别锁连着凭据加密方式，不跟着重置", r.biometricLock)
+        assertTrue(r.onboardingDone)
+    }
 }

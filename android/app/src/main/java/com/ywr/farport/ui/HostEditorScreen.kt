@@ -81,13 +81,15 @@ fun HostEditorScreen(
     onDelete: (HostProfile) -> Unit,
     onCancel: () -> Unit,
     onManageKeys: () -> Unit,
+    /** 新建时预选的类型（从远控页进来就是 VNC / RDP）。 */
+    defaultProtocol: Protocol = Protocol.Ssh,
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    var protocol by remember { mutableStateOf(initial?.protocol ?: Protocol.Ssh) }
+    var protocol by remember { mutableStateOf(initial?.protocol ?: defaultProtocol) }
     var name by remember { mutableStateOf(initial?.name.orEmpty()) }
     var host by remember { mutableStateOf(initial?.host.orEmpty()) }
-    var port by remember { mutableStateOf((initial?.port ?: 22).toString()) }
+    var port by remember { mutableStateOf((initial?.port ?: defaultProtocol.defaultPort).toString()) }
     var user by remember { mutableStateOf(initial?.username.orEmpty()) }
     var auth by remember { mutableStateOf(initial?.auth ?: AuthMethod.Password) }
     var keyId by remember { mutableStateOf(initial?.keyId?.takeIf { id -> keys.any { it.id == id } }) }
