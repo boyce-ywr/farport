@@ -76,6 +76,10 @@ fun TerminalScreen(
     disconnectedArt: @Composable () -> Unit = {},
     /** 非空：状态条上多一个「文件」，打开这台主机的文件抽屉（会话内的文件面板，不和终端抢屏）。 */
     onOpenFiles: (() -> Unit)? = null,
+    /** 会话头的标题（App 按「别名 → 主机名」取好）；null = 用会话自己的名字。程序设的窗口标题（OSC）退到第二行。 */
+    title: String? = null,
+    /** 非空：替换标题前的状态点（App 给「类型图标 + 状态标记」，与会话标签同一个组件）。 */
+    leading: (@Composable () -> Unit)? = null,
 ) {
     val context = LocalContext.current
     val clipboard = remember(context) { context.getSystemService(ClipboardManager::class.java) }
@@ -115,16 +119,22 @@ fun TerminalScreen(
                 SessionState.Idle -> chrome.busy to tx(R.string.term_state_preparing)
                 SessionState.Closed -> chrome.error to tx(R.string.term_state_closed)
             }
-            Box(Modifier.padding(start = 2.dp, end = 6.dp).size(8.dp).clip(CircleShape).background(dot))
+            if (leading != null) {
+                Box(Modifier.padding(start = 2.dp, end = 10.dp)) { leading() }
+            } else {
+                Box(Modifier.padding(start = 2.dp, end = 6.dp).size(8.dp).clip(CircleShape).background(dot))
+            }
+            val osc = controller.title?.takeIf { it.isNotBlank() }
             Column(Modifier.weight(1f)) {
                 Text(
-                    controller.title?.takeIf { it.isNotBlank() } ?: controller.session.displayName,
+                    title ?: osc ?: controller.session.displayName,
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurface,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
                 val latencyText = buildString {
+                    if (title != null && osc != null && osc != title) append(osc).append(" · ")
                     append(label)
                     if (state == SessionState.Connected) {
                         rtt?.let { append(" · RTT $it ms") }
