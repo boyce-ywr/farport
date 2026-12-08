@@ -89,8 +89,9 @@
 
 - 一个 `libwaypoint-rdp.so`（arm64 6.0 MB，组件包 2.4 MB），只依赖系统库
 - **release 默认打进 APK**（D14；arm64-v8a，压缩存放，APK 里约 2.4 MB），装完就能用 RDP，没有额外步骤；so 缺失时 `assembleRelease` 直接失败并提示先跑 `build.sh`
-- 组件包导入只是**覆盖路径**（设置 → RDP 组件 → 导入组件包）：不重装 APK 就换 so；导入的包优先于 APK 自带的，整包 sha256 必须在白名单里；可以一键移除覆盖包
-- debug 包默认不带 so；加 `-Pwaypoint.rdp.bundle=true` 时带 arm64 + x86_64（redroid 联调）
+- 组件包导入只是**覆盖路径**，是设置里的高级功能（设置 → 远控 → 高级「替换内置的 RDP 组件（一般不需要）」）：不重装 APK 就换 so；导入的包优先于 APK 自带的，整包 sha256 必须在白名单里；可以一键移除覆盖包。
+  **连接流程从不弹导入框**：内置 so 直接加载；确实加载失败才提示一次（人话原因：so 缺失 / ABI 不符 / 与当前版本不匹配 / 其它加载错误，dlopen 原文折叠在「详情」里）
+- debug 包默认不带 so；加 `-Pfarport.rdp.bundle=true` 时带 arm64 + x86_64（redroid 联调）
 - 参数用 FreeRDP 自己的命令行解析（`RdpArgs.build`，有单测），密码不进参数表：以 UTF-8 字节单独传入 native、设置后清零
 - 证书：FreeRDP 回调 → `RemotePrompts.confirmCertificate`，按主机配置 id 记指纹（经 SSH 隧道时本地端口每次不同，不能用 FreeRDP 自己按 host:port 的记录）
 - 键盘：可打印字符发 Unicode 键盘事件；按着 Ctrl/Alt/Win 时 ASCII 改发 US 布局扫描码（否则 Ctrl+C 之类快捷键在 Windows 上不生效）；
@@ -104,6 +105,16 @@
    改为把这两个通道编进去（不挂任何设备、声音丢弃），so 增加约 63 KB。
 3. FreeRDP shadow 不收 Unicode 键盘事件，发了会让输入函数返回失败，原先的写法把它当致命错误断开了会话。改为单个输入失败只记日志，并按上面的规则改发扫描码。
 4. WinPR 自带 `JNI_OnLoad`（存 JavaVM）；JNI 层不再自己定义，链接时也不能 `--exclude-libs`（否则它被隐藏、不会被调用）。
+5. **v1.2.0：RDP 在所有设备上都用不了**。并入 Farport 时 `RdpNative` 从 `com.ywr.waypoint.core.rdp` 挪进了 `com.ywr.farport.core.rdp`，
+   而 so 导出的还是 `Java_com_ywr_waypoint_core_rdp_RdpNative_*`：`System.loadLibrary` 成功，第一次调 `nativeVersion()` 抛
+   `UnsatisfiedLinkError: No implementation found`，`RdpLibrary.load()` 把它吞成「没安装」，连接时弹出了导入组件包的框。
+   修法：`RdpNative` 挪回 `com.ywr.waypoint.core.rdp`（so 一个字节没动）；加载失败按原因分类、不再吞报错；
+   防回归：`RdpJniBindingTest`（JVM 单测，对照 C 源码的 JNI 宏与 exports.map）+ `RdpBundledLibraryTest`（设备上真调 `nativeVersion()`）。
+
+> **TODO（下次重建 native 时做，这次不重建）**：把 C 侧 JNI 符号改成 `Java_com_ywr_farport_core_rdp_RdpNative_*`
+> （`waypoint_rdp.c` 的 `JNI` 宏 + `exports.map`），同步把 Kotlin 的 `RdpNative` 挪回 `com.ywr.farport.core.rdp`、改
+> `consumer-rules.pro` / `app/proguard-rules.pro` 的 keep，重编两种 ABI 并更新 `RdpLibrary.KNOWN_PACKS` 的 SHA-256（旧组件包随之失效），
+> 摆脱 waypoint 时代的历史包名。`RdpJniBindingTest` 会在两边没同步时直接失败。
 
 ## 界面（`:feature:remote`）
 
@@ -146,9 +157,9 @@ SSH 隧道联调用 M1 的 sshd（`/usr/sbin/sshd -f ~/.cache/waypoint-rig/sshd_
 ```bash
 ./gradlew :core:vnc:testDebugUnitTest :core:rdp:testDebugUnitTest :feature:remote:testDebugUnitTest :core:ssh:testDebugUnitTest
 third_party/freerdp/build.sh                                        # 产出 so 与组件包
-./gradlew :app:assembleDebug -Pwaypoint.rdp.bundle=true             # 联调包（含 x86_64 的 RDP so）
+./gradlew :app:assembleDebug -Pfarport.rdp.bundle=true             # 联调包（含 x86_64 的 RDP so）
 ./gradlew :app:assembleRelease                                      # 默认含 arm64 RDP so
-./gradlew :app:assembleRelease -Pwaypoint.rdp.bundle=false          # 只为量「不含 RDP」的体积
+./gradlew :app:assembleRelease -Pfarport.rdp.bundle=false          # 只为量「不含 RDP」的体积
 ```
 
 ### 单测（全部离线）
@@ -165,7 +176,7 @@ third_party/freerdp/build.sh                                        # 产出 so 
 | 项目 | 结果 | 红线 / 说明 |
 | --- | --- | --- |
 | **release APK（默认，含 arm64 RDP so）** | **5,126,670 B** | ≤ 15 MB ✅ |
-| release APK（`-Pwaypoint.rdp.bundle=false`，不含 RDP） | 2,720,064 B（M2 2,685,028） | 只用于对比 |
+| release APK（`-Pfarport.rdp.bundle=false`，不含 RDP） | 2,720,064 B（M2 2,685,028） | 只用于对比 |
 | 对比：so 不压缩存放（AGP 默认） | 8,778,090 B | 已改为压缩存放 |
 | RDP 组件包（覆盖用） | arm64 2,406,702 B / x86_64 2,641,928 B | 可选 |
 | 冷启动（release，`am start -W`，5 次） | 281–293 ms | ≤ 700 ms |

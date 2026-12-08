@@ -25,7 +25,7 @@
 评估过但**没有引入**的：Media3(ExoPlayer) —— 实测会再加 904,501 B（+0.86 MB），理由见 `docs/m2-files.md`。
 
 **M3 体积影响**（release，arm64，R8 + 资源压缩，未签名）：M2 2,685,028 B → M3 **5,126,670 B**（默认含 RDP so），+2,441,642 B。
-其中 RDP 原生库（FreeRDP + OpenSSL + JNI，解压后 6,020,296 B）压缩存放约占 2.4 MB；`-Pwaypoint.rdp.bundle=false` 不带 so 时为 2,720,064 B。
+其中 RDP 原生库（FreeRDP + OpenSSL + JNI，解压后 6,020,296 B）压缩存放约占 2.4 MB；`-Pfarport.rdp.bundle=false` 不带 so 时为 2,720,064 B。
 自有代码包含 `:core:vnc`（自写 RFB、DES、ARD）、`:core:rdp`（Kotlin 侧）、`:feature:remote` 与 App 接入；**没有新增任何 Java/Kotlin 依赖**。
 
 **M4 体积影响**（release，arm64，R8 + 资源压缩，未签名）：合并 ARD 修复后的 master 5,127,482 B → M4 **5,094,763 B**，**−32,719 B**。

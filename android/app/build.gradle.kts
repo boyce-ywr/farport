@@ -14,6 +14,7 @@ android {
         targetSdk = 36
         versionCode = 120
         versionName = "1.2.0"
+        testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
 
         // 只带我们自己有的两种语言：依赖库（AndroidX）里其它几十种语言的字符串不进包
         androidResources.localeFilters += listOf("en", "zh")
@@ -116,6 +117,9 @@ dependencies {
 
     testImplementation(project(":testing"))
     testImplementation("junit:junit:4.13.2")
+    // 设备上的防回归：内置 so 加载后 JNI 方法真的能调到（connectedDebugAndroidTest，见 RdpBundledLibraryTest）
+    androidTestImplementation("androidx.test:runner:1.6.2")
+    androidTestImplementation("androidx.test.ext:junit:1.2.1")
 }
 // release 要带 RDP 时，先确认 so 已经编好（否则 R8/打包都会成功，但装上去 RDP 用不了）
 if (providers.gradleProperty("farport.rdp.bundle").orNull != "false") {

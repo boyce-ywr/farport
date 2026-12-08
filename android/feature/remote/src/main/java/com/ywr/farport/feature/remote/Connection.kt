@@ -143,6 +143,9 @@ enum class FailureKind(private val titleRes: Int, private val nextRes: Int, priv
     Unsupported(R.string.remote_fail_unsupported, R.string.remote_fail_unsupported_next),
     NetworkLost(R.string.remote_fail_network_lost, R.string.remote_fail_network_lost_next),
     MissingComponent(R.string.remote_fail_missing_component, R.string.remote_fail_missing_component_next),
+
+    /** so 在、但 JNI 接口和应用对不上（v1.2.0 的情形）：只能升级应用，导入组件包帮不上。 */
+    OutdatedComponent(R.string.remote_fail_outdated_component, R.string.remote_fail_outdated_component_next),
     Cancelled(R.string.remote_fail_cancelled, R.string.remote_fail_cancelled_next),
     Refused(R.string.remote_fail_refused, R.string.remote_fail_refused_next),
     Other(R.string.remote_fail_other, R.string.remote_fail_other_next),
@@ -152,7 +155,7 @@ enum class FailureKind(private val titleRes: Int, private val nextRes: Int, priv
     val nextStep: String get() = tx(nextRes) + if (tunnelHint) tx(R.string.remote_fail_tunnel_hint) else ""
 
     /** 认证类失败不自动重连（密码错再试只会被服务端锁）。 */
-    val retryable: Boolean get() = this !in setOf(WrongPassword, ArdRejected, TooManyAttempts, AccountProblem, CertUntrusted, Unsupported, MissingComponent, Cancelled, Refused)
+    val retryable: Boolean get() = this !in setOf(WrongPassword, ArdRejected, TooManyAttempts, AccountProblem, CertUntrusted, Unsupported, MissingComponent, OutdatedComponent, Cancelled, Refused)
 }
 
 /** 一次失败：类别 + 原始原因（协议层给的那句话）。 */

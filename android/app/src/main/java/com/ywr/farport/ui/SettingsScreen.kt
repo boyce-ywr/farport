@@ -301,11 +301,13 @@ fun SettingsScreen(
             }
             SettingItem.RdpComponent -> {
                 val library = app.sessions.rdpLibrary
+                // 高级功能：正常连接 RDP 用的是 APK 内置的 so，用户不需要来这里
                 ListCard(onClick = onRdpComponent) {
                     Column(Modifier.weight(1f).padding(vertical = 4.dp)) {
-                        Text(tx(R.string.rdp_component), style = MaterialTheme.typography.bodyMedium, color = scheme.onSurface)
+                        Text(tx(R.string.settings_advanced), style = MaterialTheme.typography.labelSmall, color = scheme.onSurfaceVariant)
+                        Text(tx(R.string.rdp_replace_component), style = MaterialTheme.typography.bodyMedium, color = scheme.onSurface)
                         Text(
-                            "FreeRDP ${RdpLibrary.FREERDP_VERSION} · ${library.abi} · " + tx(R.string.settings_rdp_component_manage),
+                            "FreeRDP ${RdpLibrary.FREERDP_VERSION} · ${library.abi} · " + rdpStatusText(library),
                             style = MaterialTheme.typography.bodySmall, color = scheme.onSurfaceVariant,
                         )
                     }

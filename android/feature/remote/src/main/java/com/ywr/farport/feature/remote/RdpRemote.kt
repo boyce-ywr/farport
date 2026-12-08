@@ -159,10 +159,10 @@ class RdpRemote(
             clock.begin()
             val st = library.load()
             if (st !is RdpLibrary.Status.Ready) {
-                _state.value = RemoteState.Disconnected(
-                    if (st is RdpLibrary.Status.Failed) Failure(FailureKind.Other, st.reason)
-                    else Failure(FailureKind.MissingComponent, tx(R.string.remote_rdp_not_bundled)),
-                )
+                // load() 只会返回 Ready / Failed：失败时给人话原因（dlopen 原文在 WpLog 里）；不再把「没加载过」当成「要用户导入」
+                val f = st as? RdpLibrary.Status.Failed
+                val kind = if (f?.problem == RdpLibrary.Problem.Incompatible) FailureKind.OutdatedComponent else FailureKind.MissingComponent
+                _state.value = RemoteState.Disconnected(Failure(kind, f?.reason ?: tx(R.string.remote_fail_missing_component)))
                 return
             }
             session?.close()

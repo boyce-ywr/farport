@@ -27,7 +27,10 @@
     <string name="rdp_replaced_by_another_connection">Replaced by another connection</string>
     <string name="rdp_signed_out_on_the_remote_side">Signed out on the remote side</string>
     <string name="rdp_connection_lost_error_0x">Connection lost (error 0x%1$s)</string>
-    <string name="rdp_failed_to_load_the_rdp_component">Failed to load the RDP component: %1$s</string>
+    <string name="rdp_problem_missing">This build doesn\'t include the RDP component for %1$s.</string>
+    <string name="rdp_problem_abi">The bundled RDP component doesn\'t match this device\'s CPU (%1$s).</string>
+    <string name="rdp_problem_incompatible">The RDP component doesn\'t match this version of the app. Please update the app.</string>
+    <string name="rdp_problem_load_error">Android refused to load the RDP component (native library error).</string>
     <string name="rdp_the_component_pack_is_too_large">The component pack is too large</string>
     <string name="rdp_unknown_component_pack_sha_256_refusing">Unknown component pack (SHA-256 %1$s); refusing to install it for safety</string>
     <string name="rdp_this_pack_is_for_but_this">This pack is for %1$s, but this device needs %2$s</string>
@@ -36,7 +39,6 @@
     <string name="rdp_source_apk">bundled in APK</string>
     <string name="rdp_source_pack">imported pack</string>
     <string name="rdp_not_connected">Not connected</string>
-    <string name="rdp_the_rdp_component_isn_t_installed">The RDP component isn\'t installed</string>
     <string name="rdp_connecting_to">Connecting to %1$s:%2$s</string>
     <string name="rdp_rdp_initialisation_failed">RDP initialisation failed</string>
     <string name="rdp_invalid_connection_parameters">Invalid connection parameters (%1$s)</string>

@@ -274,7 +274,8 @@ internal fun FailureCard(
     chrome: RemoteChrome,
     onRetry: () -> Unit,
     onEdit: (() -> Unit)?,
-    onInstall: (() -> Unit)?,
+    /** 「RDP 组件不可用」时去设置（远控 › 高级）的入口；连接流程本身从不打开导入框。 */
+    onOpenRdpSettings: (() -> Unit)?,
     onClose: () -> Unit,
     art: @Composable () -> Unit = {},
     modifier: Modifier,
@@ -286,8 +287,8 @@ internal fun FailureCard(
             Text(f.reason, color = MaterialTheme.colorScheme.onSurface, style = MaterialTheme.typography.bodyMedium)
             Text(tx(R.string.remote_next_step, f.kind.nextStep), color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
             Row(Modifier.horizontalScroll(rememberScrollState())) {
-                if (onInstall != null) Action(tx(R.string.remote_import_rdp_component), emphasized = true, onClick = onInstall)
-                if (f.kind != FailureKind.MissingComponent) Action(tx(R.string.remote_retry), emphasized = true, onClick = onRetry)
+                if (onOpenRdpSettings != null) Action(tx(R.string.remote_import_rdp_component), emphasized = true, onClick = onOpenRdpSettings)
+                if (f.kind != FailureKind.MissingComponent && f.kind != FailureKind.OutdatedComponent) Action(tx(R.string.remote_retry), emphasized = true, onClick = onRetry)
                 if (onEdit != null) Action(tx(R.string.remote_edit_connection), onClick = onEdit)
                 Action(tx(R.string.remote_close_session), onClick = onClose)
             }
