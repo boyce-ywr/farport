@@ -4,6 +4,7 @@ import androidx.compose.ui.graphics.Color
 import com.ywr.farport.core.session.SessionState
 import com.ywr.farport.feature.remote.RemoteState
 import com.ywr.farport.feature.terminal.TerminalChromeColors
+import com.ywr.farport.session.SessionRoster
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -122,5 +123,16 @@ class TabModelTest {
         assertEquals(listOf(TabMenu.Close), TabMenus.items(SessionKind.Terminal, SessionStatus.Connected, hasHost = false, sessionCount = 1))
         // 文件位置只有关闭
         assertEquals(listOf(TabMenu.Close), TabMenus.items(SessionKind.Files, SessionStatus.Idle, hasHost = true, sessionCount = 5))
+    }
+
+    @Test fun `面板排序用的名次来自会话名册：切过去就变成最近，关掉的没有名次`() {
+        val roster = SessionRoster<String> { it }
+        listOf("a", "b", "c").forEach(roster::add)
+        roster.touch("a")
+        val items = listOf("a", "b", "c").mapIndexed { i, id -> PanelItem(id, SessionKind.Terminal, roster.recency(id), i) }
+        assertEquals(listOf("a", "c", "b"), SessionPanel.groups(items).single().items.map { it.id })
+        roster.remove("c")
+        assertNull(roster.recency("c"))
+        assertNull(roster.recency("never"))
     }
 }

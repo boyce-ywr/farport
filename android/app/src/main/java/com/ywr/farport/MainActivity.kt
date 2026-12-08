@@ -7,6 +7,8 @@ import android.content.pm.PackageManager
 import android.graphics.Color
 import android.net.Uri
 import android.os.Build
+import android.content.ClipboardManager
+import android.content.ClipData
 import android.os.Bundle
 import android.os.SystemClock
 import android.provider.DocumentsContract
@@ -67,6 +69,7 @@ import com.ywr.farport.core.rdp.RdpLibrary
 import com.ywr.farport.data.HostProfile
 import com.ywr.farport.data.Protocol
 import com.ywr.farport.data.ThemeMode
+import com.ywr.farport.feature.files.FileTab
 import com.ywr.farport.feature.files.StorageAccess
 import com.ywr.farport.feature.files.inAppTextMenu
 import com.ywr.farport.feature.remote.RemoteChrome
@@ -82,7 +85,17 @@ import com.ywr.farport.ui.KeysScreen
 import com.ywr.farport.ui.LicensesScreen
 import com.ywr.farport.ui.OnboardingScreen
 import com.ywr.farport.ui.RdpInstallDialog
-import com.ywr.farport.ui.SessionTabs
+import com.ywr.farport.ui.tabs.AllSessionsSheet
+import com.ywr.farport.ui.tabs.KindIcon
+import com.ywr.farport.ui.tabs.SessionFrame
+import com.ywr.farport.ui.tabs.SessionKind
+import com.ywr.farport.ui.tabs.SessionLabels
+import com.ywr.farport.ui.tabs.SessionStatus
+import com.ywr.farport.ui.tabs.TabActions
+import com.ywr.farport.ui.tabs.TabItem
+import com.ywr.farport.ui.tabs.TabMenu
+import com.ywr.farport.ui.tabs.hostAddress
+import com.ywr.farport.ui.tabs.sessionTabItems
 import com.ywr.farport.ui.SettingsScreen
 import com.ywr.farport.ui.shell.CloseGuard
 import com.ywr.farport.ui.shell.FileLocations
@@ -191,6 +204,8 @@ private fun FarportRoot(app: FarportApp, onRecreate: () -> Unit) {
     var drawer by rememberSaveable { mutableStateOf<String?>(null) }
     var dialog by remember { mutableStateOf<RootDialog?>(null) }
     val closeGuard = remember { CloseGuard() }
+    // 「全部会话」面板开着没有
+    var allSessions by remember { mutableStateOf(false) }
     val settingsScroll = rememberLazyListState()
     var hasStorage by remember { mutableStateOf(StorageAccess.hasAllFilesAccess(context)) }
     var trees by remember { mutableStateOf(grantedTrees(context)) }
@@ -299,6 +314,64 @@ private fun FarportRoot(app: FarportApp, onRecreate: () -> Unit) {
         shell.filesLocation = key
         showLocation(key)
     }
+
+    /** 关掉文件页的一个位置标签（文件页标签栏与「全部会话」面板共用）。 */
+    fun closeLocation(tab: FileTab) {
+        app.files.close(tab)
+        if (FileLocations.backendId(shell.filesLocation, hosts) == tab.backend.id) {
+            shell.filesLocation = app.files.active?.let { FileLocations.keyOf(it.backend.id, hosts, trees) } ?: FileLocations.LOCAL
+        }
+    }
+
+    /** 一串会话依次关（「关闭其他」「关闭已断开的」）：正看着的那个放最后关，免得先切到下一个、又被 [CloseGuard] 当成连点挡掉。 */
+    fun closeSessions(ids: List<String>) {
+        val current = (screen as? Screen.Session)?.sessionId
+        ids.sortedBy { it == current }.forEach(::closeSession)
+    }
+
+    fun fileTabFor(item: TabItem): FileTab? = app.files.tabs.firstOrNull { FILE_ITEM_PREFIX + it.backend.id == item.id }
+
+    /**
+     * 会话标签（标签条、左栏、「全部会话」面板）的回调。关闭一律走 [closeSession]（只关这一个、切到最近用过的另一个、
+     * 一个不剩回列表页），文件位置走 [closeLocation]；这里不另做落脚判断。
+     */
+    val tabActions = TabActions(
+        onSelect = { item ->
+            allSessions = false
+            if (item.kind == SessionKind.Files) {
+                fileTabFor(item)?.let { t ->
+                    FileLocations.keyOf(t.backend.id, hosts, trees)?.let(::selectLocation)
+                    shell.pillar = Pillar.Files
+                    screen = Screen.Main
+                }
+            } else {
+                sessions.get(item.id)?.let(::open)
+            }
+        },
+        onClose = { item -> if (item.kind == SessionKind.Files) fileTabFor(item)?.let(::closeLocation) else closeSession(item.id) },
+        onMenu = { item, m ->
+            val s = sessions.get(item.id)
+            when (m) {
+                TabMenu.Reconnect -> when (s) {
+                    is ActiveSession.Terminal -> s.controller.reconnect()
+                    is ActiveSession.Remote -> s.desktop.reconnect()
+                    null -> {}
+                }
+                TabMenu.EditConnection -> s?.hostId?.let {
+                    allSessions = false
+                    screen = Screen.EditHost(it, returnTo = screen)
+                }
+                TabMenu.CopyAddress -> s?.hostId?.let(app.hosts::get)?.let { h ->
+                    context.getSystemService(ClipboardManager::class.java)?.setPrimaryClip(ClipData.newPlainText("address", hostAddress(h)))
+                    // Android 13 起系统自己会提示「已复制」，不再叠一个
+                    if (Build.VERSION.SDK_INT < 33) Toast.makeText(context, tx(R.string.tabs_address_copied), Toast.LENGTH_SHORT).show()
+                }
+                TabMenu.CloseOthers -> closeSessions(sessions.sessions.map { it.id }.filter { it != item.id })
+                TabMenu.Close -> if (item.kind == SessionKind.Files) fileTabFor(item)?.let(::closeLocation) else closeSession(item.id)
+            }
+        },
+        onAll = { allSessions = true },
+    )
 
     fun browseFiles(host: HostProfile) {
         selectLocation(FileLocations.sftp(host))
@@ -490,12 +563,7 @@ private fun FarportRoot(app: FarportApp, onRecreate: () -> Unit) {
                             trees = trees,
                             hasStorage = hasStorage,
                             onSelect = ::selectLocation,
-                            onCloseLocation = { tab ->
-                                app.files.close(tab)
-                                if (FileLocations.backendId(shell.filesLocation, hosts) == tab.backend.id) {
-                                    shell.filesLocation = app.files.active?.let { FileLocations.keyOf(it.backend.id, hosts, trees) } ?: FileLocations.LOCAL
-                                }
-                            },
+                            onCloseLocation = ::closeLocation,
                             onGrantFolder = { runCatching { pickTree.launch(null) } },
                             onStorageGranted = {
                                 hasStorage = StorageAccess.hasAllFilesAccess(context)
@@ -605,8 +673,9 @@ private fun FarportRoot(app: FarportApp, onRecreate: () -> Unit) {
                             active.hostId == null && hasStorage -> FileLocations.LOCAL
                             else -> null
                         }
-                        Column(inset) {
-                            SessionTabs(sessions.sessions, activeSessionId = active.id, onSession = ::open)
+                        val tabItems = sessionTabItems(sessions.sessions, app.hosts::get)
+                        val me = tabItems.firstOrNull { it.id == active.id }
+                        SessionFrame(tabItems, activeId = active.id, actions = tabActions, modifier = inset) { body ->
                             TerminalScreen(
                                 controller = active.controller,
                                 input = active.input,
@@ -621,7 +690,11 @@ private fun FarportRoot(app: FarportApp, onRecreate: () -> Unit) {
                                 onBack = { if (!drawerBack()) screen = Screen.Main },
                                 onCloseSession = { closeSession(active.id) },
                                 onOpenFiles = filesKey?.let { key -> { if (showLocation(key)) drawer = key } },
-                                modifier = Modifier.weight(1f),
+                                title = me?.name,
+                                leading = me?.let { t ->
+                                    { KindIcon(t.kind, t.status, MaterialTheme.colorScheme.onSurface, MaterialTheme.colorScheme.surface) }
+                                },
+                                modifier = body,
                             )
                         }
                     }
@@ -698,6 +771,35 @@ private fun FarportRoot(app: FarportApp, onRecreate: () -> Unit) {
         }
     }
 
+    if (allSessions) {
+        val sessionItems = sessionTabItems(sessions.sessions, app.hosts::get)
+        // 文件组：文件页开着的 SFTP 位置（和底栏「文件」的计数同一口径）
+        val fileItems = fileTabs.filter { it.backend is SftpBackend }.map { t ->
+            val h = FileLocations.keyOf(t.backend.id, hosts, trees)?.removePrefix("sftp:")?.let(app.hosts::get)
+            TabItem(
+                id = FILE_ITEM_PREFIX + t.backend.id,
+                kind = SessionKind.Files,
+                name = SessionLabels.base(h?.name, h?.host, t.backend.displayName),
+                status = SessionStatus.Idle,
+                statusText = "SFTP · " + t.path,
+                address = h?.let(::hostAddress),
+                hasHost = h != null,
+            )
+        }
+        AllSessionsSheet(
+            items = sessionItems + fileItems,
+            activeId = (screen as? Screen.Session)?.sessionId,
+            recency = sessions::recency,
+            actions = tabActions,
+            onNew = {
+                allSessions = false
+                screen = Screen.Main
+            },
+            onCloseDisconnected = { list -> closeSessions(list.map { it.id }) },
+            onDismiss = { allSessions = false },
+        )
+    }
+
     InteractionPrompts(sessions.interaction)
 }
 
@@ -734,3 +836,6 @@ private fun PasswordFixDialog(host: HostProfile, onSave: (String) -> Unit, onAsk
         dismissButton = { TextButton(onAskLater) { Text(tx(R.string.shell_ask_when_connecting)) } },
     )
 }
+
+/** 「全部会话」面板里文件位置的 id 前缀（后面接文件后端 id），和会话 id（UUID）不会撞。 */
+private const val FILE_ITEM_PREFIX = "files:"

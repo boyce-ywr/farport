@@ -35,6 +35,9 @@ class SessionRoster<S : Any>(private val idOf: (S) -> String) {
         recent += id
     }
 
+    /** [id] 用过的先后名次：越大越近；没开着 / 没记过为 null（「全部会话」面板按它排序）。 */
+    fun recency(id: String): Int? = recent.indexOf(id).takeIf { it >= 0 }
+
     /** [among] 这些会话里最近用过的那个（列表页「回到它」用）。 */
     fun latest(among: (S) -> Boolean = { true }): S? {
         for (i in recent.indices.reversed()) {
