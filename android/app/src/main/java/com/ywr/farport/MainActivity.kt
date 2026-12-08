@@ -62,6 +62,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
 import com.ywr.farport.core.base.WpLog
 import com.ywr.farport.core.base.tx
+import com.ywr.farport.core.session.SessionState
 import com.ywr.farport.core.creds.putString
 import com.ywr.farport.core.files.LocalBackend
 import com.ywr.farport.core.files.SftpBackend
@@ -114,6 +115,13 @@ import com.ywr.farport.ui.shell.Screen
 import com.ywr.farport.ui.shell.ShellActions
 import com.ywr.farport.ui.shell.ShellUiState
 import com.ywr.farport.ui.shell.TerminalPage
+import com.ywr.farport.ui.shell.MuxDisconnectedNote
+import com.ywr.farport.ui.shell.MuxFlow
+import com.ywr.farport.ui.shell.MuxFlowDialog
+import com.ywr.farport.ui.shell.MuxHost
+import com.ywr.farport.ui.shell.MuxSessionsScreen
+import com.ywr.farport.core.mux.MuxException
+import com.ywr.farport.core.mux.MuxKind
 import com.ywr.farport.ui.theme.FarportTheme
 import com.ywr.farport.ui.theme.MonoFamily
 import com.ywr.farport.ui.theme.WpTheme
@@ -134,6 +142,9 @@ private sealed interface RootDialog {
 
     /** 打开 RDP 主机前发现没存密码：就地输一次。 */
     data class PasswordFix(val hostId: String) : RootDialog
+
+    /** 接入远端的 tmux / herdr 会话：连接时进入（零 / 一 / 多个会话）或「继续上次」。 */
+    data class Mux(val hostId: String, val flow: MuxFlow) : RootDialog
 }
 
 class MainActivity : ComponentActivity() {
@@ -223,6 +234,8 @@ private fun FarportRoot(app: FarportApp, onRecreate: () -> Unit) {
     var missingPassword by remember { mutableStateOf<Set<String>>(emptySet()) }
     val sessions = app.sessions
     val hosts = app.hosts.hosts
+    // 「接着上次」的记忆变了（接入、改名、结束）就重绘：主机行的「继续 <名>」、会话页的「上次」
+    @Suppress("UNUSED_VARIABLE") val muxVersion = app.muxVersion.intValue
 
     LaunchedEffect(hosts.toList(), credsTick) {
         val rdp = hosts.filter { it.protocol == Protocol.Rdp }
@@ -408,10 +421,51 @@ private fun FarportRoot(app: FarportApp, onRecreate: () -> Unit) {
     }
 
     /**
+     * 接入 [host] 上的 tmux / herdr 会话 [name]（会话页、连接时进入、继续上次都走这里），并记成这台主机「上次的会话」。
+     * 同一个会话已经开着终端（且没断）就切回去，不重复开；[detachOthers]（tmux `-d`）总是新开。
+     */
+    fun attachMux(host: HostProfile, kind: MuxKind, name: String, create: Boolean, detachOthers: Boolean) {
+        val existing = sessions.muxTerminal(host.id, kind, name)
+        if (existing != null && !detachOthers && existing.controller.session.state.value !is SessionState.Disconnected) {
+            open(existing)
+            return
+        }
+        app.usage.markUsed(host.id)
+        try {
+            val s = sessions.openMux(host, kind, name, create, detachOthers)
+            app.mux.remember(host.id, kind, name)
+            open(s)
+        } catch (e: IllegalArgumentException) {
+            dialog = RootDialog.Failed(e.message ?: tx(R.string.can_t_connect))
+        } catch (e: MuxException) {
+            dialog = RootDialog.Failed(e.message ?: tx(R.string.can_t_connect))
+        }
+    }
+
+    fun muxHost(host: HostProfile) = MuxHost(
+        host = host,
+        service = { kind -> sessions.muxService(host, kind) },
+        attach = { kind, name, create, detach -> attachMux(host, kind, name, create, detach) },
+        plainShell = { startSession(host) },
+        renamed = { kind, from, to ->
+            sessions.muxRenamed(host.id, kind, from, to)
+            app.mux.renamed(host.id, kind, from, to)
+        },
+        ended = { kind, name -> app.mux.ended(host.id, kind, name) },
+    )
+
+    /**
      * 点主机的主动作。RDP 打开前先加载内置组件（so 已经在 APK 里，用户不用做任何事）、查有没有存密码：
      * 没存密码 → 输密码框（存下 / 这次连接时再输）；组件确实加载失败 → 提示一次原因（不弹导入框，见 [RdpPreflight]）。
      */
     fun connect(host: HostProfile) {
+        // 这台主机设了「连接时进入 tmux / herdr」：先读会话再决定（零个先问、一个直接进、多个让选）
+        if (host.protocol == Protocol.Ssh) {
+            app.mux.entry(host.id)?.let { kind ->
+                dialog = RootDialog.Mux(host.id, MuxFlow.Entry(kind))
+                return
+            }
+        }
         if (host.protocol != Protocol.Rdp) return startSession(host)
         scope.launch {
             val (status, hasPassword) = withContext(Dispatchers.IO) {
@@ -439,6 +493,7 @@ private fun FarportRoot(app: FarportApp, onRecreate: () -> Unit) {
         if (shell.filesLocation == FileLocations.sftp(h)) shell.filesLocation = FileLocations.LOCAL
         app.hosts.delete(h.id)
         app.usage.forget(h.id)
+        app.mux.forgetHost(h.id)
         sessions.forgetHost(h.id)
         Thread {
             listOf(h.passwordCredId, h.keyCredId, h.keyPassphraseCredId).forEach(app.creds::delete)
@@ -519,6 +574,9 @@ private fun FarportRoot(app: FarportApp, onRecreate: () -> Unit) {
         wake = { app.wake.wake(it) },
         cancelWake = { app.wake.cancel(it.id) },
         dismissWake = { app.wake.dismiss(it.id) },
+        muxSessions = { screen = Screen.MuxSessions(it.id) },
+        resumeMux = { h -> app.mux.last(h.id)?.let { m -> dialog = RootDialog.Mux(h.id, MuxFlow.Resume(m)) } },
+        lastMux = { h -> app.mux.last(h.id) },
         hostLibrary = { screen = Screen.HostLibrary },
         keys = { screen = Screen.Keys(Screen.Main) },
         settings = { screen = Screen.Settings },
@@ -599,6 +657,20 @@ private fun FarportRoot(app: FarportApp, onRecreate: () -> Unit) {
                     Pillar.Files to sftpCount,
                 ),
             )
+        }
+        is Screen.MuxSessions -> Box(inset) {
+            val host = app.hosts.get(s.hostId)
+            if (host == null) {
+                LaunchedEffect(s) { screen = Screen.Main }
+            } else {
+                MuxSessionsScreen(
+                    mux = muxHost(host),
+                    last = app.mux.last(host.id),
+                    entry = app.mux.entry(host.id),
+                    onEntry = { app.mux.setEntry(host.id, it) },
+                    onBack = { screen = Screen.Main },
+                )
+            }
         }
         Screen.HostLibrary -> Box(inset) {
             HostLibraryScreen(hosts = hosts, usage = app.usage, actions = actions, onBack = { screen = Screen.Main })
@@ -708,6 +780,20 @@ private fun FarportRoot(app: FarportApp, onRecreate: () -> Unit) {
                                 leading = me?.let { t ->
                                     { KindIcon(t.kind, t.status, MaterialTheme.colorScheme.onSurface, MaterialTheme.colorScheme.surface) }
                                 },
+                                disconnectedExtra = active.mux?.let { m ->
+                                    host?.let { h ->
+                                        {
+                                            // 每次断开重新看一眼（key：断线状态对象）
+                                            key(active.controller.session.state.value) {
+                                                MuxDisconnectedNote(
+                                                    mux = muxHost(h), kind = m.kind, name = m.session,
+                                                    onRecreated = { active.controller.reconnect() },
+                                                    onSessions = { screen = Screen.MuxSessions(h.id) },
+                                                )
+                                            }
+                                        }
+                                    }
+                                },
                                 modifier = body,
                             )
                         }
@@ -755,6 +841,21 @@ private fun FarportRoot(app: FarportApp, onRecreate: () -> Unit) {
             onOpenSettings = ::openRdpSettings,
             onDismiss = { dialog = null },
         )
+        is RootDialog.Mux -> {
+            val host = app.hosts.get(d.hostId)
+            if (host == null) {
+                dialog = null
+            } else {
+                MuxFlowDialog(
+                    flow = d.flow,
+                    mux = muxHost(host),
+                    last = app.mux.last(host.id),
+                    onSessions = { screen = Screen.MuxSessions(host.id) },
+                    // 只关自己这一个：接入失败时 attachMux 可能已经换成了「连不上」的对话框
+                    onDismiss = { if (dialog == d) dialog = null },
+                )
+            }
+        }
         is RootDialog.PasswordFix -> {
             val host = app.hosts.get(d.hostId)
             if (host == null) {

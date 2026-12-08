@@ -37,7 +37,9 @@ fun sessionTabItems(sessions: List<ActiveSession>, hostOf: (String) -> HostProfi
             TabItem(
                 id = s.id,
                 kind = kind,
-                name = SessionLabels.base(host?.name, host?.host, tx(R.string.local_shell), fallback),
+                // 接在 tmux / herdr 会话上的终端：名字后面带会话名（「devbox · work」），同一台机器的几个会话分得清
+                name = SessionLabels.base(host?.name, host?.host, tx(R.string.local_shell), fallback) +
+                    ((s as? ActiveSession.Terminal)?.mux?.let { " · " + it.session }.orEmpty()),
                 status = status,
                 statusText = text,
                 address = host?.let { h ->

@@ -163,3 +163,18 @@ owner 评价 v1 的交互「太 low、功能堆在一起」，明确要求「文
 Waypoint 已用 `git subtree` 并入 `farport`（`android/`），全部历史可查（抽查 M1–v1.0.0 的关键提交都在），因此旧私有仓 `boyce-ywr/waypoint` **已归档（archived，只读）**，不再接受推送，避免两边继续分叉。
 v1.0.0 的发布说明留档在 `docs/waypoint-v1.0.0-release-notes.md`；v1.0.0 的 APK 是改名前（包名 `com.ywr.waypoint`）的产物，不再单独发布，后续以 Farport 的 release 为准。
 若确实要物理删除该仓库，需要给 `gh` 加 `delete_repo` 权限后执行（所有权在 owner 手上）。
+
+## D21 远端会话：tmux / herdr（照 macOS 版语义）
+
+背景：macOS 版能「接着上次的工作」——列出并接入远端的 tmux / Zellij / herdr 会话；安卓版没有。owner 问「怎么没有支持 tmux 和 herdr」。
+
+决定：
+- 新模块 `:core:mux`：能力探测、列会话、新建 / 接入 / 结束 / 重命名的命令与输出解析、「上次的会话」记忆与失效回退。纯 Kotlin，远端命令由调用方注入（App 用 `SshConnection.exec`），与 `:core:wol` 同一做法，解析与决策都能离线单测。语义照 `Sources/WorkbenchCore/Multiplexer.swift`：会话名限 ASCII 字母数字 `.` `_` `-`、1–64 字符（tmux 另外不许 `.`，它会悄悄换成 `_`）；herdr 没有后台创建 → 在终端里 `herdr --session` 创建；herdr 已停止的会话只能恢复 / 改名 / 删除，`default` 不能改名。
+- 接入 = 在共享 SSH 连接上开**带 PTY 的 exec 通道**跑接入命令（等同 `ssh -t host tmux attach`），不往登录 shell 里敲命令。为此 `SshShellSession` 加了一个可选的 `command`（每次连接 / 重连现取，默认 null = 原来的登录 shell）；`core/ssh` 的地址校验与跳板逻辑没动。
+- 断开 / 关标签只是这个客户端离开，**不结束会话**；重连再跑同一条命令回到同一会话。会话在 App 里改名后，开着的终端跟着改（重连接新名字）。
+- tmux 默认共享接入（`attach -t =名`，`=` 精确匹配，不会前缀匹配到别的会话）；「接入并断开其它客户端」才用 `-d`。
+- 交互照 macOS「连接时进入」：每台主机可选「点这台主机时：普通终端 / tmux / herdr」（存在 App 本地 `mux.tsv`，不改 `HostProfile`）；没有会话先问要不要新建，一个直接进，多个让选；「普通 shell」与菜单里的「新窗口」仍是普通 shell。
+- 「接着上次」：每台主机记上次接入的会话名（只记名字与时间）。主机行给「继续 <名>」；会话没了给「新建同名并接入 / 会话列表」，不静默新建。
+- 没装 tmux / herdr 只在会话页说明并给安装办法（herdr 指向 https://herdr.dev），普通 shell 照常，不弹错误框。
+
+不做：Zellij（macOS 有，安卓暂不接）、tmux 窗格列表 / 分屏操作、会话手动排序。实现与验证证据见 `docs/mux.md`。

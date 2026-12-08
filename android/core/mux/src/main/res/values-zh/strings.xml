@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="mux_name_rule">%1$s 会话名称限 1–64 个英文字母、数字、点、下划线或连字符，且不能以点或连字符开头。</string>
+    <string name="mux_name_rule_tmux">%1$s 会话名称限 1–64 个英文字母、数字、下划线或连字符（不能含点），且不能以连字符开头。</string>
+    <string name="mux_missing">这台机器没有安装 %1$s。</string>
+    <string name="mux_outdated">%1$s 版本过低（%2$s），需要 %3$s 或更高版本。</string>
+    <string name="mux_create_in_terminal">%1$s 需在终端中创建会话。</string>
+    <string name="mux_name_taken">已存在名为「%1$s」的会话，请换一个名称。</string>
+    <string name="mux_session_gone">%1$s 会话「%2$s」已不存在。</string>
+    <string name="mux_attach_gone">Farport：%1$s 会话「%2$s」已不存在。</string>
+    <string name="mux_list_not_updated">%1$s 会话列表还没更新为新名称，请刷新后确认。</string>
+    <string name="mux_still_running">%1$s 会话仍在运行，请刷新后确认。</string>
+    <string name="mux_still_exists">%1$s 会话仍然存在，请刷新后确认。</string>
+    <string name="mux_herdr_rename_running">herdr 只能重命名已停止的会话，请先停止会话。</string>
+    <string name="mux_herdr_rename_default">herdr 的 default 会话不能重命名。</string>
+    <string name="mux_herdr_rename_version">重命名只在 herdr 0.9.x 上验证过，未改动会话。</string>
+    <string name="mux_exit_code">退出码 %1$s</string>
+    <string name="mux_command_failed">%1$s：%2$s</string>
+</resources>

@@ -43,6 +43,12 @@ import com.ywr.farport.feature.remote.VncSecrets
 import android.os.Build
 import com.ywr.farport.core.base.NetRoute
 import com.ywr.farport.core.base.WpLog
+import com.ywr.farport.core.mux.MuxAttachment
+import com.ywr.farport.core.mux.MuxExec
+import com.ywr.farport.core.mux.MuxKind
+import com.ywr.farport.core.mux.MuxResult
+import com.ywr.farport.core.mux.MuxService
+import java.time.Duration
 import java.io.File
 import java.util.UUID
 
@@ -50,7 +56,11 @@ import java.util.UUID
 sealed class ActiveSession(val id: String, val hostId: String?) {
     abstract val displayName: String
 
-    class Terminal(id: String, hostId: String?, val controller: TerminalController) : ActiveSession(id, hostId) {
+    /** [mux] 非空 = 这个终端接在远端的 tmux / herdr 会话上（重连时回到同一个会话）。 */
+    class Terminal(id: String, hostId: String?, val controller: TerminalController, mux: MuxAttachment? = null) : ActiveSession(id, hostId) {
+        /** 会话在 App 里被改名时跟着改（重连接的是新名字）。 */
+        @Volatile var mux: MuxAttachment? = mux
+            internal set
         val input = TerminalInput(controller)
         val viewState = TerminalViewState()
         override val displayName: String get() = controller.session.displayName
@@ -261,6 +271,41 @@ class SessionManager(
     fun openSsh(host: HostProfile): ActiveSession =
         add(host.id, TerminalController(SshShellSession(connectionFor(host)), settings.scrollbackRows))
 
+    /**
+     * 接入这台主机上的 tmux / herdr 会话：在共享连接上开一个带 PTY 的 exec 通道跑接入命令（`:core:mux` 生成）。
+     * [create] = herdr 在终端里新建；[detachOthers] = tmux `attach -d`（断开其它已附着的客户端）。
+     * 关掉标签 / 断线只是这个客户端离开，**会话不会被结束**；重连时同一条命令再跑一次，回到同一个会话。
+     */
+    fun openMux(host: HostProfile, kind: MuxKind, name: String, create: Boolean = false, detachOthers: Boolean = false): ActiveSession {
+        kind.requireValidName(name)
+        var term: ActiveSession.Terminal? = null
+        var first = true
+        // 每次（重）连时现取：会话被改名后重连接的是新名字；「断开其它客户端」只在第一次接入时用
+        val command = {
+            val target = term?.mux ?: MuxAttachment(kind, name)
+            muxService(host, kind).attachCommand(target.session, create, detachOthers && first).also { first = false }
+        }
+        val shell = SshShellSession(connectionFor(host), command = command)
+        return add(host.id, TerminalController(shell, settings.scrollbackRows), MuxAttachment(kind, name)).also { term = it as ActiveSession.Terminal }
+    }
+
+    /** 会话页里把 [from] 改名成了 [to]：这台主机上接着它的终端跟着改（标签名、以后重连的目标）。 */
+    fun muxRenamed(hostId: String, kind: MuxKind, from: String, to: String) {
+        sessions.filterIsInstance<ActiveSession.Terminal>()
+            .filter { it.hostId == hostId && it.mux == MuxAttachment(kind, from) }
+            .forEach { it.mux = MuxAttachment(kind, to) }
+    }
+
+    /** 这台主机上 [kind] 的会话层操作（列、建、改名、结束），命令走共享连接的 exec 通道。阻塞，在后台线程调。 */
+    fun muxService(host: HostProfile, kind: MuxKind): MuxService = MuxService(kind, MuxExec { command, timeout ->
+        val r = connectionFor(host).exec(command, Duration.ofSeconds(timeout))
+        MuxResult(r.exitCode, r.stdoutText(), r.stderrText())
+    })
+
+    /** 这台主机上开着的、接在 [kind] 会话 [name] 上的终端（会话页点同一个会话时回到它，不重复开）。 */
+    fun muxTerminal(hostId: String, kind: MuxKind, name: String): ActiveSession.Terminal? =
+        roster.latest { it is ActiveSession.Terminal && it.hostId == hostId && it.mux == MuxAttachment(kind, name) } as? ActiveSession.Terminal
+
     /** 这台主机的 SFTP 后端：复用同一条 SSH 连接。 */
     fun openSftp(host: HostProfile): SftpBackend =
         SftpBackend(connectionFor(host), displayName = host.name.ifBlank { host.address })
@@ -337,9 +382,9 @@ class SessionManager(
         }
     }
 
-    private fun add(hostId: String?, controller: TerminalController): ActiveSession {
-        val s = ActiveSession.Terminal(UUID.randomUUID().toString(), hostId, controller)
-        WpLog.event("session", "open", "kind" to if (hostId == null) "local" else "ssh", "sessions" to sessions.size + 1)
+    private fun add(hostId: String?, controller: TerminalController, mux: MuxAttachment? = null): ActiveSession {
+        val s = ActiveSession.Terminal(UUID.randomUUID().toString(), hostId, controller, mux)
+        WpLog.event("session", "open", "kind" to (mux?.kind?.id ?: if (hostId == null) "local" else "ssh"), "sessions" to sessions.size + 1)
         roster.add(s)
         updateService()
         return s
