@@ -34,4 +34,11 @@
     <string name="ssh_jump_missing">%1$s 用的跳板已被删除，请在「编辑」里重新选择</string>
     <string name="ssh_jump_cycle">跳板链绕回了 %1$s（成环），请在「编辑」里改「经由」</string>
     <string name="ssh_jump_too_many">一条链路最多支持 %1$s 台跳板</string>
+    <string name="host_addr_empty">主机地址不能为空</string>
+    <string name="host_addr_multiline">主机地址有 %1$d 行（像是一次粘贴了好几个地址）。一台主机只能填一个地址：只保留第一行「%2$s」，其余地址请另建主机。</string>
+    <string name="host_addr_whitespace">主机地址中间有空格：「%1$s」。一台主机只能填一个地址，其余地址请另建主机。</string>
+    <string name="host_addr_bad_char">主机地址里有域名 / IP 中不会出现的字符（%1$s）：「%2$s」。请只填一个域名、IPv4 或 IPv6 地址，例如 example.com、192.168.1.10、[2001:db8::1]。</string>
+    <string name="host_addr_has_port">「%1$s」看起来是「地址:端口」。这里只填地址，端口请填在「端口」框里。</string>
+    <string name="host_addr_bad_ipv6">「%1$s」不是合法的 IPv6 地址，例如 2001:db8::1 或 [2001:db8::1]</string>
+    <string name="ssh_bad_host_address">没有发起连接：这台主机的地址不对。%1$s 请在「编辑」里改好。</string>
 </resources>

@@ -618,6 +618,23 @@ private fun FarportRoot(app: FarportApp, onRecreate: () -> Unit) {
         }
     }
 
+    // 启动时从 hosts.json 里修掉的多行地址（旧版编辑器不拦多行粘贴）：告诉用户丢了哪几行，提示一次
+    val addressFixes = app.hosts.repaired.filter { it.dropped.isNotEmpty() }
+    if (addressFixes.isNotEmpty() && dialog == null) {
+        AlertDialog(
+            onDismissRequest = { app.hosts.repaired.clear() },
+            title = { Text(tx(R.string.hosts_repaired_title)) },
+            text = {
+                Column {
+                    Text(tx(R.string.hosts_repaired_intro))
+                    for (r in addressFixes) Text(tx(R.string.hosts_repaired_line, r.name, r.after, r.dropped.joinToString(", ")))
+                    Text(tx(R.string.hosts_repaired_hint))
+                }
+            },
+            confirmButton = { TextButton({ app.hosts.repaired.clear() }) { Text(tx(R.string.got_it)) } },
+        )
+    }
+
     when (val d = dialog) {
         null -> {}
         is RootDialog.Failed -> AlertDialog(
