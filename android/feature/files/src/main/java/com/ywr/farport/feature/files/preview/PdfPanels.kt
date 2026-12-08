@@ -311,8 +311,7 @@ internal fun PdfResultsPanel(
 @Composable
 internal fun PageJumpDialog(current: Int, pageCount: Int, onDismiss: () -> Unit, onGo: (Int) -> Unit) {
     var text by remember { mutableStateOf("${current + 1}") }
-    val n = text.trim().toIntOrNull()
-    val valid = n != null && n in 1..pageCount
+    val target = text.trim().toIntOrNull()?.takeIf { it in 1..pageCount }
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text(tx(R.string.fm_pdf_jump_to_page)) },
@@ -321,14 +320,14 @@ internal fun PageJumpDialog(current: Int, pageCount: Int, onDismiss: () -> Unit,
                 value = text,
                 onValueChange = { v -> text = v.filter { it.isDigit() }.take(7) },
                 singleLine = true,
-                isError = text.isNotEmpty() && !valid,
+                isError = text.isNotEmpty() && target == null,
                 supportingText = { Text(tx(R.string.fm_pdf_page_range, pageCount)) },
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number, imeAction = ImeAction.Go),
-                keyboardActions = KeyboardActions(onGo = { if (valid && n != null) onGo(n - 1) }),
+                keyboardActions = KeyboardActions(onGo = { target?.let { onGo(it - 1) } }),
             )
         },
         confirmButton = {
-            TextButton(enabled = valid, onClick = { if (n != null) onGo(n - 1) }) { Text(tx(R.string.fm_pdf_go)) }
+            TextButton(enabled = target != null, onClick = { target?.let { onGo(it - 1) } }) { Text(tx(R.string.fm_pdf_go)) }
         },
         dismissButton = { TextButton(onClick = onDismiss) { Text(tx(R.string.fm_cancel)) } },
     )

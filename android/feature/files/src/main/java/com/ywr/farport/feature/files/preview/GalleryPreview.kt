@@ -159,11 +159,13 @@ internal fun GalleryPane(
 private fun ThumbStrip(backend: FileBackend, items: List<FileEntry>, current: Int, onPick: (Int) -> Unit) {
     val state = rememberLazyListState(initialFirstVisibleItemIndex = MediaStream.stripTarget(current, 5, items.size))
     val scheme = MaterialTheme.colorScheme
+    val px = with(LocalDensity.current) { THUMB_DP.dp.roundToPx() }
+    val stepPx = with(LocalDensity.current) { (THUMB_DP + 6).dp.roundToPx() }
     LaunchedEffect(current) {
-        val visible = state.layoutInfo.visibleItemsInfo.size.coerceAtLeast(1)
+        // 按「整格」算能同时看到几项（半露的不算），当前项落在中间
+        val visible = (state.layoutInfo.viewportSize.width / stepPx).coerceAtLeast(1)
         state.animateScrollToItem(MediaStream.stripTarget(current, visible, items.size))
     }
-    val px = with(LocalDensity.current) { THUMB_DP.dp.roundToPx() }
     LazyRow(
         state = state,
         modifier = Modifier.fillMaxWidth().height((THUMB_DP + 12).dp),

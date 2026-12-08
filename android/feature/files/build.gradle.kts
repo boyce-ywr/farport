@@ -24,7 +24,7 @@ android {
 // pdfbox 的字形表 / AFM / CMap 在 AAR 的 assets 里；JVM 单测没有 AssetManager，
 // pdfbox 会退回到 classpath 上找同名资源——所以把这些 assets 解出来挂到单测的 classpath 上，
 // 单测就能跑真实的「PDF → 文本层 → 坐标 → 搜索」链路，不用 Robolectric。
-val pdfboxAar: Configuration by configurations.creating { isTransitive = false }
+val pdfboxAar: Configuration = configurations.create("pdfboxAar") { isTransitive = false }
 val pdfboxTestAssets = tasks.register<Sync>("pdfboxTestAssets") {
     from(pdfboxAar.elements.map { files -> files.map { zipTree(it) } }) {
         include("assets/**")

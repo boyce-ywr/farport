@@ -267,7 +267,7 @@ internal fun HtmlPreview(request: PreviewRequest) {
                     ChromeAction(fmt("%d%%", pct), description = tx(R.string.fm_html_zoom_fit)) {
                         if (pct != 100) webView?.zoomBy(HtmlView.zoomFactor(pct, 100))
                     }
-                    ChromeAction("＋", description = tx(R.string.fm_html_zoom_in)) {
+                    ChromeAction("+", description = tx(R.string.fm_html_zoom_in)) {
                         webView?.zoomBy(HtmlView.zoomFactor(pct, HtmlView.nextStep(pct, up = true)))
                     }
                     ChromeAction(if (keepScroll) tx(R.string.fm_html_keep_scroll_on) else tx(R.string.fm_html_keep_scroll_off)) {
@@ -339,6 +339,16 @@ internal fun HtmlPreview(request: PreviewRequest) {
                             if (fitScale <= 0f) fitScale = s
                         }
                         client.onFinished = { v ->
+                            // 「适应宽度」的基准倍数：加载完成时引擎按 overview 模式算好的那个。
+                            // onScaleChanged 在初始布局时不一定回调，只能在这里读一次（getScale 已弃用但没有替代）
+                            v.postDelayed({
+                                @Suppress("DEPRECATION")
+                                val s = v.scale
+                                if (s > 0f) {
+                                    fitScale = s
+                                    scale = s
+                                }
+                            }, 80)
                             val x = pendingScroll[0]
                             val y = pendingScroll[1]
                             if (y >= 0) {

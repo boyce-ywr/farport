@@ -14,6 +14,7 @@ import android.util.LruCache
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
@@ -57,6 +58,7 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
@@ -490,6 +492,7 @@ private fun PdfViewer(
                                 renderWidth = renderWidth,
                                 aspect = aspects.getOrElse(index) { 0.707f },
                                 pageText = pageTexts[index],
+                                textReady = layer != null,
                                 hits = hitsByPage[index].orEmpty(),
                                 currentHit = results?.currentHit,
                                 selection = selection?.takeIf { it.page == index },
@@ -612,6 +615,7 @@ private fun PdfPageItem(
     renderWidth: Int,
     aspect: Float,
     pageText: PageText?,
+    textReady: Boolean,
     hits: List<SearchHit>,
     currentHit: SearchHit?,
     selection: TextSelection?,
@@ -631,7 +635,8 @@ private fun PdfPageItem(
         }
     }
     if (bitmap != null) LaunchedEffect(Unit) { onRendered() }
-    LaunchedEffect(index, pageText == null) { if (pageText == null) onNeedText() }
+    // 文本层可能比页面晚就绪（首屏先出、pdfbox 后开）：就绪后再补取一次
+    LaunchedEffect(index, pageText == null, textReady) { if (pageText == null && textReady) onNeedText() }
 
     val textRef = remember { arrayOfNulls<PageText>(1) }
     textRef[0] = pageText
@@ -748,6 +753,9 @@ private fun SelectionBar(chars: Int, modifier: Modifier, onCopy: () -> Unit, onS
     val scheme = MaterialTheme.colorScheme
     Row(
         modifier
+            // 浅色主题下页面和 surface 都是白的：加阴影 + 描边，浮条才看得出来
+            .shadow(6.dp, RoundedCornerShape(10.dp))
+            .border(1.dp, scheme.outline, RoundedCornerShape(10.dp))
             .clip(RoundedCornerShape(10.dp))
             .background(scheme.surface)
             .padding(horizontal = 6.dp),
