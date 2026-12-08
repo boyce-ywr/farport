@@ -1,5 +1,6 @@
 package com.ywr.waypoint.core.vnc
 
+import com.ywr.waypoint.core.base.tx
 import java.util.zip.DataFormatException
 import java.util.zip.Inflater
 
@@ -87,12 +88,12 @@ internal class ZStream {
             while (produced < outLen) {
                 val n = inflater.inflate(out, produced, outLen - produced)
                 if (n == 0 && (inflater.needsInput() || inflater.needsDictionary() || inflater.finished())) {
-                    throw RfbProtocolException("zlib 数据不足：要 $outLen 字节，只解出 $produced")
+                    throw RfbProtocolException(tx(R.string.vnc_not_enough_zlib_data_need_bytes, outLen, produced))
                 }
                 produced += n
             }
         } catch (e: DataFormatException) {
-            throw RfbProtocolException("zlib 数据损坏", e)
+            throw RfbProtocolException(tx(R.string.vnc_corrupted_zlib_data), e)
         }
     }
 
@@ -109,7 +110,7 @@ internal class ZStream {
                 if (n == 0 && (inflater.needsInput() || inflater.finished() || inflater.needsDictionary())) break
             }
         } catch (e: DataFormatException) {
-            throw RfbProtocolException("zlib 数据损坏", e)
+            throw RfbProtocolException(tx(R.string.vnc_corrupted_zlib_data), e)
         }
         return produced
     }
@@ -157,7 +158,7 @@ internal class Decoders(
             Encoding.HEXTILE -> hextile(input, x, y, w, h)
             Encoding.ZRLE -> zrle(input, x, y, w, h)
             Encoding.TIGHT, Encoding.TIGHT_PNG -> tight(input, x, y, w, h)
-            else -> throw RfbProtocolException("服务端用了没有协商过的编码 ${Encoding.name(encoding)}")
+            else -> throw RfbProtocolException(tx(R.string.vnc_the_server_used_an_encoding_that, Encoding.name(encoding)))
         }
         fb().markDirty(x, y, w, h)
     }
@@ -244,7 +245,7 @@ internal class Decoders(
 
     private fun zrle(input: RfbInput, x: Int, y: Int, w: Int, h: Int) {
         val len = input.readU32()
-        if (len > 64L * 1024 * 1024) throw RfbProtocolException("ZRLE 数据过长：$len")
+        if (len > 64L * 1024 * 1024) throw RfbProtocolException(tx(R.string.vnc_zrle_data_too_long, len))
         val n = zrle.inflateAll(input, len.toInt(), scratch, w * h * px.cpixelSize + 1024)
         val data = scratch.bytes
         val cps = px.cpixelSize
@@ -253,7 +254,7 @@ internal class Decoders(
         val f = fb()
         var p = 0
         fun need(k: Int) {
-            if (p + k > n) throw RfbProtocolException("ZRLE 数据被截断")
+            if (p + k > n) throw RfbProtocolException(tx(R.string.vnc_zrle_data_truncated))
         }
         var ty = y
         while (ty < y + h) {
@@ -314,7 +315,7 @@ internal class Decoders(
                                 run += b
                                 if (b != 255) break
                             }
-                            if (i + run > count) throw RfbProtocolException("ZRLE 游程越界")
+                            if (i + run > count) throw RfbProtocolException(tx(R.string.vnc_zrle_run_out_of_bounds))
                             java.util.Arrays.fill(tile, i, i + run, c)
                             i += run
                         }
@@ -332,7 +333,7 @@ internal class Decoders(
                             need(1)
                             val b = data[p++].toInt() and 0xFF
                             val idx = b and 0x7F
-                            if (idx >= size) throw RfbProtocolException("ZRLE 调色板越界")
+                            if (idx >= size) throw RfbProtocolException(tx(R.string.vnc_zrle_palette_index_out_of_bounds))
                             var run = 1
                             if (b and 0x80 != 0) {
                                 while (true) {
@@ -342,13 +343,13 @@ internal class Decoders(
                                     if (r != 255) break
                                 }
                             }
-                            if (i + run > count) throw RfbProtocolException("ZRLE 游程越界")
+                            if (i + run > count) throw RfbProtocolException(tx(R.string.vnc_zrle_run_out_of_bounds))
                             java.util.Arrays.fill(tile, i, i + run, palette[idx])
                             i += run
                         }
                         f.put(tx, ty, tw, th, tile)
                     }
-                    else -> throw RfbProtocolException("ZRLE 子编码非法：$sub")
+                    else -> throw RfbProtocolException(tx(R.string.vnc_illegal_zrle_sub_encoding, sub))
                 }
                 tx += 64
             }
@@ -404,12 +405,12 @@ internal class Decoders(
                 val data = scratch.bytes(len)
                 input.readFully(data, 0, len)
                 val out = IntArray(w * h)
-                val dec = images ?: throw RfbProtocolException("没有图片解码器，无法显示 Tight JPEG/PNG")
-                if (!dec.decode(data, len, w, h, out)) throw RfbProtocolException("Tight ${if (ctl == 9) "JPEG" else "PNG"} 解码失败")
+                val dec = images ?: throw RfbProtocolException(tx(R.string.vnc_no_image_decoder_available_tight_jpeg))
+                if (!dec.decode(data, len, w, h, out)) throw RfbProtocolException(tx(R.string.vnc_failed_to_decode_tight, if (ctl == 9) "JPEG" else "PNG"))
                 f.put(x, y, w, h, out)
             }
             else -> {
-                if (ctl > 0x07) throw RfbProtocolException("Tight 压缩控制字非法：0x${ctl.toString(16)}")
+                if (ctl > 0x07) throw RfbProtocolException(tx(R.string.vnc_illegal_tight_compression_control_0x, ctl.toString(16)))
                 tightBasic(input, ctl, x, y, w, h)
             }
         }
@@ -428,7 +429,7 @@ internal class Decoders(
                 palette = IntArray(n) { readTpixel(input) }
                 rowSize = if (n <= 2) (w + 7) / 8 else w
             }
-            else -> throw RfbProtocolException("Tight 过滤器非法：$filter")
+            else -> throw RfbProtocolException(tx(R.string.vnc_illegal_tight_filter, filter))
         }
         val size = rowSize * h
         val data = scratch.bytes(size)
@@ -451,7 +452,7 @@ internal class Decoders(
             palette != null -> {
                 for (i in 0 until w * h) {
                     val idx = data[i].toInt() and 0xFF
-                    if (idx >= palette.size) throw RfbProtocolException("Tight 调色板越界")
+                    if (idx >= palette.size) throw RfbProtocolException(tx(R.string.vnc_tight_palette_index_out_of_bounds))
                     out[i] = palette[idx]
                 }
             }

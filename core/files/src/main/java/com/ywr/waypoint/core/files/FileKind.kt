@@ -1,19 +1,24 @@
 package com.ywr.waypoint.core.files
 
+import com.ywr.waypoint.core.base.tx
+
 /** 决定用哪个预览器、画哪个图标。 */
-enum class FileKind(val label: String) {
-    Folder("文件夹"),
-    Text("文本"),
-    Code("代码"),
-    Markdown("Markdown"),
-    Html("HTML"),
-    Image("图片"),
-    Video("视频"),
-    Audio("音频"),
-    Pdf("PDF"),
-    Apk("安装包"),
-    Archive("压缩包"),
-    Unknown("未知类型"),
+enum class FileKind(private val labelRes: Int, private val fixedLabel: String? = null) {
+    Folder(R.string.files_kind_folder),
+    Text(R.string.files_kind_text),
+    Code(R.string.files_kind_code),
+    Markdown(0, "Markdown"),
+    Html(0, "HTML"),
+    Image(R.string.files_kind_image),
+    Video(R.string.files_kind_video),
+    Audio(R.string.files_kind_audio),
+    Pdf(0, "PDF"),
+    Apk(R.string.files_kind_apk),
+    Archive(R.string.files_kind_archive),
+    Unknown(R.string.files_kind_unknown);
+
+    /** 按当前语言现取（枚举只初始化一次，不能把文字存成字段）。 */
+    val label: String get() = fixedLabel ?: tx(labelRes)
 }
 
 /** M2 做语法高亮的五种语言；其余代码文件按纯文本显示。 */

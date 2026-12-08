@@ -1,15 +1,20 @@
 package com.ywr.waypoint.feature.remote
 
+import com.ywr.waypoint.core.base.tx
+
 /** 画布的缩放方式。 */
-enum class ZoomMode(val label: String) {
+enum class ZoomMode(private val labelRes: Int, private val fixedLabel: String? = null) {
     /** 整个远端桌面放进屏幕（留黑边）。 */
-    Fit("适应"),
+    Fit(R.string.remote_zoom_fit),
 
     /** 远端 1 像素 = 屏幕 1 像素。 */
-    OneToOne("1:1"),
+    OneToOne(0, "1:1"),
 
     /** 双指缩放后的任意比例。 */
-    Free("自由"),
+    Free(R.string.remote_zoom_free);
+
+    /** 按当前语言现取（枚举只初始化一次，不能把文字存成字段）。 */
+    val label: String get() = fixedLabel ?: tx(labelRes)
 }
 
 /**

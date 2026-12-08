@@ -1,5 +1,7 @@
 package com.ywr.waypoint.core.creds
 
+import com.ywr.waypoint.core.base.tx
+
 /**
  * 凭据（SSH 私钥、密码、私钥口令）的存取口子。上层只拿 id 存取字节，不关心怎么加密、存在哪。
  *
@@ -26,7 +28,7 @@ open class CredentialException(message: String, cause: Throwable? = null) : Exce
  * 上层应当弹出系统的身份验证（指纹 / 面容 / 锁屏密码），成功后重试同一个操作。
  */
 class CredentialLockedException(id: String, cause: Throwable? = null) :
-    CredentialException("需要先验证身份才能使用这条凭据：$id", cause)
+    CredentialException(tx(R.string.creds_verify_your_identity_before_using_this, id), cause)
 
 fun CredentialStore.putString(id: String, value: String) {
     val bytes = value.toByteArray(Charsets.UTF_8)

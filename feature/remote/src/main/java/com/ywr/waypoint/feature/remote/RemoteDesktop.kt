@@ -1,5 +1,6 @@
 package com.ywr.waypoint.feature.remote
 
+import com.ywr.waypoint.core.base.tx
 import android.graphics.Bitmap
 import kotlinx.coroutines.flow.StateFlow
 
@@ -10,7 +11,8 @@ sealed interface RemoteState {
     data class Connected(val width: Int, val height: Int, val detail: String) : RemoteState
 
     /** [canRetry] 为 false 时（认证失败等）界面不自动重连，只给「重连」按钮。 */
-    data class Disconnected(val reason: String, val canRetry: Boolean = true) : RemoteState
+    /** [missingComponent]：RDP 组件（so）没有随包带上，界面上多给一个「导入」的出路。 */
+    data class Disconnected(val reason: String, val canRetry: Boolean = true, val missingComponent: Boolean = false) : RemoteState
 
     data object Closed : RemoteState
 }
@@ -25,7 +27,11 @@ data class RemoteStats(
 )
 
 /** 画质档位：VNC 四档；RDP 只有「高」（32 位色）与「低」（16 位色）。 */
-enum class RemoteQuality(val label: String) { Lossless("无损"), High("高"), Medium("中"), Low("低") }
+enum class RemoteQuality(private val labelRes: Int) {
+    Lossless(R.string.remote_quality_lossless), High(R.string.remote_quality_high), Medium(R.string.remote_quality_medium), Low(R.string.remote_quality_low);
+
+    val label: String get() = tx(labelRes)
+}
 
 /** 远端指针形状（VNC 的 Cursor 伪编码给的）。 */
 class CursorImage(val bitmap: Bitmap, val hotX: Int, val hotY: Int)

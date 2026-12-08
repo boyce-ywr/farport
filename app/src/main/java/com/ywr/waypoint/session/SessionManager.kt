@@ -1,5 +1,7 @@
 package com.ywr.waypoint.session
 
+import com.ywr.waypoint.core.base.tx
+import com.ywr.waypoint.R
 import android.content.Context
 import androidx.compose.runtime.mutableStateListOf
 import com.ywr.waypoint.core.creds.CredentialStore
@@ -31,6 +33,8 @@ import com.ywr.waypoint.feature.remote.RemoteRoute
 import com.ywr.waypoint.feature.remote.VncRemote
 import com.ywr.waypoint.feature.remote.VncSecrets
 import android.os.Build
+import com.ywr.waypoint.core.base.NetRoute
+import com.ywr.waypoint.core.base.WpLog
 import java.io.File
 import java.util.UUID
 
@@ -76,9 +80,17 @@ class SessionManager(
     /** RDP 组件（libwaypoint-rdp.so）：APK 内置或按需安装的组件包。 */
     val rdpLibrary = RdpLibrary(File(app.filesDir, "rdp"), Build.SUPPORTED_ABIS.firstOrNull() ?: "arm64-v8a")
 
-    /** 经 [via] 这台 SSH 主机的隧道；[via] 为 null 时直连。 */
+    /** 设置页的代理：每次连接时现取当前配置（改了设置不用重启应用）。SSH 与远程桌面共用。 */
+    private val proxyRoute = NetRoute.viaProxy { settings.proxy }
+
+    /** 经 [via] 这台 SSH 主机的隧道；[via] 为 null 时直连（开了代理就经代理）。 */
     private fun routeFor(via: HostProfile?): RemoteRoute {
-        if (via == null) return RemoteRoute.DIRECT
+        if (via == null) {
+            return RemoteRoute { host, port, _ ->
+                val link = proxyRoute.open(host, port)
+                RemoteLink(link.host, link.port) { link.close() }
+            }
+        }
         val conn = connectionFor(via)
         return RemoteRoute { host, port, onStep ->
             val t = conn.openTunnel(host, port, onStep)
@@ -87,13 +99,13 @@ class SessionManager(
     }
 
     private fun via(host: HostProfile): HostProfile? =
-        host.remote.viaHostId?.let { id -> hostLookup(id) ?: throw IllegalArgumentException("隧道用的 SSH 主机已经删除了，请重新编辑这条连接") }
+        host.remote.viaHostId?.let { id -> hostLookup(id) ?: throw IllegalArgumentException(tx(R.string.the_ssh_host_used_for_the)) }
 
     /** 由 App 注入：按 id 找主机配置（SessionManager 不持有主机列表）。 */
     var hostLookup: (String) -> HostProfile? = { null }
 
     private fun savedPassword(host: HostProfile): CharArray? =
-        gate.unlocking("连接 ${host.name.ifBlank { host.host }} 需要用到保存的密码") { creds.getString(host.passwordCredId) }?.toCharArray()
+        gate.unlocking(tx(R.string.connecting_to_needs_the_saved_password, host.name.ifBlank { host.host })) { creds.getString(host.passwordCredId) }?.toCharArray()
 
     fun openVnc(host: HostProfile): ActiveSession {
         val via = via(host)
@@ -103,6 +115,7 @@ class SessionManager(
             port = host.port,
             ardUser = host.username.ifBlank { null },
             initialQuality = runCatching { RemoteQuality.valueOf(host.remote.effectiveQuality(host.protocol)) }.getOrDefault(RemoteQuality.High),
+            // 经 SSH 隧道时代理用在 SSH 那一段上，隧道里面不再套代理
             route = routeFor(via),
             tunnelled = via != null,
             secrets = object : VncSecrets {
@@ -124,7 +137,7 @@ class SessionManager(
             width = w, height = h, scalePercent = r.scalePercent,
             security = runCatching { RdpSecurity.valueOf(r.security) }.getOrDefault(RdpSecurity.Auto),
             // D14：RDP 默认「低」（16 位色、不开 GFX）；只有明确选了「高」才 32 位 + GFX
-            colorDepth = if (r.effectiveQuality(Protocol.Rdp) == RemoteQuality.High.name) 32 else 16,
+            colorDepth = if (r.effectiveQuality(Protocol.Rdp, settings.rdpDefaultQuality) == RemoteQuality.High.name) 32 else 16,
         )
         val desktop = RdpRemote(
             displayName = host.name.ifBlank { host.address },
@@ -143,6 +156,7 @@ class SessionManager(
 
     private fun addRemote(hostId: String, desktop: RemoteDesktop): ActiveSession {
         val s = ActiveSession.Remote(UUID.randomUUID().toString(), hostId, desktop)
+        WpLog.event("session", "open", "kind" to desktop.protocolLabel, "sessions" to sessions.size + 1)
         sessions += s
         updateService()
         desktop.start()
@@ -150,7 +164,7 @@ class SessionManager(
     }
 
     fun openLocal(): ActiveSession {
-        val shell = LocalShellSession(File(app.filesDir, "home"))
+        val shell = LocalShellSession(File(app.filesDir, "home"), shell = settings.localShell)
         return add(null, TerminalController(shell, settings.scrollbackRows))
     }
 
@@ -169,7 +183,7 @@ class SessionManager(
             conn.close()
         }
         val target = SshTarget(host.host, host.port, host.username)
-        val conn = SshConnection(target, knownHosts, interaction, authProvider = { authFor(host, target) })
+        val conn = SshConnection(target, knownHosts, interaction, authProvider = { authFor(host, target) }, route = proxyRoute)
         connections[host.id] = host to conn
         return conn
     }
@@ -182,31 +196,31 @@ class SessionManager(
 
     /** 在 SSH 后台线程上调用：从 CredentialStore 取凭据；没存密码/口令就弹框问；凭据上着锁就先验证身份。 */
     private fun authFor(host: HostProfile, target: SshTarget): SshAuth {
-        val reason = "连接 $target 需要用到保存的凭据"
+        val reason = tx(R.string.connecting_to_needs_the_saved_credentials, target)
         return when (host.auth) {
             AuthMethod.Password -> {
                 val saved = gate.unlocking(reason) { creds.getString(host.passwordCredId) }?.toCharArray()
                 SshAuth.Password(
-                    saved ?: interaction.promptPassword(target, "$target 的密码")
-                        ?: throw IllegalArgumentException("已取消输入密码"),
+                    saved ?: interaction.promptPassword(target, tx(R.string.password_for, target))
+                        ?: throw IllegalArgumentException(tx(R.string.password_entry_cancelled)),
                 )
             }
             AuthMethod.PublicKey -> {
                 val entry = host.keyId?.let { id ->
-                    keys.get(id) ?: throw IllegalArgumentException("这台主机用的密钥已经从密钥库里删除了，请重新选择")
+                    keys.get(id) ?: throw IllegalArgumentException(tx(R.string.the_key_this_host_uses_has))
                 }
                 if (entry != null) {
                     val key = gate.unlocking(reason) { creds.get(entry.privateCredId) }
-                        ?: throw IllegalArgumentException("密钥库里找不到「${entry.name}」的私钥")
+                        ?: throw IllegalArgumentException(tx(R.string.the_private_key_of_is_missing, entry.name))
                     val passphrase = if (!entry.encrypted) null else {
                         gate.unlocking(reason) { creds.getString(entry.passphraseCredId) }?.toCharArray()
-                            ?: interaction.promptPassword(target, "密钥「${entry.name}」的口令")
-                            ?: throw IllegalArgumentException("已取消输入密钥口令")
+                            ?: interaction.promptPassword(target, tx(R.string.passphrase_for_key, entry.name))
+                            ?: throw IllegalArgumentException(tx(R.string.passphrase_entry_cancelled))
                     }
                     SshAuth.PublicKey(key, passphrase)
                 } else {
                     val key = gate.unlocking(reason) { creds.get(host.keyCredId) }
-                        ?: throw IllegalArgumentException("这台主机还没有配置私钥")
+                        ?: throw IllegalArgumentException(tx(R.string.no_private_key_has_been_set))
                     SshAuth.PublicKey(key, gate.unlocking(reason) { creds.getString(host.keyPassphraseCredId) }?.toCharArray())
                 }
             }
@@ -215,6 +229,7 @@ class SessionManager(
 
     private fun add(hostId: String?, controller: TerminalController): ActiveSession {
         val s = ActiveSession.Terminal(UUID.randomUUID().toString(), hostId, controller)
+        WpLog.event("session", "open", "kind" to if (hostId == null) "local" else "ssh", "sessions" to sessions.size + 1)
         sessions += s
         updateService()
         return s
@@ -223,6 +238,7 @@ class SessionManager(
     fun close(id: String) {
         val s = get(id) ?: return
         sessions.remove(s)
+        WpLog.event("session", "close", "sessions" to sessions.size)
         when (s) {
             is ActiveSession.Terminal -> s.controller.close()
             // 远程桌面的关闭要等原生线程退出，不放在主线程

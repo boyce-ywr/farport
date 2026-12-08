@@ -47,5 +47,5 @@ data class FilesColors(
 class FilesStyle(val colors: FilesColors, val mono: FontFamily)
 
 val LocalFilesStyle = staticCompositionLocalOf<FilesStyle> {
-    error("没有提供 FilesStyle：请在 WaypointTheme 里用 CompositionLocalProvider(LocalFilesStyle provides …)")
+    error("FilesStyle is missing: provide it in WaypointTheme with CompositionLocalProvider(LocalFilesStyle provides …)")
 }

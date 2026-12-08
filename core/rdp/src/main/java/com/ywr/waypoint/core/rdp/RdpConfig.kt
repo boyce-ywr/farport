@@ -1,11 +1,15 @@
 package com.ywr.waypoint.core.rdp
 
+import com.ywr.waypoint.core.base.tx
+
 /** RDP 安全层协商。Auto = 让 FreeRDP 按服务端能力选（NLA 优先）。 */
-enum class RdpSecurity(val label: String, val arg: String?) {
-    Auto("自动", null),
+enum class RdpSecurity(private val fixedLabel: String?, val arg: String?) {
+    Auto(null, null),
     Nla("NLA", "nla"),
     Tls("TLS", "tls"),
-    Rdp("RDP", "rdp"),
+    Rdp("RDP", "rdp");
+
+    val label: String get() = fixedLabel ?: tx(R.string.rdp_security_auto)
 }
 
 /**
@@ -44,8 +48,8 @@ object RdpArgs {
     val HEIGHT_RANGE = 200..8192
 
     fun build(c: RdpConfig): List<String> {
-        require(c.host.isNotBlank()) { "主机不能为空" }
-        require(c.port in 1..65535) { "端口不对：${c.port}" }
+        require(c.host.isNotBlank()) { tx(R.string.rdp_host_must_not_be_empty) }
+        require(c.port in 1..65535) { tx(R.string.rdp_invalid_port, c.port) }
         val w = c.width.coerceIn(WIDTH_RANGE)
         val h = c.height.coerceIn(HEIGHT_RANGE)
         return buildList {
@@ -97,29 +101,29 @@ object RdpErrors {
     )
 
     fun describe(code: Int, fallback: String?): String = when (code) {
-        0 -> "连接已断开"
-        CONNECT or 0x04, CONNECT or 0x05 -> "找不到主机"
-        CONNECT or 0x06 -> "连接失败（端口不通或被拒绝）"
-        CONNECT or 0x08 -> "TLS 握手失败"
-        AUTHENTICATION_FAILED, LOGON_FAILURE, WRONG_PASSWORD -> "认证失败（用户名、域或密码不对）"
-        CONNECT or 0x0A -> "权限不足"
-        CANCELLED -> "已取消"
-        CONNECT or 0x0C -> "安全协商失败（试试把安全层改成 TLS 或 RDP）"
-        CONNECT or 0x0D -> "传输层连接失败"
-        CONNECT or 0x0E, CONNECT or 0x0F, CONNECT or 0x13 -> "密码已过期，需要先在别处改密码"
-        CONNECT or 0x12 -> "账号已停用"
-        CONNECT or 0x16 -> "访问被拒绝"
-        CONNECT or 0x18 -> "账号已被锁定"
-        CONNECT or 0x19 -> "账号已过期"
-        CONNECT or 0x1A -> "这个账号不允许远程登录"
-        CONNECT or 0x1B -> "缺少凭据"
-        CONNECT or 0x1E -> "服务端要求 NLA（把安全层改成 NLA 或自动）"
-        CONNECT or 0x1F -> "服务端禁用了 NTLM（需要 Kerberos，v1 不支持）"
-        ERRINFO or 0x01 -> "被管理员断开"
-        ERRINFO or 0x02 -> "被管理员注销"
-        ERRINFO or 0x03 -> "空闲超时"
-        ERRINFO or 0x05 -> "被另一个连接顶掉了"
-        ERRINFO or 0x0C -> "已在远端注销"
-        else -> fallback?.takeIf { it.isNotBlank() } ?: "连接断开（错误 0x${code.toString(16)}）"
+        0 -> tx(R.string.rdp_err_disconnected)
+        CONNECT or 0x04, CONNECT or 0x05 -> tx(R.string.rdp_host_not_found)
+        CONNECT or 0x06 -> tx(R.string.rdp_connection_failed_port_unreachable_or_refuse)
+        CONNECT or 0x08 -> tx(R.string.rdp_tls_handshake_failed)
+        AUTHENTICATION_FAILED, LOGON_FAILURE, WRONG_PASSWORD -> tx(R.string.rdp_authentication_failed_wrong_username_domain)
+        CONNECT or 0x0A -> tx(R.string.rdp_insufficient_privileges)
+        CANCELLED -> tx(R.string.rdp_cancelled)
+        CONNECT or 0x0C -> tx(R.string.rdp_security_negotiation_failed_try_setting_the)
+        CONNECT or 0x0D -> tx(R.string.rdp_transport_connection_failed)
+        CONNECT or 0x0E, CONNECT or 0x0F, CONNECT or 0x13 -> tx(R.string.rdp_the_password_has_expired_and_must)
+        CONNECT or 0x12 -> tx(R.string.rdp_the_account_is_disabled)
+        CONNECT or 0x16 -> tx(R.string.rdp_access_denied)
+        CONNECT or 0x18 -> tx(R.string.rdp_the_account_is_locked_out)
+        CONNECT or 0x19 -> tx(R.string.rdp_the_account_has_expired)
+        CONNECT or 0x1A -> tx(R.string.rdp_this_account_isn_t_allowed_to)
+        CONNECT or 0x1B -> tx(R.string.rdp_credentials_are_missing)
+        CONNECT or 0x1E -> tx(R.string.rdp_the_server_requires_nla_set_the)
+        CONNECT or 0x1F -> tx(R.string.rdp_the_server_has_ntlm_disabled_kerberos)
+        ERRINFO or 0x01 -> tx(R.string.rdp_disconnected_by_an_administrator)
+        ERRINFO or 0x02 -> tx(R.string.rdp_signed_out_by_an_administrator)
+        ERRINFO or 0x03 -> tx(R.string.rdp_idle_timeout)
+        ERRINFO or 0x05 -> tx(R.string.rdp_replaced_by_another_connection)
+        ERRINFO or 0x0C -> tx(R.string.rdp_signed_out_on_the_remote_side)
+        else -> fallback?.takeIf { it.isNotBlank() } ?: tx(R.string.rdp_connection_lost_error_0x, code.toString(16))
     }
 }

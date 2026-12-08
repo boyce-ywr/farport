@@ -1,5 +1,7 @@
 package com.ywr.waypoint.ui
 
+import com.ywr.waypoint.core.base.tx
+import com.ywr.waypoint.R
 import android.content.ClipData
 import android.content.ClipboardManager
 import androidx.compose.foundation.horizontalScroll
@@ -66,6 +68,8 @@ fun HostEditorScreen(
     keys: List<SshKeyEntry>,
     /** 所有已保存的主机：VNC / RDP 的「经 SSH 隧道」从里面选。 */
     hosts: List<HostProfile>,
+    /** 设置页的「RDP 默认画质」：RDP 连接选「跟随设置」时用它（这里只用来显示当前是哪一档）。 */
+    rdpDefaultQuality: String,
     gate: BiometricGate,
     onSave: (HostProfile) -> Unit,
     onDelete: (HostProfile) -> Unit,
@@ -122,7 +126,7 @@ fun HostEditorScreen(
         val p = port.toIntOrNull()
         val needUser = protocol == Protocol.Ssh
         if (host.isBlank() || (needUser && user.isBlank()) || p == null || p !in 1..65535) {
-            errorText = if (needUser) "主机、用户名、端口（1-65535）必填" else "主机、端口（1-65535）必填"
+            errorText = if (needUser) tx(R.string.host_username_and_port_1_65535) else tx(R.string.host_and_port_1_65535_are)
             return
         }
         val profile = (initial ?: HostProfile(name = "", host = "", username = "")).copy(
@@ -130,7 +134,9 @@ fun HostEditorScreen(
             keyId = keyId.takeIf { protocol == Protocol.Ssh && auth == AuthMethod.PublicKey },
             remote = if (protocol == Protocol.Ssh) RemoteOptions() else RemoteOptions(
                 viaHostId = viaHostId?.takeIf { id -> hosts.any { it.id == id && it.protocol == Protocol.Ssh } },
-                quality = r0.copy(quality = quality).effectiveQuality(protocol), domain = domain.trim(), width = resolution.first, height = resolution.second,
+                // RDP：没明确选过高 / 低就存空串 = 跟随设置页的默认画质
+                quality = if (protocol == Protocol.Rdp) quality.takeIf { it == "High" || it == "Low" }.orEmpty() else r0.copy(quality = quality).effectiveQuality(protocol),
+                domain = domain.trim(), width = resolution.first, height = resolution.second,
                 scalePercent = scale, security = security,
             ),
         )
@@ -142,7 +148,7 @@ fun HostEditorScreen(
             busy = true
             scope.launch {
                 val err = runCatching {
-                    gate.unlockingAsync("保存凭据到加密存储") { creds.putString(profile.passwordCredId, password) }
+                    gate.unlockingAsync(tx(R.string.save_credentials_to_encrypted_storage)) { creds.putString(profile.passwordCredId, password) }
                 }.exceptionOrNull()?.message
                 busy = false
                 if (err != null) errorText = err else onSave(profile)
@@ -152,7 +158,7 @@ fun HostEditorScreen(
         busy = true
         scope.launch {
             val err = runCatching {
-                gate.unlockingAsync("保存凭据到加密存储") {
+                gate.unlockingAsync(tx(R.string.save_credentials_to_encrypted_storage)) {
                     when (auth) {
                         AuthMethod.Password -> if (password.isNotEmpty()) creds.putString(profile.passwordCredId, password)
                         AuthMethod.PublicKey -> if (profile.keyId == null) {
@@ -164,7 +170,7 @@ fun HostEditorScreen(
                                 if (passphrase.isNotEmpty()) creds.putString(profile.keyPassphraseCredId, passphrase)
                                 else creds.delete(profile.keyPassphraseCredId)
                             } else if (!creds.contains(profile.keyCredId)) {
-                                throw IllegalStateException("请从密钥库选一把密钥，或者生成/粘贴一把私钥")
+                                throw IllegalStateException(tx(R.string.pick_a_key_from_the_key))
                             }
                         }
                     }
@@ -180,12 +186,12 @@ fun HostEditorScreen(
         verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            TextAction("‹ 返回", onClick = onCancel)
+            TextAction(tx(R.string.back), onClick = onCancel)
             Spacer(Modifier.weight(1f))
-            if (initial != null) TextAction("删除") { onDelete(initial) }
-            TextAction(if (busy) "保存中…" else "保存", emphasized = true) { if (!busy) save() }
+            if (initial != null) TextAction(tx(R.string.delete)) { onDelete(initial) }
+            TextAction(if (busy) tx(R.string.saving) else tx(R.string.save), emphasized = true) { if (!busy) save() }
         }
-        Text(if (initial == null) "新建连接" else "编辑连接", style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onBackground)
+        Text(if (initial == null) tx(R.string.title_new_connection) else tx(R.string.edit_connection), style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onBackground)
 
         Row(Modifier.selectableGroup(), verticalAlignment = Alignment.CenterVertically) {
             for (p in Protocol.entries) {
@@ -205,16 +211,16 @@ fun HostEditorScreen(
             }
         }
 
-        OutlinedTextField(name, { name = it }, label = { Text("名称（可选）") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+        OutlinedTextField(name, { name = it }, label = { Text(tx(R.string.name_optional)) }, singleLine = true, modifier = Modifier.fillMaxWidth())
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             OutlinedTextField(
-                host, { host = it }, label = { Text("主机") }, singleLine = true,
+                host, { host = it }, label = { Text(tx(R.string.host)) }, singleLine = true,
                 textStyle = MaterialTheme.typography.bodyMedium.copy(fontFamily = MonoFamily),
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri),
                 modifier = Modifier.weight(1f),
             )
             OutlinedTextField(
-                port, { port = it.filter(Char::isDigit).take(5) }, label = { Text("端口") }, singleLine = true,
+                port, { port = it.filter(Char::isDigit).take(5) }, label = { Text(tx(R.string.port)) }, singleLine = true,
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                 modifier = Modifier.width(96.dp),
             )
@@ -224,9 +230,9 @@ fun HostEditorScreen(
             label = {
                 Text(
                     when (protocol) {
-                        Protocol.Ssh -> "用户名"
-                        Protocol.Vnc -> "macOS 用户名（屏幕共享 / ARD 才需要，可选）"
-                        Protocol.Rdp -> "用户名（可选，连接时再问）"
+                        Protocol.Ssh -> tx(R.string.username)
+                        Protocol.Vnc -> tx(R.string.macos_username_only_for_screen_sharing)
+                        Protocol.Rdp -> tx(R.string.username_optional_asked_when_connecting)
                     },
                 )
             },
@@ -234,11 +240,11 @@ fun HostEditorScreen(
         )
         if (protocol != Protocol.Ssh) {
             if (protocol == Protocol.Rdp) {
-                OutlinedTextField(domain, { domain = it }, label = { Text("域（可选）") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                OutlinedTextField(domain, { domain = it }, label = { Text(tx(R.string.domain_optional)) }, singleLine = true, modifier = Modifier.fillMaxWidth())
             }
             OutlinedTextField(
                 password, { password = it },
-                label = { Text(if (hasSavedPassword) "密码（已保存，留空不改）" else "密码（留空则每次连接时询问）") },
+                label = { Text(if (hasSavedPassword) tx(R.string.password_saved_leave_empty_to_keep) else tx(R.string.password_leave_empty_to_be_asked)) },
                 singleLine = true,
                 visualTransformation = PasswordVisualTransformation(),
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
@@ -248,7 +254,9 @@ fun HostEditorScreen(
                 protocol = protocol,
                 sshHosts = hosts.filter { it.protocol == Protocol.Ssh && it.id != initial?.id },
                 viaHostId = viaHostId, onVia = { viaHostId = it },
-                quality = RemoteOptions(quality = quality).effectiveQuality(protocol), onQuality = { quality = it },
+                quality = if (protocol == Protocol.Rdp) quality.takeIf { it == "High" || it == "Low" }.orEmpty() else RemoteOptions(quality = quality).effectiveQuality(protocol),
+                onQuality = { quality = it },
+                rdpDefaultQuality = rdpDefaultQuality,
                 resolution = resolution, onResolution = { resolution = it },
                 scale = scale, onScale = { scale = it },
                 security = security, onSecurity = { security = it },
@@ -257,7 +265,7 @@ fun HostEditorScreen(
 
         if (protocol == Protocol.Ssh) {
             Row(Modifier.selectableGroup(), verticalAlignment = Alignment.CenterVertically) {
-                for ((method, label) in listOf(AuthMethod.Password to "密码", AuthMethod.PublicKey to "公钥")) {
+                for ((method, label) in listOf(AuthMethod.Password to tx(R.string.password), AuthMethod.PublicKey to tx(R.string.public_key))) {
                     Row(
                         Modifier
                             .selectable(auth == method, role = Role.RadioButton) { auth = method }
@@ -273,7 +281,7 @@ fun HostEditorScreen(
             if (auth == AuthMethod.Password) {
                 OutlinedTextField(
                     password, { password = it },
-                    label = { Text(if (hasSavedPassword) "密码（已保存，留空不改）" else "密码（留空则每次连接时询问）") },
+                    label = { Text(if (hasSavedPassword) tx(R.string.password_saved_leave_empty_to_keep) else tx(R.string.password_leave_empty_to_be_asked)) },
                     singleLine = true,
                     visualTransformation = PasswordVisualTransformation(),
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
@@ -285,20 +293,20 @@ fun HostEditorScreen(
                     for (k in keys) {
                         TextAction((if (keyId == k.id) "● " else "○ ") + k.name, emphasized = keyId == k.id) { keyId = k.id }
                     }
-                    TextAction((if (keyId == null) "● " else "○ ") + "单独配置", emphasized = keyId == null) { keyId = null }
-                    TextAction("密钥库…", onClick = onManageKeys)
+                    TextAction((if (keyId == null) "● " else "○ ") + tx(R.string.per_host_key), emphasized = keyId == null) { keyId = null }
+                    TextAction(tx(R.string.key_store), onClick = onManageKeys)
                 }
                 val chosen = keys.firstOrNull { it.id == keyId }
                 if (chosen != null) {
                     PublicKeyCard(
                         chosen.publicKeyLine,
-                        chosen.typeLabel + (if (chosen.encrypted) " · 有口令" else "") + " · " + chosen.fingerprint,
+                        chosen.typeLabel + (if (chosen.encrypted) tx(R.string.suffix_has_passphrase) else "") + " · " + chosen.fingerprint,
                     ) {
                         context.getSystemService(ClipboardManager::class.java)?.setPrimaryClip(ClipData.newPlainText("ssh public key", chosen.publicKeyLine))
                     }
                 } else {
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        TextAction("生成 ed25519 密钥", emphasized = true) {
+                        TextAction(tx(R.string.generate_ed25519_key), emphasized = true) {
                             scope.launch {
                                 val g = withContext(Dispatchers.Default) { SshKeys.generateEd25519("waypoint@${user.ifBlank { "android" }}") }
                                 generatedKey = g.privateKeyOpenSsh
@@ -308,17 +316,17 @@ fun HostEditorScreen(
                                 fingerprint = g.fingerprint
                             }
                         }
-                        if (generatedKey != null) Text("已生成，保存后生效", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        if (generatedKey != null) Text(tx(R.string.generated_takes_effect_after_saving), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                     OutlinedTextField(
                         keyText, { keyText = it; generatedKey = null },
-                        label = { Text("或粘贴私钥（OpenSSH / PEM）") },
+                        label = { Text(tx(R.string.or_paste_a_private_key_openssh)) },
                         textStyle = MaterialTheme.typography.bodySmall.copy(fontFamily = MonoFamily),
                         minLines = 3, maxLines = 6,
                         modifier = Modifier.fillMaxWidth(),
                     )
                     OutlinedTextField(
-                        passphrase, { passphrase = it }, label = { Text("私钥口令（没有就留空）") }, singleLine = true,
+                        passphrase, { passphrase = it }, label = { Text(tx(R.string.key_passphrase_leave_empty_if_none)) }, singleLine = true,
                         visualTransformation = PasswordVisualTransformation(),
                         modifier = Modifier.fillMaxWidth(),
                     )
@@ -340,6 +348,7 @@ private fun RemoteOptionsEditor(
     sshHosts: List<HostProfile>,
     viaHostId: String?, onVia: (String?) -> Unit,
     quality: String, onQuality: (String) -> Unit,
+    rdpDefaultQuality: String,
     resolution: Pair<Int, Int>, onResolution: (Pair<Int, Int>) -> Unit,
     scale: Int, onScale: (Int) -> Unit,
     security: String, onSecurity: (String) -> Unit,
@@ -352,33 +361,42 @@ private fun RemoteOptionsEditor(
         }
     }
     Choices(
-        "连接方式",
-        listOf<Pair<String?, String>>(null to "直连") + sshHosts.map { it.id to "经 SSH · " + it.name.ifBlank { it.host } },
+        tx(R.string.route),
+        listOf<Pair<String?, String>>(null to tx(R.string.direct)) + sshHosts.map { it.id to tx(R.string.via_ssh_prefix) + it.name.ifBlank { it.host } },
         viaHostId, onVia,
     )
     if (viaHostId != null) {
         Text(
-            "主机地址按 SSH 主机那一侧来填（例如内网 IP 或 localhost）。隧道与这台 SSH 主机上的终端、文件管理共用一条连接。",
+            tx(R.string.enter_the_host_address_as_seen),
             style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
     }
     if (protocol == Protocol.Vnc) {
-        Choices("画质", listOf("Lossless" to "无损", "High" to "高", "Medium" to "中", "Low" to "低"), quality, onQuality)
+        Choices(tx(R.string.quality), listOf("Lossless" to tx(R.string.quality_lossless), "High" to tx(R.string.quality_high), "Medium" to tx(R.string.quality_medium), "Low" to tx(R.string.quality_low)), quality, onQuality)
     } else {
-        Choices("画质", listOf("Low" to "低（16 位色，默认）", "High" to "高（32 位色 + 图形管线）"), quality, onQuality)
-        if (quality == "High") {
+        val followed = if (rdpDefaultQuality == "High") tx(R.string.quality_high) else tx(R.string.quality_low)
+        Choices(
+            tx(R.string.quality),
+            listOf(
+                "" to tx(R.string.quality_follow_settings, followed),
+                "Low" to tx(R.string.low_16_bit_colour_default),
+                "High" to tx(R.string.high_32_bit_colour_graphics_pipeline),
+            ),
+            quality, onQuality,
+        )
+        if (quality == "High" || (quality.isEmpty() && rdpDefaultQuality == "High")) {
             Text(
-                "高画质帧率更高，但 1080p 时内存峰值约 330 MB（低画质约 220 MB），流量也大一倍。手机内存紧张时会被系统回收，建议只在需要看清细节时用。",
+                tx(R.string.high_quality_gives_a_higher_frame),
                 style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error,
             )
         }
         Choices(
-            "分辨率",
-            listOf(0 to 0 to "跟随屏幕", 1920 to 1080 to "1920×1080", 2560 to 1440 to "2560×1440", 1600 to 900 to "1600×900", 1280 to 720 to "1280×720"),
+            tx(R.string.resolution),
+            listOf(0 to 0 to tx(R.string.resolution_match_screen), 1920 to 1080 to "1920×1080", 2560 to 1440 to "2560×1440", 1600 to 900 to "1600×900", 1280 to 720 to "1280×720"),
             resolution, onResolution,
         )
-        Choices("远端缩放（Windows 显示缩放）", listOf(100 to "100%", 125 to "125%", 150 to "150%", 200 to "200%"), scale, onScale)
-        Choices("安全层", listOf("Auto" to "自动", "Nla" to "NLA", "Tls" to "TLS", "Rdp" to "RDP"), security, onSecurity)
+        Choices(tx(R.string.remote_scaling_windows_display_scale), listOf(100 to "100%", 125 to "125%", 150 to "150%", 200 to "200%"), scale, onScale)
+        Choices(tx(R.string.security_layer), listOf("Auto" to tx(R.string.auto), "Nla" to "NLA", "Tls" to "TLS", "Rdp" to "RDP"), security, onSecurity)
     }
 }
 
@@ -386,7 +404,7 @@ private fun RemoteOptionsEditor(
 private fun PublicKeyCard(line: String, detail: String?, onCopy: () -> Unit) {
     Surface(shape = RoundedCornerShape(10.dp), color = MaterialTheme.colorScheme.surfaceVariant) {
         Column(Modifier.fillMaxWidth().padding(12.dp)) {
-            Text("公钥（追加到服务器 ~/.ssh/authorized_keys）", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text(tx(R.string.public_key_append_to_ssh_authorized), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             Spacer(Modifier.height(6.dp))
             SelectionContainer {
                 Text(line, style = MaterialTheme.typography.bodySmall.copy(fontFamily = MonoFamily), color = MaterialTheme.colorScheme.onSurface)
@@ -395,7 +413,7 @@ private fun PublicKeyCard(line: String, detail: String?, onCopy: () -> Unit) {
                 Spacer(Modifier.height(6.dp))
                 Text(it, style = MaterialTheme.typography.bodySmall.copy(fontFamily = MonoFamily), color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
-            TextAction("复制公钥", emphasized = true, onClick = onCopy)
+            TextAction(tx(R.string.copy_public_key), emphasized = true, onClick = onCopy)
         }
     }
 }

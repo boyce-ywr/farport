@@ -1,5 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <!-- A 版「矿物」底色，浅色主题见 Theme.kt -->
-    <color name="wp_bg">#0A0C0F</color>
+    <!-- 与 ui/theme/Theme.kt 的 token 同值（D11）。这里是浅色一套；深色一套在 values-night。
+         只有 Compose 还没起来的地方用到：窗口底色、启动画面、应用图标。 -->
+    <color name="wp_bg">#F6F4F0</color>
+    <color name="wp_accent">#B4552D</color>
 </resources>

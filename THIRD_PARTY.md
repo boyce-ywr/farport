@@ -14,6 +14,7 @@
 | SLF4J API / jcl-over-slf4j | MINA 的日志门面（无绑定，运行时为 NOP） | `org.slf4j:slf4j-api:1.7.36`、`jcl-over-slf4j:1.7.36`（随 MINA 传递） | MIT / Apache-2.0 | 传递依赖 |
 | FreeRDP | RDP 协议栈（`libwaypoint-rdp.so` 的主体） | 3.34.2（GitHub tag 源码包，sha256 `257b0a89…d187`） | Apache-2.0 | `third_party/freerdp/build.sh` 交叉编译、静态链进 JNI so；release 默认随 APK 打包（arm64，压缩存放，D14），组件包导入只作覆盖（见 `third_party/freerdp/README.md`） |
 | OpenSSL | FreeRDP 的 TLS / NLA（含 legacy provider 里的 MD4/RC4，NTLM 要用） | 3.5.10 LTS（sha256 `809c7302…ca03`） | Apache-2.0 | 同上，只编静态 libssl/libcrypto，裁掉用不到的算法 |
+| AndroidX Core SplashScreen | 启动画面（M4；Android 12 以前也是同一套启动画面） | `androidx.core:core-splashscreen:1.0.1` | Apache-2.0 | 直接依赖（`:app`） |
 | JetBrains Mono | 终端等宽字体 | 待引入 | OFL-1.1 | 子集化后打包，保留许可证 |
 | Haven（`sh.haven.app`） | **仅行为参考** | 5.94.92 反编译研究 | 未确认 | **不复制任何代码进仓库**，仅在 docs/ 里记录行为结论 |
 
@@ -25,6 +26,12 @@
 **M3 体积影响**（release，arm64，R8 + 资源压缩，未签名）：M2 2,685,028 B → M3 **5,126,670 B**（默认含 RDP so），+2,441,642 B。
 其中 RDP 原生库（FreeRDP + OpenSSL + JNI，解压后 6,020,296 B）压缩存放约占 2.4 MB；`-Pwaypoint.rdp.bundle=false` 不带 so 时为 2,720,064 B。
 自有代码包含 `:core:vnc`（自写 RFB、DES、ARD）、`:core:rdp`（Kotlin 侧）、`:feature:remote` 与 App 接入；**没有新增任何 Java/Kotlin 依赖**。
+
+**M4 体积影响**（release，arm64，R8 + 资源压缩，未签名）：合并 ARD 修复后的 master 5,127,482 B → M4 **5,094,763 B**，**−32,719 B**。
+新增的只有 `core-splashscreen` 一项依赖；设置页、引导页、插画、日志、代理都是自有代码，插画用 Canvas 现画，没有引入图片或图标库。
+国际化本身会让 `resources.arsc` 变大（约 900 条文案 × AndroidX 自带的八十多种语言配置的偏移表）：不加限制时整包会多出约 0.47 MB（rebase 前实测 5,595,939 B，`resources.arsc` 684,824 B）；
+`androidResources.localeFilters = en, zh` 之后 `resources.arsc` 只有 182,100 B，整包反而比 M3 小。
+APK 里另带两份许可证文本（`assets/licenses/`，压缩后约 4.4 KB），供「设置 → 关于 → 第三方开源清单」离线显示。
 
 ## 记录：Haven 观察到的行为（不涉及代码）
 

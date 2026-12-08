@@ -1,5 +1,7 @@
 package com.ywr.waypoint.ui
 
+import com.ywr.waypoint.core.base.tx
+import com.ywr.waypoint.R
 import android.net.Uri
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -63,6 +65,7 @@ fun HomeScreen(
     onStorageGranted: () -> Unit,
     onTreePicked: (Uri) -> Unit,
     onDismissStoragePrompt: () -> Unit,
+    localShell: String,
 ) {
     val scheme = MaterialTheme.colorScheme
     LazyColumn(
@@ -71,11 +74,11 @@ fun HomeScreen(
         item {
             Row(Modifier.fillMaxWidth().padding(top = 16.dp), verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
-                    Text("Waypoint 航点", style = MaterialTheme.typography.bodyLarge, color = scheme.onBackground)
-                    Text("终端 · 远程桌面 · 文件 · 密钥", style = MaterialTheme.typography.bodySmall, color = scheme.onSurfaceVariant)
+                    Text(tx(R.string.home_title), style = MaterialTheme.typography.bodyLarge, color = scheme.onBackground)
+                    Text(tx(R.string.terminal_remote_desktop_files_keys), style = MaterialTheme.typography.bodySmall, color = scheme.onSurfaceVariant)
                 }
-                TextAction("密钥", onClick = onKeys)
-                TextAction("设置", onClick = onSettings)
+                TextAction(tx(R.string.keys), onClick = onKeys)
+                TextAction(tx(R.string.settings), onClick = onSettings)
             }
         }
         if (showStoragePrompt) {
@@ -89,7 +92,7 @@ fun HomeScreen(
             }
         }
         if (sessions.isNotEmpty() || fileTabs.isNotEmpty()) {
-            item { SectionTitle("活动会话") }
+            item { SectionTitle(tx(R.string.active_sessions)) }
             items(sessions, key = { it.id }) { s -> SessionRow(s, { onOpenSession(s) }, { onCloseSession(s) }) }
             if (fileTabs.isNotEmpty()) {
                 item(key = "files-session") {
@@ -97,7 +100,7 @@ fun HomeScreen(
                         StatusDot(WpTheme.extras.chrome.ok)
                         Spacer(Modifier.width(10.dp))
                         Column(Modifier.weight(1f)) {
-                            Text("文件管理", style = MaterialTheme.typography.bodyMedium, color = scheme.onSurface)
+                            Text(tx(R.string.file_manager), style = MaterialTheme.typography.bodyMedium, color = scheme.onSurface)
                             Text(
                                 fileTabs.joinToString(" · ") { it.backend.displayName },
                                 style = MaterialTheme.typography.bodySmall,
@@ -106,54 +109,64 @@ fun HomeScreen(
                                 overflow = TextOverflow.Ellipsis,
                             )
                         }
-                        TextAction("关闭", onClick = onCloseFiles)
+                        TextAction(tx(R.string.close), description = tx(R.string.a11y_close_files), onClick = onCloseFiles)
                     }
                 }
             }
         }
 
-        item { SectionTitle("本机") }
+        item { SectionTitle(tx(R.string.this_device)) }
         item {
             ListCard(onClick = onLocalFiles) {
-                ProtocolBadge("文件")
+                ProtocolBadge(tx(R.string.badge_files))
                 Column(Modifier.weight(1f)) {
-                    Text("本机文件", style = MaterialTheme.typography.bodyMedium, color = scheme.onSurface)
-                    Text("内部存储 · 全盘浏览与预览", style = MaterialTheme.typography.bodySmall, color = scheme.onSurfaceVariant)
+                    Text(tx(R.string.device_files), style = MaterialTheme.typography.bodyMedium, color = scheme.onSurface)
+                    Text(tx(R.string.internal_storage_browse_and_preview_everythi), style = MaterialTheme.typography.bodySmall, color = scheme.onSurfaceVariant)
                 }
             }
         }
         items(trees, key = { "tree:" + it.uri }) { t ->
-            ListCard(onClick = { onOpenTree(t) }) {
-                ProtocolBadge("目录")
+            ListCard(onClick = { onOpenTree(t) }, clickLabel = tx(R.string.a11y_open)) {
+                ProtocolBadge(tx(R.string.badge_dir))
                 Column(Modifier.weight(1f)) {
                     Text(t.label, style = MaterialTheme.typography.bodyMedium, color = scheme.onSurface, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    Text("已授权的目录（SAF）", style = MaterialTheme.typography.bodySmall, color = scheme.onSurfaceVariant)
+                    Text(tx(R.string.granted_folder_saf), style = MaterialTheme.typography.bodySmall, color = scheme.onSurfaceVariant)
                 }
-                TextAction("移除") { onForgetTree(t) }
+                TextAction(tx(R.string.remove), description = tx(R.string.a11y_remove_folder, t.label)) { onForgetTree(t) }
             }
         }
         item {
             ListCard(onClick = onLocalShell) {
-                ProtocolBadge("终端")
+                ProtocolBadge(tx(R.string.badge_term))
                 Column(Modifier.weight(1f)) {
-                    Text("本地 shell", style = MaterialTheme.typography.bodyMedium, color = scheme.onSurface)
-                    Text("/system/bin/sh", style = MaterialTheme.typography.bodySmall.copy(fontFamily = MonoFamily), color = scheme.onSurfaceVariant)
+                    Text(tx(R.string.local_shell), style = MaterialTheme.typography.bodyMedium, color = scheme.onSurface)
+                    Text(localShell, style = MaterialTheme.typography.bodySmall.copy(fontFamily = MonoFamily), color = scheme.onSurfaceVariant)
                 }
             }
         }
 
-        item { SectionTitle("连接") }
+        item { SectionTitle(tx(R.string.section_connections)) }
+        if (hosts.isEmpty()) {
+            item(key = "no-hosts") {
+                EmptyState(
+                    Art.Connections,
+                    title = tx(R.string.home_no_connections_title),
+                    detail = tx(R.string.home_no_connections_detail),
+                )
+            }
+        }
         items(hosts, key = { it.id }) { h ->
-            ListCard(onClick = { onConnect(h) }) {
+            val hostName = h.name.ifBlank { h.host }
+            ListCard(onClick = { onConnect(h) }, clickLabel = tx(R.string.connect)) {
                 ProtocolBadge(h.protocol.label)
                 Column(Modifier.weight(1f)) {
                     Text(h.name.ifBlank { h.host }, style = MaterialTheme.typography.bodyMedium, color = scheme.onSurface, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     Text(
                         h.address + when {
-                            h.protocol != Protocol.Ssh && h.remote.viaHostId != null -> "  · 经 SSH 隧道"
+                            h.protocol != Protocol.Ssh && h.remote.viaHostId != null -> tx(R.string.suffix_via_ssh)
                             h.protocol != Protocol.Ssh -> ""
-                            h.auth == AuthMethod.PublicKey -> "  · 密钥"
-                            else -> "  · 密码"
+                            h.auth == AuthMethod.PublicKey -> tx(R.string.suffix_key)
+                            else -> tx(R.string.suffix_password)
                         },
                         style = MaterialTheme.typography.bodySmall.copy(fontFamily = MonoFamily),
                         color = scheme.onSurfaceVariant,
@@ -161,13 +174,13 @@ fun HomeScreen(
                         overflow = TextOverflow.Ellipsis,
                     )
                 }
-                if (h.protocol == Protocol.Ssh) TextAction("文件") { onSftp(h) }
-                TextAction("编辑") { onEditHost(h) }
+                if (h.protocol == Protocol.Ssh) TextAction(tx(R.string.badge_files), description = tx(R.string.a11y_host_files, hostName)) { onSftp(h) }
+                TextAction(tx(R.string.edit), description = tx(R.string.a11y_edit_host, hostName)) { onEditHost(h) }
             }
         }
         item {
             Row(Modifier.fillMaxWidth().padding(vertical = 12.dp), horizontalArrangement = Arrangement.Center) {
-                TextAction("+ 新建连接", emphasized = true) { onEditHost(null) }
+                TextAction(tx(R.string.new_connection), emphasized = true) { onEditHost(null) }
             }
         }
     }
@@ -195,7 +208,7 @@ private fun ProtocolBadge(text: String, dimmed: Boolean = false) {
 @Composable
 private fun SessionRow(s: ActiveSession, onOpen: () -> Unit, onClose: () -> Unit) {
     val (dot, label) = sessionStatus(s)
-    ListCard(onClick = onOpen) {
+    ListCard(onClick = onOpen, clickLabel = tx(R.string.a11y_open)) {
         StatusDot(dot)
         Spacer(Modifier.width(10.dp))
         Column(Modifier.weight(1f)) {
@@ -208,6 +221,6 @@ private fun SessionRow(s: ActiveSession, onOpen: () -> Unit, onClose: () -> Unit
                 overflow = TextOverflow.Ellipsis,
             )
         }
-        TextAction("关闭", onClick = onClose)
+        TextAction(tx(R.string.close), description = tx(R.string.a11y_close_session, s.displayName), onClick = onClose)
     }
 }

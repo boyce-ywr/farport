@@ -1,5 +1,7 @@
 package com.ywr.waypoint.feature.remote
 
+import com.ywr.waypoint.core.base.fmt
+import com.ywr.waypoint.core.base.tx
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.os.Handler
@@ -10,6 +12,14 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.defaultMinSize
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -77,6 +87,10 @@ fun RemoteScreen(
     modifier: Modifier = Modifier,
     /** RDP 组件没装时，断开卡片上多一个「安装」按钮。 */
     onInstallRdp: (() -> Unit)? = null,
+    /** 这个会话对应一台保存的主机时非空：断开卡片上多一个「编辑连接」。 */
+    onEditConnection: (() -> Unit)? = null,
+    /** 断开卡片上的插画，由 App 给（本模块不画图）。 */
+    disconnectedArt: @Composable () -> Unit = {},
 ) {
     val context = LocalContext.current
     val clipboard = remember(context) { context.getSystemService(ClipboardManager::class.java) }
@@ -154,15 +168,21 @@ fun RemoteScreen(
                 }
             }
             is RemoteState.Disconnected -> StatusCard(Modifier.align(Alignment.Center)) {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text("已断开", color = chrome.error, style = MaterialTheme.typography.bodyLarge)
-                    Text(s.reason, color = MaterialTheme.colorScheme.onSurface, style = MaterialTheme.typography.bodyMedium)
-                    Row {
-                        if (s.reason == RdpRemote.NOT_INSTALLED && onInstallRdp != null) {
-                            Action("导入 RDP 组件", emphasized = true, onClick = onInstallRdp)
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                    disconnectedArt()
+                    Text(tx(R.string.remote_disconnected_title), color = MaterialTheme.colorScheme.onSurface, style = MaterialTheme.typography.bodyLarge)
+                    Text(s.reason, color = chrome.error, style = MaterialTheme.typography.bodyMedium, textAlign = TextAlign.Center)
+                    Text(
+                        tx(if (s.missingComponent) R.string.remote_hint_missing_component else R.string.remote_disconnected_hint),
+                        color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall, textAlign = TextAlign.Center,
+                    )
+                    Row(Modifier.horizontalScroll(rememberScrollState())) {
+                        if (s.missingComponent && onInstallRdp != null) {
+                            Action(tx(R.string.remote_import_rdp_component), emphasized = true, onClick = onInstallRdp)
                         }
-                        Action("重连", emphasized = s.reason != RdpRemote.NOT_INSTALLED) { desktop.reconnect() }
-                        Action("关闭会话", onClick = onClose)
+                        Action(tx(R.string.remote_reconnect), emphasized = !s.missingComponent) { desktop.reconnect() }
+                        if (onEditConnection != null) Action(tx(R.string.remote_edit_connection), onClick = onEditConnection)
+                        Action(tx(R.string.remote_close_session), onClick = onClose)
                     }
                 }
             }
@@ -177,12 +197,12 @@ fun RemoteScreen(
                 }
                 Column(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surface.copy(alpha = 0.94f))) {
                     Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Action("‹", onClick = onBack)
+                        Action("‹", description = tx(R.string.remote_a11y_back), onClick = onBack)
                         val (dot, label) = when (val s = state) {
                             is RemoteState.Connected -> chrome.ok to "${s.width}×${s.height} · ${s.detail}"
                             is RemoteState.Connecting -> chrome.busy to s.step
                             is RemoteState.Disconnected -> chrome.error to s.reason
-                            RemoteState.Closed -> chrome.error to "已关闭"
+                            RemoteState.Closed -> chrome.error to tx(R.string.remote_state_closed)
                         }
                         Box(Modifier.padding(start = 2.dp, end = 6.dp).size(8.dp).clip(CircleShape).background(dot))
                         Column(Modifier.weight(1f)) {
@@ -194,9 +214,9 @@ fun RemoteScreen(
                                 append(label)
                                 stats?.let { st ->
                                     st.latencyMs?.let { append(" · RTT $it ms") }
-                                    append(" · %.0f 帧/秒".format(st.updatesPerSecond))
-                                    st.kilobytesPerSecond?.let { append(" · %.0f KB/s".format(it)) }
-                                    append(" · 绘制 %.1f ms".format(drawMs))
+                                    append(fmt(tx(R.string.remote_stat_fps_fmt), st.updatesPerSecond))
+                                    st.kilobytesPerSecond?.let { append(fmt(" · %.0f KB/s", it)) }
+                                    append(fmt(tx(R.string.remote_stat_draw_fmt), drawMs))
                                 }
                             }
                             Text(
@@ -204,31 +224,32 @@ fun RemoteScreen(
                                 color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis,
                             )
                         }
-                        Action("收起") { toolbar = false }
+                        Action(tx(R.string.remote_hide_toolbar)) { toolbar = false }
                     }
                     Row(
                         Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 4.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        Action("⌨ 键盘") {
+                        Action(tx(R.string.remote_keyboard)) {
                             extraKeys = true
                             canvas?.showKeyboard()
                         }
-                        Action(if (extraKeys) "扩展键 ▾" else "扩展键 ▴") { extraKeys = !extraKeys }
-                        Action("缩放·${zoom.label}") {
+                        Action(if (extraKeys) tx(R.string.remote_extra_keys_open) else tx(R.string.remote_extra_keys_closed)) { extraKeys = !extraKeys }
+                        Action(tx(R.string.remote_zoom_label, zoom.label)) {
                             canvas?.setZoomMode(if (zoom == ZoomMode.Fit) ZoomMode.OneToOne else ZoomMode.Fit)
                         }
-                        Action("剪贴板") { showClipboard = true }
-                        Action("画质·${desktop.quality.label}") { showQuality = true }
-                        Action("断开", onClick = onClose)
+                        Action(tx(R.string.remote_clipboard)) { showClipboard = true }
+                        Action(tx(R.string.remote_quality_label, desktop.quality.label)) { showQuality = true }
+                        Action(tx(R.string.remote_disconnect), onClick = onClose)
                     }
                 }
             }
         } else {
             Box(
-                Modifier.align(Alignment.BottomEnd).padding(12.dp).size(40.dp).clip(CircleShape)
+                Modifier.align(Alignment.BottomEnd).padding(12.dp).size(48.dp).clip(CircleShape)
                     .background(MaterialTheme.colorScheme.surface.copy(alpha = 0.8f))
-                    .clickable { toolbar = true },
+                    .semantics { contentDescription = tx(R.string.remote_a11y_show_toolbar) }
+                    .clickable(role = Role.Button) { toolbar = true },
                 contentAlignment = Alignment.Center,
             ) {
                 Box(Modifier.size(8.dp).clip(CircleShape).background(if (state is RemoteState.Connected) chrome.ok else chrome.busy))
@@ -256,29 +277,30 @@ fun RemoteScreen(
     if (showQuality) {
         AlertDialog(
             onDismissRequest = { showQuality = false },
-            title = { Text("画质") },
+            title = { Text(tx(R.string.remote_quality)) },
             text = {
                 Column {
                     for (q in desktop.qualityChoices) {
                         Text(
                             (if (q == desktop.quality) "● " else "○ ") + q.label + qualityHint(desktop, q),
-                            modifier = Modifier.fillMaxWidth().clickable {
-                                desktop.setQuality(q)
-                                showQuality = false
-                            }.padding(vertical = 10.dp),
+                            modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)
+                                .selectable(selected = q == desktop.quality, role = Role.RadioButton) {
+                                    desktop.setQuality(q)
+                                    showQuality = false
+                                }.padding(vertical = 12.dp),
                             color = MaterialTheme.colorScheme.onSurface,
                         )
                     }
                     if (desktop.protocolLabel == "RDP") {
                         Text(
-                            "高画质帧率更高，但内存与流量大约多一倍；手机内存紧张时应用可能被系统回收。",
+                            tx(R.string.remote_high_quality_gives_a_higher_frame),
                             style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error,
                         )
                     }
-                    Text("切换画质会重新连接一次。", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text(tx(R.string.remote_changing_quality_reconnects_once), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             },
-            confirmButton = { TextButton({ showQuality = false }) { Text("关闭") } },
+            confirmButton = { TextButton({ showQuality = false }) { Text(tx(R.string.remote_close)) } },
         )
     }
 }
@@ -286,23 +308,27 @@ fun RemoteScreen(
 private fun qualityHint(d: RemoteDesktop, q: RemoteQuality): String = if (d.remoteIsMac) {
     // macOS 屏幕共享不支持 Tight，实测只回 ZRLE：高 / 中与无损一样，低是 16 位色 ZRLE
     when (q) {
-        RemoteQuality.Lossless -> "（ZRLE，32 位）"
-        RemoteQuality.Low -> "（16 位色 ZRLE）"
-        else -> "（Mac 不支持 Tight，实际与无损相同）"
+        RemoteQuality.Lossless -> tx(R.string.remote_hint_mac_lossless)
+        RemoteQuality.Low -> tx(R.string.remote_hint_mac_low)
+        else -> tx(R.string.remote_hint_mac_same_as_lossless)
     }
 } else when (d.protocolLabel to q) {
-    "VNC" to RemoteQuality.Lossless -> "（ZRLE，32 位，最清楚、最费流量）"
-    "VNC" to RemoteQuality.High -> "（Tight + JPEG 质量 8）"
-    "VNC" to RemoteQuality.Medium -> "（Tight + JPEG 质量 6）"
-    "VNC" to RemoteQuality.Low -> "（16 位色 + 最高压缩）"
-    "RDP" to RemoteQuality.High -> "（32 位色 + 图形管线；1080p 内存约 330 MB）"
-    "RDP" to RemoteQuality.Low -> "（默认：16 位色、不开图形管线，内存约 220 MB）"
+    "VNC" to RemoteQuality.Lossless -> tx(R.string.remote_hint_vnc_lossless)
+    "VNC" to RemoteQuality.High -> tx(R.string.remote_hint_vnc_high)
+    "VNC" to RemoteQuality.Medium -> tx(R.string.remote_hint_vnc_medium)
+    "VNC" to RemoteQuality.Low -> tx(R.string.remote_hint_vnc_low)
+    "RDP" to RemoteQuality.High -> tx(R.string.remote_hint_rdp_high)
+    "RDP" to RemoteQuality.Low -> tx(R.string.remote_hint_rdp_low)
     else -> ""
 }
 
 private sealed interface ExtraKey {
     val label: String
-    data class Tap(override val label: String, val keysym: Int) : ExtraKey
+
+    /** 读屏用的说法；null = 直接读 [label]。 */
+    val spoken: Int? get() = null
+
+    data class Tap(override val label: String, val keysym: Int, override val spoken: Int? = null) : ExtraKey
     data class Sticky(override val label: String, val keysym: Int) : ExtraKey
     data class Chord(override val label: String, val keysyms: IntArray) : ExtraKey
 }
@@ -314,10 +340,10 @@ private val EXTRA_KEYS: List<ExtraKey> = listOf(
     ExtraKey.Sticky("Alt", Keysym.ALT_L),
     ExtraKey.Sticky("Shift", Keysym.SHIFT_L),
     ExtraKey.Sticky("Win", Keysym.SUPER_L),
-    ExtraKey.Tap("←", Keysym.LEFT),
-    ExtraKey.Tap("↑", Keysym.UP),
-    ExtraKey.Tap("↓", Keysym.DOWN),
-    ExtraKey.Tap("→", Keysym.RIGHT),
+    ExtraKey.Tap("←", Keysym.LEFT, R.string.remote_a11y_left),
+    ExtraKey.Tap("↑", Keysym.UP, R.string.remote_a11y_up),
+    ExtraKey.Tap("↓", Keysym.DOWN, R.string.remote_a11y_down),
+    ExtraKey.Tap("→", Keysym.RIGHT, R.string.remote_a11y_right),
     ExtraKey.Tap("Home", Keysym.HOME),
     ExtraKey.Tap("End", Keysym.END),
     ExtraKey.Tap("PgUp", Keysym.PAGE_UP),
@@ -344,9 +370,15 @@ private fun ExtraKeys(canvas: RemoteCanvasView?, fontFamily: FontFamily, mac: Bo
         for (k in EXTRA_KEYS) {
             val active = k is ExtraKey.Sticky && canvas?.sticky?.active?.contains(k.keysym) == true
             Box(
-                Modifier.height(34.dp).widthIn(min = 40.dp).clip(RoundedCornerShape(8.dp))
+                Modifier.height(48.dp).widthIn(min = 48.dp).clip(RoundedCornerShape(8.dp))
                     .background(if (active) scheme.primary else scheme.surfaceVariant)
-                    .clickable {
+                    .semantics {
+                        // Mac 上 Win 键显示成「⌘」：符号读屏读不出来，报键名
+                        val spoken = if (mac && k.label == "Win") "Command" else k.spoken?.let { tx(it) }
+                        spoken?.let { contentDescription = it }
+                        if (k is ExtraKey.Sticky) stateDescription = tx(if (active) R.string.remote_a11y_sticky_on else R.string.remote_a11y_sticky_off)
+                    }
+                    .clickable(role = Role.Button) {
                         when (k) {
                             is ExtraKey.Tap -> canvas?.tapKey(k.keysym)
                             is ExtraKey.Sticky -> canvas?.sticky?.toggle(k.keysym)
@@ -377,27 +409,26 @@ private fun ClipboardDialog(
 ) {
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("剪贴板") },
+        title = { Text(tx(R.string.remote_clipboard)) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 if (!sync) {
                     Text(
-                        "macOS 屏幕共享不支持 VNC 剪贴板（Mac 不会把复制的内容发过来，发过去还会清空 Mac 的剪贴板），所以不同步。" +
-                            "要把本机的文字送过去，请用「逐字键入」。",
+                        tx(R.string.remote_clipboard_mac_unsupported),
                         style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                     return@Column
                 }
                 Text(
-                    "会话界面开着时双向自动同步：远端复制的文字会直接进本机剪贴板，本机复制的也会发过去。",
+                    tx(R.string.remote_while_the_session_screen_is_open),
                     style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
-                Text("远端最近一次复制", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text(tx(R.string.remote_last_copied_on_the_remote_side), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 Surface(shape = RoundedCornerShape(8.dp), color = MaterialTheme.colorScheme.surfaceVariant) {
                     Box(Modifier.fillMaxWidth().height(96.dp).verticalScroll(rememberScrollState()).padding(8.dp)) {
                         SelectionContainer {
                             Text(
-                                remoteText ?: "（还没有）",
+                                remoteText ?: tx(R.string.remote_nothing_yet),
                                 style = MaterialTheme.typography.bodySmall.copy(fontFamily = fontFamily),
                                 color = MaterialTheme.colorScheme.onSurface,
                             )
@@ -406,11 +437,11 @@ private fun ClipboardDialog(
                 }
             }
         },
-        confirmButton = { if (sync) TextButton(onSendLocal) { Text("发送本机剪贴板") } },
+        confirmButton = { if (sync) TextButton(onSendLocal) { Text(tx(R.string.remote_send_device_clipboard)) } },
         dismissButton = {
             Row {
-                TextButton(onTypeLocal) { Text("逐字键入") }
-                TextButton(onDismiss) { Text("关闭") }
+                TextButton(onTypeLocal) { Text(tx(R.string.remote_type_it_out)) }
+                TextButton(onDismiss) { Text(tx(R.string.remote_close)) }
             }
         },
     )
@@ -423,13 +454,23 @@ private fun StatusCard(modifier: Modifier, content: @Composable () -> Unit) {
     }
 }
 
+/** 工具条 / 卡片上的文字按钮：可点范围不小于 48dp；[description] 给读屏。 */
 @Composable
-private fun Action(text: String, emphasized: Boolean = false, onClick: () -> Unit) {
-    Text(
-        text,
-        modifier = Modifier.clip(RoundedCornerShape(6.dp)).clickable(onClick = onClick).padding(horizontal = 8.dp, vertical = 8.dp),
-        style = MaterialTheme.typography.bodyMedium,
-        color = if (emphasized) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
-        maxLines = 1,
-    )
+private fun Action(text: String, emphasized: Boolean = false, description: String? = null, onClick: () -> Unit) {
+    Box(
+        Modifier
+            .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
+            .clip(RoundedCornerShape(6.dp))
+            .clickable(role = Role.Button, onClick = onClick)
+            .then(if (description != null) Modifier.semantics { contentDescription = description } else Modifier)
+            .padding(horizontal = 8.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(
+            text,
+            style = MaterialTheme.typography.bodyMedium,
+            color = if (emphasized) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
+            maxLines = 1,
+        )
+    }
 }

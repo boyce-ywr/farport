@@ -1,5 +1,6 @@
 package com.ywr.waypoint.feature.terminal
 
+import com.ywr.waypoint.core.base.tx
 import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
@@ -108,7 +109,7 @@ class TerminalController(
             var last: SessionState = SessionState.Idle
             session.state.collect { s ->
                 if (s is SessionState.Disconnected && last !is SessionState.Disconnected) {
-                    val msg = s.reason?.let { "连接已断开：$it" } ?: "会话已结束"
+                    val msg = s.reason?.let { tx(R.string.term_disconnected_reason, it) } ?: tx(R.string.term_session_ended)
                     feedLocal("\r\n\u001b[2m[$msg]\u001b[0m\r\n")
                 }
                 last = s
@@ -153,7 +154,7 @@ class TerminalController(
 
     fun reconnect() {
         if (session.state.value is SessionState.Disconnected) {
-            feedLocal("\u001b[2m[重新连接…]\u001b[0m\r\n")
+            feedLocal("\u001b[2m[" + tx(R.string.term_reconnecting) + "]\u001b[0m\r\n")
             session.connect(columns, rows, shellOutput)
         }
     }

@@ -1,5 +1,7 @@
 package com.ywr.waypoint.feature.files
 
+import com.ywr.waypoint.core.base.fmt
+import com.ywr.waypoint.core.base.tx
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -99,7 +101,7 @@ internal fun NameDialog(
             }
         },
         confirmButton = { TextButton(onClick = ::submit, enabled = problem == null) { Text(confirm) } },
-        dismissButton = { TextButton(onDismiss) { Text("取消") } },
+        dismissButton = { TextButton(onDismiss) { Text(tx(R.string.fm_cancel)) } },
     )
 }
 
@@ -121,7 +123,7 @@ internal fun ConfirmDialog(
                 Text(confirm, color = if (destructive) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary)
             }
         },
-        dismissButton = { TextButton(onDismiss) { Text("取消") } },
+        dismissButton = { TextButton(onDismiss) { Text(tx(R.string.fm_cancel)) } },
     )
 }
 
@@ -130,7 +132,7 @@ internal fun ConfirmDialog(
 internal fun ConflictDialog(names: List<String>, onDismiss: () -> Unit, onPick: (ConflictPolicy) -> Unit) {
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("有 ${names.size} 项重名") },
+        title = { Text(tx(R.string.fm_name_conflict_s, names.size)) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 Text(
@@ -138,14 +140,14 @@ internal fun ConflictDialog(names: List<String>, onDismiss: () -> Unit, onPick: 
                     style = MaterialTheme.typography.bodySmall.copy(fontFamily = LocalFilesStyle.current.mono),
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
-                Text("目标目录里已经有同名的文件或文件夹。", modifier = Modifier.padding(top = 8.dp), style = MaterialTheme.typography.bodyMedium)
-                DialogChoice("保留两者", "新来的自动改名为「名字 (1)」") { onPick(ConflictPolicy.KeepBoth) }
-                DialogChoice("覆盖", "同名文件被替换；同名文件夹合并") { onPick(ConflictPolicy.Overwrite) }
-                DialogChoice("跳过", "重名的不动，只处理其余的") { onPick(ConflictPolicy.Skip) }
+                Text(tx(R.string.fm_the_destination_already_has_a_file), modifier = Modifier.padding(top = 8.dp), style = MaterialTheme.typography.bodyMedium)
+                DialogChoice(tx(R.string.fm_keep_both), tx(R.string.fm_the_incoming_one_is_renamed_to)) { onPick(ConflictPolicy.KeepBoth) }
+                DialogChoice(tx(R.string.fm_overwrite), tx(R.string.fm_files_with_the_same_name_are)) { onPick(ConflictPolicy.Overwrite) }
+                DialogChoice(tx(R.string.fm_skip), tx(R.string.fm_leave_conflicting_items_alone_and_handle)) { onPick(ConflictPolicy.Skip) }
             }
         },
         confirmButton = {},
-        dismissButton = { TextButton(onDismiss) { Text("取消") } },
+        dismissButton = { TextButton(onDismiss) { Text(tx(R.string.fm_cancel)) } },
     )
 }
 
@@ -171,12 +173,12 @@ internal fun SendToDialog(workspace: FilesWorkspace, from: FileTab, onDismiss: (
     val targets = workspace.tabs.filter { it !== from && it.error == null }
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("上传到…") },
+        title = { Text(tx(R.string.fm_upload_to)) },
         text = {
             Column {
                 if (targets.isEmpty()) {
                     Text(
-                        "还没有别的位置。先点标签条右边的「＋」打开目标（比如某台主机的 SFTP），再回来上传。",
+                        tx(R.string.fm_no_other_location_is_open_yet),
                         style = MaterialTheme.typography.bodyMedium,
                     )
                 }
@@ -184,7 +186,7 @@ internal fun SendToDialog(workspace: FilesWorkspace, from: FileTab, onDismiss: (
             }
         },
         confirmButton = {},
-        dismissButton = { TextButton(onDismiss) { Text("取消") } },
+        dismissButton = { TextButton(onDismiss) { Text(tx(R.string.fm_cancel)) } },
     )
 }
 
@@ -205,20 +207,20 @@ internal fun PropertiesDialog(backend: FileBackend, entry: FileEntry, onDismiss:
         text = {
             SelectionContainer {
                 Column(Modifier.verticalScroll(rememberScrollState()).inAppTextMenu(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    PropertyRow("位置", "${backend.displayName}  ${PosixPath.parent(fresh.path) ?: "/"}")
-                    PropertyRow("类型", if (fresh.isDirectory) "文件夹" else FileKinds.of(fresh).label + fresh.extension.let { if (it.isEmpty()) "" else "（.$it）" })
+                    PropertyRow(tx(R.string.fm_prop_location), "${backend.displayName}  ${PosixPath.parent(fresh.path) ?: "/"}")
+                    PropertyRow(tx(R.string.fm_prop_type), if (fresh.isDirectory) tx(R.string.fm_folder) else FileKinds.of(fresh).label + fresh.extension.let { if (it.isEmpty()) "" else tx(R.string.fm_ext_suffix, it) })
                     if (fresh.isDirectory) {
-                        PropertyRow("大小", folderSize ?: if (counting) "统计中…" else "—")
+                        PropertyRow(tx(R.string.fm_prop_size), folderSize ?: if (counting) tx(R.string.fm_counting) else "—")
                     } else {
-                        PropertyRow("大小", if (fresh.size < 0) "—" else "${Formats.size(fresh.size)}（${"%,d".format(fresh.size)} 字节）")
+                        PropertyRow(tx(R.string.fm_prop_size), if (fresh.size < 0) "—" else tx(R.string.fm_size_with_bytes, Formats.size(fresh.size), fmt("%,d", fresh.size)))
                     }
-                    PropertyRow("修改时间", Formats.fullTime(fresh.modifiedMillis))
-                    if (fresh.mode >= 0) PropertyRow("权限", "${Formats.mode(fresh.mode)}  ${Formats.modeOctal(fresh.mode)}")
-                    fresh.linkTarget?.let { PropertyRow("链接到", it) }
+                    PropertyRow(tx(R.string.fm_prop_modified), Formats.fullTime(fresh.modifiedMillis).let { t -> if (fresh.modifiedMillis > 0) "$t  ${Formats.zoneOffset(fresh.modifiedMillis)}" else t })
+                    if (fresh.mode >= 0) PropertyRow(tx(R.string.fm_prop_permissions), "${Formats.mode(fresh.mode)}  ${Formats.modeOctal(fresh.mode)}")
+                    fresh.linkTarget?.let { PropertyRow(tx(R.string.fm_prop_link_target), it) }
                 }
             }
         },
-        confirmButton = { TextButton(onDismiss) { Text("关闭") } },
+        confirmButton = { TextButton(onDismiss) { Text(tx(R.string.fm_close)) } },
         dismissButton = {
             if (fresh.isDirectory && folderSize == null) {
                 TextButton(enabled = !counting, onClick = {
@@ -230,14 +232,14 @@ internal fun PropertiesDialog(backend: FileBackend, entry: FileEntry, onDismiss:
                                     override val cancelled: Boolean get() = !isActive
                                 }
                                 val t = FileTransfer.measure(backend, listOf(fresh), monitor)
-                                "${Formats.size(t.bytes)} · ${t.files} 个文件 · ${t.directories - 1} 个子文件夹"
+                                tx(R.string.fm_file_s_subfolder_s, Formats.size(t.bytes), t.files, t.directories - 1)
                             }
                         } catch (e: Exception) {
-                            "统计失败：${e.message}"
+                            tx(R.string.fm_counting_failed, e.message)
                         }
                         counting = false
                     }
-                }) { Text("统计大小") }
+                }) { Text(tx(R.string.fm_count_size)) }
             }
         },
     )
@@ -262,7 +264,7 @@ fun LocalPickerDialog(
     workspace: FilesWorkspace,
     title: String,
     onDismiss: () -> Unit,
-    confirmLabel: String = "上传",
+    confirmLabel: String = tx(R.string.fm_upload),
     singleFile: Boolean = false,
     onPick: (FileBackend, List<FileEntry>) -> Unit,
 ) {
@@ -287,14 +289,14 @@ fun LocalPickerDialog(
                             overflow = TextOverflow.StartEllipsis,
                         )
                     }
-                    ChromeAction("上级", enabled = PosixPath.parent(tab.path) != null) { tab.up() }
+                    ChromeAction(tx(R.string.fm_up), enabled = PosixPath.parent(tab.path) != null) { tab.up() }
                 }
                 HorizontalDivider(color = scheme.outline)
                 Box(Modifier.weight(1f)) {
                     when {
-                        tab.error != null -> CenterMessage("读不了这个目录", detail = tab.error, isError = true, action = "上级") { tab.up() }
-                        tab.loading && tab.entries.isEmpty() -> CenterMessage("读取中…")
-                        tab.entries.isEmpty() -> CenterMessage("空文件夹")
+                        tab.error != null -> CenterMessage(tx(R.string.fm_can_t_read_this_folder), detail = tab.error, isError = true, action = tx(R.string.fm_up)) { tab.up() }
+                        tab.loading && tab.entries.isEmpty() -> CenterMessage(tx(R.string.fm_reading))
+                        tab.entries.isEmpty() -> CenterMessage(tx(R.string.fm_empty_folder))
                         else -> FileList(
                             tab = tab,
                             list = tab.entries,
@@ -320,15 +322,15 @@ fun LocalPickerDialog(
                 Row(Modifier.fillMaxWidth().background(scheme.surface).padding(horizontal = 6.dp), verticalAlignment = Alignment.CenterVertically) {
                     Text(
                         when {
-                            tab.selection.isNotEmpty() -> "已选 ${tab.selection.size} 项"
-                            singleFile -> "点一个文件选中它"
-                            else -> "点文件勾选，长按可选整个文件夹"
+                            tab.selection.isNotEmpty() -> tx(R.string.fm_n_selected, tab.selection.size)
+                            singleFile -> tx(R.string.fm_tap_a_file_to_select_it)
+                            else -> tx(R.string.fm_tap_files_to_tick_them_long)
                         },
                         modifier = Modifier.weight(1f).padding(start = 8.dp),
                         style = MaterialTheme.typography.bodySmall,
                         color = scheme.onSurfaceVariant,
                     )
-                    ChromeAction("取消", onClick = onDismiss)
+                    ChromeAction(tx(R.string.fm_cancel), onClick = onDismiss)
                     ChromeAction(confirmLabel, emphasized = true, enabled = tab.selection.isNotEmpty()) {
                         onPick(LocalBackend(workspace.localHome), tab.selectedEntries())
                     }

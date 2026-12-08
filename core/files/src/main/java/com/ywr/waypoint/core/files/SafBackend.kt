@@ -1,5 +1,6 @@
 package com.ywr.waypoint.core.files
 
+import com.ywr.waypoint.core.base.tx
 import android.content.Context
 import android.net.Uri
 import android.os.Environment
@@ -98,7 +99,7 @@ class SafBackend(
     }
 
     /** 提供方给的显示名理论上可能带 `/`，换掉以免破坏虚拟路径。 */
-    private fun sanitize(name: String) = name.replace('/', '∕').ifEmpty { "(未命名)" }
+    private fun sanitize(name: String) = name.replace('/', '∕').ifEmpty { tx(R.string.files_unnamed) }
 
     private fun entry(parent: String, d: SafDocumentSource.Doc): FileEntry {
         val name = sanitize(d.name)
@@ -159,7 +160,7 @@ class SafBackend(
             null
         }
         val docId = existing ?: run {
-            val parent = PosixPath.parent(p) ?: throw FileBackendException.Failed("不能写根目录")
+            val parent = PosixPath.parent(p) ?: throw FileBackendException.Failed(tx(R.string.files_the_root_directory_can_t_be_3))
             val created = source.create(idOf(parent), PosixPath.name(p), directory = false)
             remember(p, created)
             created
@@ -169,7 +170,7 @@ class SafBackend(
 
     override fun delete(path: String, monitor: OpMonitor): Unit = guard(path) {
         val p = PosixPath.normalize(path)
-        if (p == PosixPath.ROOT) throw FileBackendException.Failed("不能删除授权的根目录")
+        if (p == PosixPath.ROOT) throw FileBackendException.Failed(tx(R.string.files_the_granted_root_folder_can_t))
         monitor.checkCancelled()
         monitor.onItem(p)
         source.delete(idOf(p)) // 文档提供方自己递归删除
@@ -177,9 +178,9 @@ class SafBackend(
     }
 
     override fun rename(path: String, newName: String): String = guard(path) {
-        if (!PosixPath.isValidName(newName)) throw FileBackendException.Failed("名字不合法：$newName")
+        if (!PosixPath.isValidName(newName)) throw FileBackendException.Failed(tx(R.string.files_invalid_name, newName))
         val from = PosixPath.normalize(path)
-        val parent = PosixPath.parent(from) ?: throw FileBackendException.Failed("授权的根目录不能改名")
+        val parent = PosixPath.parent(from) ?: throw FileBackendException.Failed(tx(R.string.files_the_granted_root_folder_can_t_2))
         val to = PosixPath.join(parent, newName)
         if (to == from) return@guard to
         val docId = idOf(from)
@@ -191,7 +192,7 @@ class SafBackend(
     }
 
     override fun createDirectory(parent: String, name: String): String = guard(parent) {
-        if (!PosixPath.isValidName(name)) throw FileBackendException.Failed("名字不合法：$name")
+        if (!PosixPath.isValidName(name)) throw FileBackendException.Failed(tx(R.string.files_invalid_name, name))
         val target = PosixPath.join(parent, name)
         if (exists(target)) throw FileBackendException.AlreadyExists(target)
         val newId = source.create(idOf(parent), name, directory = true)
@@ -234,12 +235,12 @@ class SafBackend(
     } catch (e: SecurityException) {
         throw FileBackendException.AccessDenied(path, e)
     } catch (e: UnsupportedOperationException) {
-        throw FileBackendException.NotSupported("这个操作")
+        throw FileBackendException.NotSupported(tx(R.string.files_this_operation))
     } catch (e: IllegalStateException) {
         // DocumentsProvider 把远端异常包成 IllegalStateException 抛回来
-        throw FileBackendException.Failed(e.message ?: "文档提供方出错", e)
+        throw FileBackendException.Failed(e.message ?: tx(R.string.files_the_document_provider_reported_an_error), e)
     } catch (e: IllegalArgumentException) {
-        throw FileBackendException.Failed(e.message ?: "文档提供方拒绝了这个操作", e)
+        throw FileBackendException.Failed(e.message ?: tx(R.string.files_the_document_provider_refused_this_operation), e)
     }
 }
 
@@ -251,7 +252,7 @@ class ContentResolverDocumentSource(context: Context, private val treeUri: Uri) 
 
     override val rootName: String by lazy {
         runCatching { document(rootId)?.name }.getOrNull()?.takeIf { it.isNotBlank() }
-            ?: rootId.substringAfterLast(':').substringAfterLast('/').ifBlank { "授权目录" }
+            ?: rootId.substringAfterLast(':').substringAfterLast('/').ifBlank { tx(R.string.files_saf_display_name) }
     }
 
     private fun uri(id: String): Uri = DocumentsContract.buildDocumentUriUsingTree(treeUri, id)
@@ -269,7 +270,7 @@ class ContentResolverDocumentSource(context: Context, private val treeUri: Uri) 
                     modifiedMillis = if (c.isNull(4)) 0 else c.getLong(4),
                 )
             }
-        } ?: throw FileNotFoundException("文档提供方没有响应")
+        } ?: throw FileNotFoundException(tx(R.string.files_the_document_provider_didn_t_respond))
         return out
     }
 
@@ -304,7 +305,7 @@ class ContentResolverDocumentSource(context: Context, private val treeUri: Uri) 
     override fun create(parentId: String, name: String, directory: Boolean): String {
         val mime = if (directory) Document.MIME_TYPE_DIR else "application/octet-stream"
         val created = DocumentsContract.createDocument(resolver, uri(parentId), mime, name)
-            ?: throw FileNotFoundException("创建失败：$name")
+            ?: throw FileNotFoundException(tx(R.string.files_failed_to_create, name))
         return DocumentsContract.getDocumentId(created)
     }
 

@@ -1,5 +1,7 @@
 package com.ywr.waypoint.feature.files.preview
 
+import com.ywr.waypoint.core.base.tx
+import com.ywr.waypoint.feature.files.R
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.graphics.Bitmap
@@ -116,7 +118,7 @@ internal fun MarkdownPreview(workspace: FilesWorkspace, request: PreviewRequest)
         val target = resolveMarkdownTarget(url, baseDir)
         if (target == null) {
             context.getSystemService(ClipboardManager::class.java)?.setPrimaryClip(ClipData.newPlainText("link", url))
-            workspace.toast("外部链接不在应用内打开，地址已复制")
+            workspace.toast(tx(R.string.fm_external_links_aren_t_opened_inside))
         } else {
             workspace.scope.launchOpen(workspace, request, target)
         }
@@ -124,14 +126,14 @@ internal fun MarkdownPreview(workspace: FilesWorkspace, request: PreviewRequest)
 
     val list = blocks
     when {
-        error != null -> CenterMessage("读不了这个文件", detail = error, isError = true)
-        list == null -> CenterMessage("正在打开…")
+        error != null -> CenterMessage(tx(R.string.fm_can_t_read_this_file), detail = error, isError = true)
+        list == null -> CenterMessage(tx(R.string.fm_opening))
         else -> Column(Modifier.fillMaxSize()) {
             Row(Modifier.fillMaxWidth().background(scheme.surface).padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-                ChromeAction(if (showSource) "看排版" else "看源码", emphasized = true) { showSource = !showSource }
+                ChromeAction(if (showSource) tx(R.string.fm_view_rendered) else tx(R.string.fm_view_source), emphasized = true) { showSource = !showSource }
                 loaded?.let {
                     Text(
-                        it.encoding.label + if (it.truncated) " · 只渲染了前 ${MAX_MARKDOWN_BYTES / 1024 / 1024} MB" else "",
+                        it.encoding.label + if (it.truncated) tx(R.string.fm_md_truncated, MAX_MARKDOWN_BYTES / 1024 / 1024) else "",
                         modifier = Modifier.padding(horizontal = 8.dp),
                         style = MaterialTheme.typography.bodySmall.copy(fontFamily = LocalFilesStyle.current.mono),
                         color = scheme.onSurfaceVariant,
@@ -141,7 +143,7 @@ internal fun MarkdownPreview(workspace: FilesWorkspace, request: PreviewRequest)
             if (showSource) {
                 TextPreview(request.backend, request.entry, CodeLanguage.Markdown)
             } else if (list.isEmpty()) {
-                CenterMessage("空文档")
+                CenterMessage(tx(R.string.fm_empty_document))
             } else {
                 val env = MdEnv(workspace, request, baseDir, LocalFilesStyle.current, onLink)
                 SelectionContainer {
@@ -161,7 +163,7 @@ private fun CoroutineScope.launchOpen(workspace: FilesWorkspace, request: Previe
         val entry = try {
             withContext(Dispatchers.IO) { request.backend.stat(target) }
         } catch (e: Exception) {
-            workspace.toast("链接指向的文件不存在：${PosixPath.name(target)}")
+            workspace.toast(tx(R.string.fm_the_linked_file_doesn_t_exist, PosixPath.name(target)))
             return@launch
         }
         if (entry.isDirectory) {
@@ -330,7 +332,7 @@ private fun MdImageView(block: MdBlock.Image, env: MdEnv) {
     if (target == null) {
         // 外部图片不联网取：显示替代文字和地址
         Text(
-            "🖼 ${block.alt.ifBlank { "图片" }}（外部图片未加载：${block.url}）",
+            tx(R.string.fm_external_image_not_loaded, block.alt.ifBlank { tx(R.string.fm_md_image_fallback) }, block.url),
             modifier = Modifier.padding(vertical = 5.dp),
             style = MaterialTheme.typography.bodySmall,
             color = scheme.onSurfaceVariant,
@@ -341,7 +343,7 @@ private fun MdImageView(block: MdBlock.Image, env: MdEnv) {
         value = withContext(Dispatchers.IO) {
             runCatching {
                 val entry = env.request.backend.stat(target)
-                if (entry.type != FileType.File || FileKinds.of(entry) != FileKind.Image) error("不是图片")
+                if (entry.type != FileType.File || FileKinds.of(entry) != FileKind.Image) error(tx(R.string.fm_not_an_image))
                 ImageDecoder.decode(Materializer.materialize(env.workspace, env.request.backend, entry)).bitmap
             }
         }
@@ -363,7 +365,7 @@ private fun MdImageView(block: MdBlock.Image, env: MdEnv) {
             )
         }
         else -> Text(
-            "🖼 ${block.alt.ifBlank { PosixPath.name(target) }}（图片打不开：${PosixPath.name(target)}）",
+            tx(R.string.fm_can_t_open_image, block.alt.ifBlank { PosixPath.name(target) }, PosixPath.name(target)),
             modifier = Modifier.padding(vertical = 5.dp),
             style = MaterialTheme.typography.bodySmall,
             color = scheme.onSurfaceVariant,

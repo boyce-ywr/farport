@@ -1,12 +1,12 @@
 package com.ywr.waypoint.core.vnc
 
+import com.ywr.waypoint.core.base.ProxyException
+import com.ywr.waypoint.core.base.NetErrors
+import com.ywr.waypoint.core.base.WpLog
+import com.ywr.waypoint.core.base.tx
 import java.io.IOException
-import java.net.ConnectException
 import java.net.InetSocketAddress
-import java.net.NoRouteToHostException
 import java.net.Socket
-import java.net.SocketTimeoutException
-import java.net.UnknownHostException
 import java.util.concurrent.atomic.AtomicInteger
 
 sealed interface VncState {
@@ -64,28 +64,41 @@ class VncSession(
         var everConnected = false
         while (!closed && gen == generation.get()) {
             val c = RfbClient(config, creds, listener, images)
+            val timer = WpLog.timer()
             try {
-                onState(VncState.Connecting("连接 ${config.host}:${config.port}", attempt))
+                onState(VncState.Connecting(tx(R.string.vnc_connecting_to, config.host, config.port), attempt))
                 val socket = transport { onState(VncState.Connecting(it, attempt)) }
                 socket.soTimeout = 0
                 client = c
-                onState(VncState.Connecting("握手", attempt))
+                onState(VncState.Connecting(tx(R.string.vnc_handshake), attempt))
                 val info = c.handshake(socket)
+                WpLog.event(
+                    "vnc", "connect",
+                    "host" to config.host, "port" to config.port, "ms" to timer.ms(), "attempt" to attempt,
+                    "rfb" to info.version, "security" to info.securityType, "size" to "${info.width}x${info.height}",
+                    "bpp" to info.serverFormat.bitsPerPixel, "quality" to config.quality.name, "tunnelled" to config.tunnelled,
+                )
                 listener.onResize(c.framebuffer)
                 everConnected = true
                 attempt = 0
                 onState(VncState.Connected(info))
                 c.runLoop()
                 if (closed) return
-                onState(VncState.Disconnected("连接已断开"))
+                onState(VncState.Disconnected(tx(R.string.vnc_err_disconnected)))
             } catch (e: RfbAuthException) {
                 c.close()
-                if (!closed) onState(VncState.Disconnected(e.message ?: "认证失败", authFailed = true))
+                WpLog.event("vnc", "connect.failed", "host" to config.host, "port" to config.port, "ms" to timer.ms(), "error" to "auth")
+                if (!closed) onState(VncState.Disconnected(e.message ?: tx(R.string.vnc_authentication_failed), authFailed = true))
                 return
             } catch (e: Exception) {
                 c.close()
                 if (closed) return
                 val reason = describe(e)
+                WpLog.event(
+                    "vnc", if (everConnected) "disconnect" else "connect.failed",
+                    "host" to config.host, "port" to config.port, "ms" to timer.ms(), "attempt" to attempt,
+                    "error" to generateSequence<Throwable>(e) { it.cause }.last().javaClass.simpleName, "reason" to reason,
+                )
                 if (!everConnected || attempt >= MAX_RETRIES) {
                     onState(VncState.Disconnected(reason))
                     return
@@ -113,15 +126,15 @@ class VncSession(
         }
 
         fun describe(e: Throwable): String {
-            val root = generateSequence(e) { it.cause }.last()
-            return when {
-                e is RfbProtocolException -> e.message ?: "协议错误"
-                root is UnknownHostException -> "找不到主机"
-                root is ConnectException -> "连接被拒绝"
-                root is NoRouteToHostException -> "网络不可达"
-                root is SocketTimeoutException -> "连接超时"
-                e is IOException -> e.message ?: "连接断开"
-                else -> e.message ?: e.javaClass.simpleName
+            if (e is RfbProtocolException) return e.message ?: tx(R.string.vnc_protocol_error)
+            // 代理 / SSH 隧道那一段的失败有自己的说法（消息本来就是给用户看的）
+            generateSequence(e) { it.cause }.firstOrNull { it is ProxyException }?.message?.let { return it }
+            return when (NetErrors.kind(e)) {
+                NetErrors.Kind.UnknownHost -> tx(R.string.vnc_host_not_found)
+                NetErrors.Kind.Refused -> tx(R.string.vnc_connection_refused)
+                NetErrors.Kind.Unreachable -> tx(R.string.vnc_network_unreachable)
+                NetErrors.Kind.Timeout -> tx(R.string.vnc_connection_timed_out)
+                NetErrors.Kind.Other -> if (e is IOException) e.message ?: tx(R.string.vnc_connection_lost) else e.message ?: e.javaClass.simpleName
             }
         }
     }

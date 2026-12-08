@@ -1,5 +1,6 @@
 package com.ywr.waypoint.core.creds
 
+import com.ywr.waypoint.core.base.tx
 import java.io.File
 import java.io.IOException
 import java.util.concurrent.ConcurrentHashMap
@@ -7,7 +8,7 @@ import java.util.concurrent.ConcurrentHashMap
 /** 每个凭据一个文件（`<id>.bin`），先写临时文件再 rename，避免半截密文。 */
 class FileBlobStorage(private val dir: File) : BlobStorage {
     init {
-        if (!dir.isDirectory && !dir.mkdirs()) throw IOException("无法创建凭据目录：$dir")
+        if (!dir.isDirectory && !dir.mkdirs()) throw IOException(tx(R.string.creds_can_t_create_the_credential_directory, dir))
     }
 
     override fun read(id: String): ByteArray? = file(id).takeIf { it.isFile }?.readBytes()
@@ -17,7 +18,7 @@ class FileBlobStorage(private val dir: File) : BlobStorage {
         tmp.writeBytes(blob)
         if (!tmp.renameTo(file(id))) {
             tmp.delete()
-            throw IOException("写入凭据失败：$id")
+            throw IOException(tx(R.string.creds_failed_to_write_credential, id))
         }
     }
 

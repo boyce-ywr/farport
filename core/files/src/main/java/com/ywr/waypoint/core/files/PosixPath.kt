@@ -1,5 +1,7 @@
 package com.ywr.waypoint.core.files
 
+import com.ywr.waypoint.core.base.tx
+
 /** POSIX 风格路径运算。三种后端的路径都长这样，所以面包屑、上级目录、拼接只有这一份实现。 */
 object PosixPath {
     const val ROOT = "/"
@@ -32,7 +34,7 @@ object PosixPath {
     }
 
     fun join(dir: String, name: String): String {
-        require(isValidName(name)) { "非法文件名：$name" }
+        require(isValidName(name)) { tx(R.string.files_illegal_file_name, name) }
         val d = normalize(dir)
         return if (d == ROOT) "/$name" else "$d/$name"
     }

@@ -20,6 +20,11 @@ import com.ywr.waypoint.R
  */
 class SessionService : Service() {
 
+    override fun attachBaseContext(newBase: Context) {
+        // 通知文字跟随应用内语言
+        super.attachBaseContext(com.ywr.waypoint.AppLocale.wrap(newBase))
+    }
+
     override fun onBind(intent: Intent?): IBinder? = null
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {

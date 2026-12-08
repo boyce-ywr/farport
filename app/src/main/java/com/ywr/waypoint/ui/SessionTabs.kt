@@ -1,7 +1,12 @@
 package com.ywr.waypoint.ui
 
+import com.ywr.waypoint.core.base.tx
+import com.ywr.waypoint.R
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.defaultMinSize
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.ui.semantics.Role
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -40,37 +45,44 @@ fun SessionTabs(
     if (sessions.size + (if (filesOpen) 1 else 0) < 2) return
     val scheme = MaterialTheme.colorScheme
     Row(
-        Modifier.fillMaxWidth().background(scheme.background).horizontalScroll(rememberScrollState()).padding(horizontal = 6.dp, vertical = 3.dp),
+        Modifier.fillMaxWidth().background(scheme.background).horizontalScroll(rememberScrollState()).padding(horizontal = 6.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         for (s in sessions) {
             val (dot, _) = sessionStatus(s)
             Chip(label = s.displayName, dot = dot, active = s.id == activeSessionId) { onSession(s) }
         }
-        if (filesOpen) Chip(label = "文件", dot = WpTheme.extras.chrome.ok, active = activeSessionId == null, onClick = onFiles)
+        if (filesOpen) Chip(label = tx(R.string.badge_files), dot = WpTheme.extras.chrome.ok, active = activeSessionId == null, onClick = onFiles)
     }
 }
 
+/** 标签：看上去是个小圆角块，可点的范围是整格（≥48dp）；读屏报「选项卡，已选中」。 */
 @Composable
 private fun Chip(label: String, dot: Color, active: Boolean, onClick: () -> Unit) {
     val scheme = MaterialTheme.colorScheme
-    Row(
+    Box(
         Modifier
-            .padding(horizontal = 2.dp)
-            .clip(RoundedCornerShape(7.dp))
-            .background(if (active) scheme.surfaceVariant else scheme.surface)
-            .clickable(onClick = onClick)
-            .padding(horizontal = 9.dp, vertical = 5.dp),
-        verticalAlignment = Alignment.CenterVertically,
+            .defaultMinSize(minWidth = MinTouch, minHeight = MinTouch)
+            .selectable(selected = active, role = Role.Tab, onClick = onClick)
+            .padding(horizontal = 2.dp),
+        contentAlignment = Alignment.Center,
     ) {
-        StatusDot(dot)
-        Spacer(Modifier.width(6.dp))
-        Text(
-            label,
-            style = MaterialTheme.typography.bodySmall,
-            color = if (active) scheme.primary else scheme.onSurfaceVariant,
-            maxLines = 1,
-        )
+        Row(
+            Modifier
+                .clip(RoundedCornerShape(7.dp))
+                .background(if (active) scheme.surfaceVariant else scheme.surface)
+                .padding(horizontal = 9.dp, vertical = 5.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            StatusDot(dot)
+            Spacer(Modifier.width(6.dp))
+            Text(
+                label,
+                style = MaterialTheme.typography.bodySmall,
+                color = if (active) scheme.primary else scheme.onSurfaceVariant,
+                maxLines = 1,
+            )
+        }
     }
 }
 
@@ -82,11 +94,11 @@ fun sessionStatus(s: ActiveSession): Pair<Color, String> {
         is ActiveSession.Terminal -> {
             val state by s.controller.session.state.collectAsState()
             when (val st = state) {
-                SessionState.Connected -> chrome.ok to "已连接"
+                SessionState.Connected -> chrome.ok to tx(R.string.state_connected)
                 is SessionState.Connecting -> chrome.busy to st.step
-                SessionState.Idle -> chrome.busy to "准备中"
-                is SessionState.Disconnected -> chrome.error to (st.reason ?: "已结束")
-                SessionState.Closed -> chrome.error to "已关闭"
+                SessionState.Idle -> chrome.busy to tx(R.string.state_preparing)
+                is SessionState.Disconnected -> chrome.error to (st.reason ?: tx(R.string.state_ended))
+                SessionState.Closed -> chrome.error to tx(R.string.state_closed)
             }
         }
         is ActiveSession.Remote -> {
@@ -95,7 +107,7 @@ fun sessionStatus(s: ActiveSession): Pair<Color, String> {
                 is RemoteState.Connected -> chrome.ok to "${st.width}×${st.height} · ${st.detail}"
                 is RemoteState.Connecting -> chrome.busy to st.step
                 is RemoteState.Disconnected -> chrome.error to st.reason
-                RemoteState.Closed -> chrome.error to "已关闭"
+                RemoteState.Closed -> chrome.error to tx(R.string.state_closed)
             }
         }
     }

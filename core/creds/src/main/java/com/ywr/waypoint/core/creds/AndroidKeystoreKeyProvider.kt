@@ -1,5 +1,6 @@
 package com.ywr.waypoint.core.creds
 
+import com.ywr.waypoint.core.base.tx
 import android.content.Context
 import android.os.Build
 import android.security.keystore.KeyGenParameterSpec
@@ -65,13 +66,13 @@ class AndroidKeystoreKeyProvider(
             }
         } catch (e: GeneralSecurityException) {
             throw if (validity != null) {
-                CredentialException("创建受保护的主密钥失败：设备需要先设置锁屏（密码 / 图案 / PIN）", e)
+                CredentialException(tx(R.string.creds_failed_to_create_the_protected_master), e)
             } else {
-                CredentialException("创建主密钥失败", e)
+                CredentialException(tx(R.string.creds_failed_to_create_the_master_key), e)
             }
         } catch (e: IllegalStateException) {
             // 没有设置安全锁屏时，部分系统版本在这里抛 IllegalStateException
-            throw CredentialException("创建受保护的主密钥失败：设备需要先设置锁屏（密码 / 图案 / PIN）", e)
+            throw CredentialException(tx(R.string.creds_failed_to_create_the_protected_master), e)
         }
     }
 

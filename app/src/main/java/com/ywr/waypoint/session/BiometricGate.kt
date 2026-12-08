@@ -1,5 +1,7 @@
 package com.ywr.waypoint.session
 
+import com.ywr.waypoint.core.base.tx
+import com.ywr.waypoint.R
 import android.content.Context
 import android.os.Handler
 import android.os.Looper
@@ -30,10 +32,12 @@ class BiometricGate(private val app: Context) {
 
     class Result(val ok: Boolean, val message: String?)
 
-    enum class Availability(val message: String?) {
-        Ready(null),
-        NoneEnrolled("这台设备还没有设置锁屏（密码 / 图案 / PIN）或录入指纹。先到系统设置里设置好，再回来开启。"),
-        Unsupported("这台设备不支持安全的身份验证，无法开启生物识别锁。"),
+    enum class Availability(private val messageRes: Int) {
+        Ready(0),
+        NoneEnrolled(R.string.biometric_none_enrolled),
+        Unsupported(R.string.biometric_unsupported);
+
+        val message: String? get() = if (messageRes == 0) null else tx(messageRes)
     }
 
     fun availability(): Availability = when (BiometricManager.from(app).canAuthenticate(BIOMETRIC_STRONG or DEVICE_CREDENTIAL)) {
@@ -58,7 +62,7 @@ class BiometricGate(private val app: Context) {
 
     fun detach() {
         launcher = null
-        pending?.complete(Result(false, "界面已关闭"))
+        pending?.complete(Result(false, tx(R.string.the_screen_was_closed)))
         pending = null
     }
 
@@ -67,13 +71,13 @@ class BiometricGate(private val app: Context) {
      * 同一时刻只弹一个；App 不在前台（没有 Activity）时直接失败。
      */
     fun authenticateBlocking(reason: String): Result = synchronized(serial) {
-        val l = launcher ?: return Result(false, "需要回到应用里验证身份")
+        val l = launcher ?: return Result(false, tx(R.string.return_to_the_app_to_verify))
         val future = CompletableFuture<Result>()
         main.post {
             pending = future
             try {
                 l.launch(
-                    AuthenticationRequest.biometricRequest("验证身份", AuthenticationRequest.Biometric.Fallback.DeviceCredential) {
+                    AuthenticationRequest.biometricRequest(tx(R.string.verify_your_identity), AuthenticationRequest.Biometric.Fallback.DeviceCredential) {
                         setSubtitle(reason)
                         setMinStrength(AuthenticationRequest.Biometric.Strength.Class3())
                     },
@@ -88,7 +92,7 @@ class BiometricGate(private val app: Context) {
         } catch (_: Exception) {
             pending = null
             main.post { runCatching { launcher?.cancel() } }
-            Result(false, "身份验证超时")
+            Result(false, tx(R.string.identity_verification_timed_out))
         }
     }
 
@@ -102,7 +106,7 @@ class BiometricGate(private val app: Context) {
         block()
     } catch (e: CredentialLockedException) {
         val r = authenticateBlocking(reason)
-        if (!r.ok) throw IllegalArgumentException("没有通过身份验证" + (r.message?.let { "：$it" } ?: ""), e)
+        if (!r.ok) throw IllegalArgumentException(tx(R.string.identity_verification_failed) + (r.message?.let { tx(R.string.colon_detail, it) } ?: ""), e)
         block()
     }
 

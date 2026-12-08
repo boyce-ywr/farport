@@ -1,5 +1,6 @@
 package com.ywr.waypoint.core.vnc
 
+import com.ywr.waypoint.core.base.tx
 import java.io.OutputStream
 import java.math.BigInteger
 import java.security.MessageDigest
@@ -21,10 +22,10 @@ object SecurityType {
 
     fun name(t: Int): String = when (t) {
         NONE -> "None"
-        VNC_AUTH -> "VNC 密码"
+        VNC_AUTH -> tx(R.string.vnc_vnc_password)
         TIGHT -> "Tight"
         VENCRYPT -> "VeNCrypt"
-        ARD -> "Apple 远程桌面"
+        ARD -> tx(R.string.vnc_apple_remote_desktop)
         5 -> "RA2"
         6 -> "RA2ne"
         13 -> "RA256"
@@ -96,7 +97,7 @@ internal object RfbSecurity {
 
     fun vncAuth(input: RfbInput, out: OutputStream, creds: RfbCredentials) {
         val challenge = input.readBytes(16)
-        val pw = creds.password(SecurityType.VNC_AUTH) ?: throw RfbAuthException("已取消输入密码")
+        val pw = creds.password(SecurityType.VNC_AUTH) ?: throw RfbAuthException(tx(R.string.vnc_password_entry_cancelled))
         try {
             out.write(vncResponse(challenge, pw))
             out.flush()
@@ -137,7 +138,7 @@ internal object RfbSecurity {
         val user = username.toByteArray(Charsets.UTF_8)
         val pwBytes = String(password).toByteArray(Charsets.UTF_8)
         try {
-            if (user.size > 63 || pwBytes.size > 63) throw RfbAuthException("用户名或密码太长（Apple 远程桌面最多 63 字节）")
+            if (user.size > 63 || pwBytes.size > 63) throw RfbAuthException(tx(R.string.vnc_username_or_password_too_long_apple))
             System.arraycopy(user, 0, creds, 0, user.size)
             creds[user.size] = 0
             System.arraycopy(pwBytes, 0, creds, 64, pwBytes.size)
@@ -166,11 +167,11 @@ internal object RfbSecurity {
     fun ard(input: RfbInput, out: OutputStream, creds: RfbCredentials) {
         val generator = input.readU16()
         val keyLen = input.readU16()
-        if (keyLen !in 16..1024) throw RfbProtocolException("Apple 远程桌面的密钥长度异常：$keyLen")
+        if (keyLen !in 16..1024) throw RfbProtocolException(tx(R.string.vnc_unexpected_apple_remote_desktop_key_length, keyLen))
         val prime = input.readBytes(keyLen)
         val serverPublic = input.readBytes(keyLen)
-        val user = creds.username() ?: throw RfbAuthException("Apple 远程桌面需要用户名")
-        val pw = creds.password(SecurityType.ARD) ?: throw RfbAuthException("已取消输入密码")
+        val user = creds.username() ?: throw RfbAuthException(tx(R.string.vnc_apple_remote_desktop_needs_a_username))
+        val pw = creds.password(SecurityType.ARD) ?: throw RfbAuthException(tx(R.string.vnc_password_entry_cancelled))
         try {
             out.write(ardPayload(generator, prime, serverPublic, user, pw).payload)
             out.flush()
@@ -182,7 +183,7 @@ internal object RfbSecurity {
     /** VeNCrypt Plain：`u32 userLen u32 passLen user pass`。 */
     fun plain(out: OutputStream, creds: RfbCredentials) {
         val user = (creds.username() ?: "").toByteArray(Charsets.UTF_8)
-        val pw = creds.password(VeNCryptSubtype.PLAIN) ?: throw RfbAuthException("已取消输入密码")
+        val pw = creds.password(VeNCryptSubtype.PLAIN) ?: throw RfbAuthException(tx(R.string.vnc_password_entry_cancelled))
         val pwBytes = String(pw).toByteArray(Charsets.UTF_8)
         pw.fill('\u0000')
         try {

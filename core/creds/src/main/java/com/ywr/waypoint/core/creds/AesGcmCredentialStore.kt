@@ -1,5 +1,6 @@
 package com.ywr.waypoint.core.creds
 
+import com.ywr.waypoint.core.base.tx
 import java.nio.ByteBuffer
 import java.security.GeneralSecurityException
 import javax.crypto.Cipher
@@ -48,8 +49,8 @@ class AesGcmCredentialStore(
 
     private fun providerFor(version: Byte, id: String): MasterKeyProvider = when (version) {
         VERSION_PLAIN -> keyProvider
-        VERSION_PROTECTED -> protectedKeyProvider ?: throw CredentialException("这条凭据用了生物识别锁，但当前环境没有对应的主密钥：$id")
-        else -> throw CredentialException("凭据格式不认识：$id")
+        VERSION_PROTECTED -> protectedKeyProvider ?: throw CredentialException(tx(R.string.creds_this_credential_uses_the_biometric_lock, id))
+        else -> throw CredentialException(tx(R.string.creds_unrecognised_credential_format, id))
     }
 
     override fun put(id: String, secret: ByteArray) {
@@ -70,7 +71,7 @@ class AesGcmCredentialStore(
                 .put(version).put(iv.size.toByte()).put(iv).put(ct).array()
         } catch (e: GeneralSecurityException) {
             if (provider.isUserAuthenticationRequired(e)) throw CredentialLockedException(id, e)
-            throw CredentialException("加密凭据失败：$id", e)
+            throw CredentialException(tx(R.string.creds_failed_to_encrypt_credential, id), e)
         }
     }
 
@@ -81,12 +82,12 @@ class AesGcmCredentialStore(
     }
 
     private fun decrypt(id: String, blob: ByteArray): ByteArray {
-        if (blob.size < 2) throw CredentialException("凭据已损坏：$id")
+        if (blob.size < 2) throw CredentialException(tx(R.string.creds_credential_is_corrupted, id))
         val version = blob[0]
         val provider = providerFor(version, id)
         try {
             val ivLen = blob[1].toInt() and 0xff
-            if (ivLen < 12 || blob.size < 2 + ivLen + TAG_BITS / 8) throw CredentialException("凭据已损坏：$id")
+            if (ivLen < 12 || blob.size < 2 + ivLen + TAG_BITS / 8) throw CredentialException(tx(R.string.creds_credential_is_corrupted, id))
             val cipher = Cipher.getInstance(TRANSFORMATION)
             cipher.init(
                 Cipher.DECRYPT_MODE,
@@ -97,7 +98,7 @@ class AesGcmCredentialStore(
             return cipher.doFinal(blob, 2 + ivLen, blob.size - 2 - ivLen)
         } catch (e: GeneralSecurityException) {
             if (provider.isUserAuthenticationRequired(e)) throw CredentialLockedException(id, e)
-            throw CredentialException("解密凭据失败（被篡改或主密钥已失效）：$id", e)
+            throw CredentialException(tx(R.string.creds_failed_to_decrypt_credential_tampered_with, id), e)
         }
     }
 
@@ -121,7 +122,7 @@ class AesGcmCredentialStore(
      */
     fun rewrapAll(protect: Boolean): Int {
         val target = if (protect) VERSION_PROTECTED else VERSION_PLAIN
-        if (protect && protectedKeyProvider == null) throw CredentialException("当前环境不支持生物识别锁")
+        if (protect && protectedKeyProvider == null) throw CredentialException(tx(R.string.creds_the_biometric_lock_isn_t_supported))
         val pending = ArrayList<Pair<String, ByteArray>>()
         for (id in storage.ids()) {
             val blob = storage.read(id) ?: continue
@@ -142,7 +143,7 @@ class AesGcmCredentialStore(
 
     private fun validateId(id: String) {
         require(id.isNotEmpty() && id.length <= 128 && id.all { it.isLetterOrDigit() || it in "-_." }) {
-            "凭据 id 只允许字母数字和 -_.：$id"
+            tx(R.string.creds_credential_ids_may_only_contain_letters, id)
         }
     }
 

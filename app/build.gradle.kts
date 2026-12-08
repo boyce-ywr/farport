@@ -12,8 +12,11 @@ android {
         applicationId = "com.ywr.waypoint"
         minSdk = 26
         targetSdk = 36
-        versionCode = 4
-        versionName = "0.4.0-m3"
+        versionCode = 5
+        versionName = "0.5.0-m4"
+
+        // 只带我们自己有的两种语言：依赖库（AndroidX）里其它几十种语言的字符串不进包
+        androidResources.localeFilters += listOf("en", "zh")
 
         ndk {
             abiFilters += "arm64-v8a"   // 体积预算：只出 arm64
@@ -83,6 +86,7 @@ android {
 }
 
 dependencies {
+    implementation(project(":core:base"))
     implementation(project(":core:session"))
     implementation(project(":core:ssh"))
     implementation(project(":core:creds"))
@@ -104,8 +108,13 @@ dependencies {
     implementation("androidx.core:core-ktx:1.13.1")
     // 生物识别锁（D9）。用 1.4.0 的 registerForAuthenticationResult：不需要把 Activity 换成 FragmentActivity
     implementation("androidx.biometric:biometric:1.4.0")
+    // 启动画面（M4）：Android 12 以前也有一致的启动画面；约 20 KB
+    implementation("androidx.core:core-splashscreen:1.0.1")
 
     debugImplementation("androidx.compose.ui:ui-tooling")
+
+    testImplementation(project(":testing"))
+    testImplementation("junit:junit:4.13.2")
 }
 // release 要带 RDP 时，先确认 so 已经编好（否则 R8/打包都会成功，但装上去 RDP 用不了）
 if (providers.gradleProperty("waypoint.rdp.bundle").orNull != "false") {

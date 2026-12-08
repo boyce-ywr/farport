@@ -1,5 +1,7 @@
 package com.ywr.waypoint.core.files
 
+import com.ywr.waypoint.core.base.tx
+
 /**
  * 三个后端共用的默认实现：复制（流式递归）、移动（先试后端自己的改名，不行再复制+删除）、搜索（逐层列目录）。
  * 后端有更快的原生办法就覆盖对应方法。
@@ -10,7 +12,7 @@ abstract class AbstractFileBackend : FileBackend {
         val src = stat(from)
         val target = PosixPath.join(toDir, newName)
         if (src.isDirectory && PosixPath.isSameOrInside(target, from)) {
-            throw FileBackendException.Failed("不能把文件夹复制到它自己里面")
+            throw FileBackendException.Failed(tx(R.string.files_a_folder_can_t_be_copied))
         }
         if (exists(target)) throw FileBackendException.AlreadyExists(target)
         FileTransfer.copyTree(this, src, this, toDir, newName, monitor)
@@ -22,7 +24,7 @@ abstract class AbstractFileBackend : FileBackend {
         if (PosixPath.normalize(from) == target) return target
         val src = stat(from)
         if (src.isDirectory && PosixPath.isSameOrInside(target, from)) {
-            throw FileBackendException.Failed("不能把文件夹移动到它自己里面")
+            throw FileBackendException.Failed(tx(R.string.files_a_folder_can_t_be_moved))
         }
         if (exists(target)) throw FileBackendException.AlreadyExists(target)
         if (moveNative(from, toDir, newName)) return target

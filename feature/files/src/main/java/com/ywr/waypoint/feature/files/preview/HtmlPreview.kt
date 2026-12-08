@@ -1,5 +1,7 @@
 package com.ywr.waypoint.feature.files.preview
 
+import com.ywr.waypoint.core.base.tx
+import com.ywr.waypoint.feature.files.R
 import android.annotation.SuppressLint
 import android.webkit.WebResourceRequest
 import android.webkit.WebResourceResponse
@@ -187,20 +189,20 @@ internal fun HtmlPreview(request: PreviewRequest) {
 
     val loaded = html
     when {
-        error != null -> CenterMessage("读不了这个文件", detail = error, isError = true)
-        loaded == null -> CenterMessage("正在打开…")
+        error != null -> CenterMessage(tx(R.string.fm_can_t_read_this_file), detail = error, isError = true)
+        loaded == null -> CenterMessage(tx(R.string.fm_opening))
         else -> Column(Modifier.fillMaxSize()) {
             Row(
                 Modifier.fillMaxWidth().background(scheme.surface).horizontalScroll(rememberScrollState()).padding(horizontal = 4.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                ChromeAction(if (showSource) "看页面" else "看源码", emphasized = true) { showSource = !showSource }
-                ChromeAction(if (scripts) "脚本：开" else "脚本：关") {
+                ChromeAction(if (showSource) tx(R.string.fm_view_page) else tx(R.string.fm_view_source), emphasized = true) { showSource = !showSource }
+                ChromeAction(if (scripts) tx(R.string.fm_scripts_on) else tx(R.string.fm_scripts_off)) {
                     scripts = !scripts
                     blocked = 0
                 }
                 Text(
-                    "沙箱：不联网 · 不能访问文件" + if (blocked > 0) " · 已拦截 $blocked 个外部请求/跳转" else "",
+                    tx(R.string.fm_sandbox_offline_no_file_access) + if (blocked > 0) tx(R.string.fm_html_blocked, blocked) else "",
                     modifier = Modifier.padding(horizontal = 8.dp),
                     style = MaterialTheme.typography.bodySmall.copy(fontFamily = LocalFilesStyle.current.mono),
                     color = scheme.onSurfaceVariant,
@@ -209,7 +211,7 @@ internal fun HtmlPreview(request: PreviewRequest) {
             }
             if (loaded.truncated) {
                 Text(
-                    "文件超过 ${MAX_HTML_BYTES / 1024 / 1024} MB，只渲染了开头部分",
+                    tx(R.string.fm_the_file_is_over_mb_only, MAX_HTML_BYTES / 1024 / 1024),
                     modifier = Modifier.fillMaxWidth().background(scheme.surfaceVariant).padding(horizontal = 12.dp, vertical = 4.dp),
                     style = MaterialTheme.typography.bodySmall,
                     color = scheme.onSurfaceVariant,

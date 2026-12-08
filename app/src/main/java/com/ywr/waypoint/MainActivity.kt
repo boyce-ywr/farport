@@ -1,7 +1,9 @@
 package com.ywr.waypoint
 
 import android.Manifest
+import android.app.UiModeManager
 import android.content.Context
+import android.graphics.Color
 import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
@@ -11,9 +13,12 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
+import androidx.activity.SystemBarStyle
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
@@ -27,13 +32,24 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.Saver
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
+import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
+import com.ywr.waypoint.core.base.WpLog
+import com.ywr.waypoint.core.base.tx
+import com.ywr.waypoint.data.ThemeMode
+import com.ywr.waypoint.ui.Art
+import com.ywr.waypoint.ui.Illustration
+import com.ywr.waypoint.ui.LicensesScreen
+import com.ywr.waypoint.ui.OnboardingScreen
+import com.ywr.waypoint.ui.SettingsScreen
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
 import com.ywr.waypoint.core.files.LocalBackend
@@ -53,7 +69,6 @@ import com.ywr.waypoint.ui.InteractionPrompts
 import com.ywr.waypoint.ui.KeysScreen
 import com.ywr.waypoint.ui.ListCard
 import com.ywr.waypoint.ui.SessionTabs
-import com.ywr.waypoint.ui.SettingsDialog
 import com.ywr.waypoint.ui.RdpInstallDialog
 import com.ywr.waypoint.feature.remote.RemoteChrome
 import com.ywr.waypoint.feature.remote.RemoteScreen
@@ -69,6 +84,44 @@ private sealed interface Screen {
 
     /** [returnTo]：从哪儿进的密钥库，返回时回哪儿（首页，或正在编辑的那台主机）。 */
     data class Keys(val returnTo: Screen) : Screen
+    data object Settings : Screen
+    data object Licenses : Screen
+
+    /** 权限引导；[firstRun] = 首次启动（走完进首页），否则是从设置进来的（返回设置）。 */
+    data class Permissions(val firstRun: Boolean) : Screen
+
+    companion object {
+        /**
+         * 当前在哪一屏要跟着 Activity 重建活下来（切换语言会 recreate；会话本身是进程级的，不受影响）。
+         * 编码成一个字符串：`term:<id>`、`edit:<id>`、`keys:<返回到哪>`…
+         */
+        fun encode(s: Screen): String = when (s) {
+            Home -> "home"
+            is EditHost -> "edit:" + s.hostId.orEmpty()
+            is Terminal -> "term:" + s.sessionId
+            Files -> "files"
+            is Keys -> "keys:" + encode(s.returnTo)
+            Settings -> "settings"
+            Licenses -> "licenses"
+            is Permissions -> "perm:" + s.firstRun
+        }
+
+        fun decode(v: String): Screen {
+            val arg = v.substringAfter(':', "")
+            return when (v.substringBefore(':')) {
+                "edit" -> EditHost(arg.ifEmpty { null })
+                "term" -> Terminal(arg)
+                "files" -> Files
+                "keys" -> Keys(decode(arg))
+                "settings" -> Settings
+                "licenses" -> Licenses
+                "perm" -> Permissions(arg == "true")
+                else -> Home
+            }
+        }
+
+        val Saver: Saver<Screen, String> = Saver({ encode(it) }, { decode(it) })
+    }
 }
 
 private sealed interface RootDialog {
@@ -84,21 +137,51 @@ private sealed interface RootDialog {
 }
 
 class MainActivity : ComponentActivity() {
+    override fun attachBaseContext(newBase: Context) {
+        // 应用内语言：只覆盖语言这一项配置（见 AppLocale）
+        super.attachBaseContext(AppLocale.wrap(newBase))
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
+        // 启动画面（androidx.core.splashscreen）：必须在 super.onCreate 之前装上
+        installSplashScreen()
         enableEdgeToEdge()
         super.onCreate(savedInstanceState)
         val app = application as WaypointApp
         // 身份验证的结果回调必须在 Activity 启动前登记
         app.gate.attach(this)
         setContent {
-            WaypointTheme {
+            val dark = when (app.settings.theme) {
+                ThemeMode.System -> isSystemInDarkTheme()
+                ThemeMode.Dark -> true
+                ThemeMode.Light -> false
+            }
+            LaunchedEffect(dark, app.settings.theme) { applySystemBars(dark, app.settings.theme) }
+            WaypointTheme(darkTheme = dark) {
                 Surface(
                     modifier = Modifier.fillMaxSize(),
                     color = MaterialTheme.colorScheme.background,
                 ) {
-                    WaypointRoot(app)
+                    WaypointRoot(app, onRecreate = ::recreate)
                 }
             }
+        }
+    }
+
+    /**
+     * 状态栏 / 导航栏的图标深浅跟着应用主题走（不是跟着系统）。Android 12+ 还把主题告诉系统，
+     * 这样下次冷启动的启动画面、任务切换里的缩略图背景也是同一套颜色。
+     */
+    private fun applySystemBars(dark: Boolean, mode: ThemeMode) {
+        val style = if (dark) SystemBarStyle.dark(Color.TRANSPARENT) else SystemBarStyle.light(Color.TRANSPARENT, Color.TRANSPARENT)
+        enableEdgeToEdge(statusBarStyle = style, navigationBarStyle = style)
+        if (Build.VERSION.SDK_INT >= 31) {
+            val night = when (mode) {
+                ThemeMode.System -> UiModeManager.MODE_NIGHT_AUTO
+                ThemeMode.Dark -> UiModeManager.MODE_NIGHT_YES
+                ThemeMode.Light -> UiModeManager.MODE_NIGHT_NO
+            }
+            runCatching { getSystemService(UiModeManager::class.java)?.setApplicationNightMode(night) }
         }
     }
 
@@ -112,16 +195,18 @@ private fun grantedTrees(context: Context): List<GrantedTree> = StorageAccess.pe
     // 树的文档 id 形如 `primary:Download/子目录`：取最后一段当名字，不为此去查一次提供方
     val id = runCatching { DocumentsContract.getTreeDocumentId(uri) }.getOrDefault("")
     val path = id.substringAfter(':', "")
-    GrantedTree(uri, path.substringAfterLast('/').ifBlank { if (id.startsWith("primary")) "内部存储" else id.ifBlank { "授权目录" } })
+    GrantedTree(uri, path.substringAfterLast('/').ifBlank { if (id.startsWith("primary")) tx(R.string.internal_storage) else id.ifBlank { tx(R.string.granted_folder) } })
 }
 
 @Composable
-private fun WaypointRoot(app: WaypointApp) {
+private fun WaypointRoot(app: WaypointApp, onRecreate: () -> Unit) {
     val context = LocalContext.current
-    var screen by remember { mutableStateOf<Screen>(Screen.Home) }
+    // rememberSaveable：横竖屏本来就不重建（configChanges），但切换语言会 recreate——回来要还在原来那一屏
+    var screen by rememberSaveable(stateSaver = Screen.Saver) {
+        mutableStateOf(if (app.settings.onboardingDone) Screen.Home else Screen.Permissions(firstRun = true))
+    }
     var dialog by remember { mutableStateOf<RootDialog?>(null) }
-    var showSettings by remember { mutableStateOf(false) }
-    var fontSize by remember { mutableFloatStateOf(app.settings.fontSizeSp) }
+    val settingsScroll = rememberLazyListState()
     var hasStorage by remember { mutableStateOf(StorageAccess.hasAllFilesAccess(context)) }
     var promptDismissed by remember { mutableStateOf(app.settings.storagePromptDismissed) }
     var trees by remember { mutableStateOf(grantedTrees(context)) }
@@ -194,7 +279,7 @@ private fun WaypointRoot(app: WaypointApp) {
                 }
             }
         } catch (e: IllegalArgumentException) {
-            dialog = RootDialog.Failed(e.message ?: "无法连接")
+            dialog = RootDialog.Failed(e.message ?: tx(R.string.can_t_connect))
         }
     }
 
@@ -205,8 +290,30 @@ private fun WaypointRoot(app: WaypointApp) {
         }
     }
 
+    fun finishOnboarding() {
+        app.settings.onboardingDone = true
+        WpLog.event(
+            "app", "onboarding.done",
+            "all_files" to Permissions.hasAllFiles(context), "notifications" to Permissions.hasNotifications(context),
+            "battery_exempt" to Permissions.ignoresBatteryOptimizations(context),
+        )
+        hasStorage = StorageAccess.hasAllFilesAccess(context)
+        screen = Screen.Home
+    }
+
+    // 系统返回键：二级页面回上一级；首页交给系统（退到桌面，会话由前台服务保活）
     BackHandler(enabled = screen != Screen.Home) {
-        screen = (screen as? Screen.Keys)?.returnTo ?: Screen.Home
+        screen = when (val s = screen) {
+            is Screen.Keys -> s.returnTo
+            Screen.Licenses -> Screen.Settings
+            is Screen.Permissions -> if (s.firstRun) {
+                finishOnboarding()
+                Screen.Home
+            } else {
+                Screen.Settings
+            }
+            else -> Screen.Home
+        }
     }
 
     // inAppTextMenu：全应用的文字选择菜单只留 剪切/复制/粘贴/全选，不出现把文字交给其它应用的入口
@@ -235,14 +342,30 @@ private fun WaypointRoot(app: WaypointApp) {
                 onSftp = ::openSftp,
                 onEditHost = { h -> screen = Screen.EditHost(h?.id) },
                 onKeys = { screen = Screen.Keys(Screen.Home) },
-                onSettings = { showSettings = true },
+                onSettings = { screen = Screen.Settings },
                 onStorageGranted = { hasStorage = StorageAccess.hasAllFilesAccess(context) },
                 onTreePicked = ::openTree,
                 onDismissStoragePrompt = {
                     app.settings.storagePromptDismissed = true
                     promptDismissed = true
                 },
+                localShell = app.settings.localShell,
             )
+        }
+        Screen.Settings -> Box(inset) {
+            SettingsScreen(
+                app = app,
+                onBack = { screen = Screen.Home },
+                onPermissions = { screen = Screen.Permissions(firstRun = false) },
+                onLicenses = { screen = Screen.Licenses },
+                onRdpComponent = { dialog = RootDialog.RdpInstall(null) },
+                onLanguageChanged = onRecreate,
+                listState = settingsScroll,
+            )
+        }
+        Screen.Licenses -> Box(inset) { LicensesScreen(onBack = { screen = Screen.Settings }) }
+        is Screen.Permissions -> Box(inset) {
+            OnboardingScreen(firstRun = s.firstRun, onDone = { if (s.firstRun) finishOnboarding() else screen = Screen.Settings })
         }
         is Screen.EditHost -> Box(inset) {
             HostEditorScreen(
@@ -250,6 +373,7 @@ private fun WaypointRoot(app: WaypointApp) {
                 creds = app.creds,
                 keys = app.keys.keys,
                 hosts = app.hosts.hosts,
+                rdpDefaultQuality = app.settings.rdpDefaultQuality,
                 gate = app.gate,
                 onSave = { h ->
                     app.hosts.upsert(h)
@@ -283,6 +407,8 @@ private fun WaypointRoot(app: WaypointApp) {
                 screen = Screen.Home
             } else {
                 val extras = WpTheme.extras
+                // 有对应的已保存主机时，断线卡片上多给一个「编辑连接」的出路（地址 / 认证写错了最常见）
+                val editHost: (() -> Unit)? = active.hostId?.takeIf { app.hosts.get(it) != null }?.let { id -> { screen = Screen.EditHost(id) } }
                 Column(inset) {
                     SessionTabs(sessions.sessions, filesOpen = fileTabs.isNotEmpty(), activeSessionId = active.id, onSession = ::open, onFiles = ::showFiles)
                     when (active) {
@@ -293,11 +419,10 @@ private fun WaypointRoot(app: WaypointApp) {
                             palette = extras.terminal,
                             chrome = extras.chrome,
                             fontFamily = MonoFamily,
-                            fontSizeSp = fontSize,
-                            onFontSize = {
-                                fontSize = it
-                                app.settings.fontSizeSp = it
-                            },
+                            fontSizeSp = app.settings.fontSizeSp,
+                            onFontSize = { app.settings.fontSizeSp = it },
+                            onEditConnection = editHost,
+                            disconnectedArt = { Illustration(Art.Disconnected, size = 88.dp) },
                             onBack = { screen = Screen.Home },
                             onCloseSession = {
                                 sessions.close(active.id)
@@ -315,6 +440,8 @@ private fun WaypointRoot(app: WaypointApp) {
                                 screen = Screen.Home
                             },
                             onInstallRdp = { dialog = RootDialog.RdpInstall(active.id) },
+                            onEditConnection = editHost,
+                            disconnectedArt = { Illustration(Art.Disconnected, size = 88.dp) },
                             modifier = Modifier.weight(1f),
                         )
                     }
@@ -328,7 +455,7 @@ private fun WaypointRoot(app: WaypointApp) {
         RootDialog.StorageNeeded -> AlertDialog(
             onDismissRequest = { dialog = null },
             confirmButton = {},
-            dismissButton = { TextButton({ dialog = null }) { Text("取消") } },
+            dismissButton = { TextButton({ dialog = null }) { Text(tx(R.string.cancel)) } },
             text = {
                 StorageAccessCard(
                     // 从设置页回来：拿到权限了就直接进本机文件
@@ -339,14 +466,14 @@ private fun WaypointRoot(app: WaypointApp) {
         )
         RootDialog.AddLocation -> AlertDialog(
             onDismissRequest = { dialog = null },
-            title = { Text("打开位置") },
+            title = { Text(tx(R.string.open_location)) },
             confirmButton = {},
-            dismissButton = { TextButton({ dialog = null }) { Text("取消") } },
+            dismissButton = { TextButton({ dialog = null }) { Text(tx(R.string.cancel)) } },
             text = {
                 Column {
-                    LocationChoice("本机存储", app.files.localHome, ::openLocalFiles)
-                    for (t in trees) LocationChoice(t.label, "已授权的目录") { openTree(t.uri) }
-                    LocationChoice("授权一个目录…", "用系统的目录选择器（不需要全盘权限）") { runCatching { pickTree.launch(null) } }
+                    LocationChoice(tx(R.string.device_storage), app.files.localHome, ::openLocalFiles)
+                    for (t in trees) LocationChoice(t.label, tx(R.string.granted_folder_detail)) { openTree(t.uri) }
+                    LocationChoice(tx(R.string.grant_a_folder), tx(R.string.uses_the_system_folder_picker_no)) { runCatching { pickTree.launch(null) } }
                     for (h in app.hosts.hosts.filter { it.protocol == Protocol.Ssh }) {
                         LocationChoice("SFTP · " + h.name.ifBlank { h.host }, h.address) { openSftp(h) }
                     }
@@ -355,9 +482,9 @@ private fun WaypointRoot(app: WaypointApp) {
         )
         is RootDialog.Failed -> AlertDialog(
             onDismissRequest = { dialog = null },
-            title = { Text("无法连接") },
+            title = { Text(tx(R.string.can_t_connect)) },
             text = { Text(d.message) },
-            confirmButton = { TextButton({ dialog = null }) { Text("知道了") } },
+            confirmButton = { TextButton({ dialog = null }) { Text(tx(R.string.got_it)) } },
         )
         is RootDialog.RdpInstall -> RdpInstallDialog(
             library = sessions.rdpLibrary,
@@ -370,15 +497,6 @@ private fun WaypointRoot(app: WaypointApp) {
     }
 
     InteractionPrompts(sessions.interaction)
-    if (showSettings) {
-        SettingsDialog(
-            app.settings,
-            onRdpComponent = {
-                showSettings = false
-                dialog = RootDialog.RdpInstall(null)
-            },
-        ) { showSettings = false }
-    }
 }
 
 @Composable

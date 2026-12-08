@@ -22,5 +22,7 @@ android {
 }
 
 dependencies {
+    api(project(":core:base"))
+    testImplementation(project(":testing"))
     testImplementation("junit:junit:4.13.2")
 }

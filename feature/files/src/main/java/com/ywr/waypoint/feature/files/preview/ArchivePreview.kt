@@ -1,5 +1,7 @@
 package com.ywr.waypoint.feature.files.preview
 
+import com.ywr.waypoint.core.base.tx
+import com.ywr.waypoint.feature.files.R
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
@@ -81,11 +83,11 @@ internal fun ArchivePreview(workspace: FilesWorkspace, request: PreviewRequest, 
 
     val zip = archive
     if (error != null) {
-        CenterMessage("打不开这个压缩包", detail = error, isError = true)
+        CenterMessage(tx(R.string.fm_can_t_open_this_archive), detail = error, isError = true)
         return
     }
     if (zip == null) {
-        CenterMessage("正在读取目录…")
+        CenterMessage(tx(R.string.fm_reading_the_listing))
         return
     }
 
@@ -95,7 +97,7 @@ internal fun ArchivePreview(workspace: FilesWorkspace, request: PreviewRequest, 
 
     fun openInner(entry: FileEntry) {
         if (entry.size > MAX_INNER_PREVIEW_BYTES) {
-            workspace.toast("这个文件解出来有 ${Formats.size(entry.size)}，太大了；请先解压再打开")
+            workspace.toast(tx(R.string.fm_this_file_is_when_extracted_which, Formats.size(entry.size)))
             return
         }
         opening = entry.name
@@ -111,7 +113,7 @@ internal fun ArchivePreview(workspace: FilesWorkspace, request: PreviewRequest, 
                     }
                     target
                 }
-                val local = LocalBackend(displayName = "${request.entry.name} 内")
+                val local = LocalBackend(displayName = tx(R.string.fm_inside_archive, request.entry.name))
                 workspace.preview(
                     local,
                     FileEntry(out.path, entry.name, FileType.File, out.length(), entry.modifiedMillis),
@@ -120,7 +122,7 @@ internal fun ArchivePreview(workspace: FilesWorkspace, request: PreviewRequest, 
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                workspace.toast("解不出这个文件：${e.message ?: e.javaClass.simpleName}")
+                workspace.toast(tx(R.string.fm_can_t_extract_this_file, e.message ?: e.javaClass.simpleName))
             } finally {
                 opening = null
             }
@@ -139,30 +141,30 @@ internal fun ArchivePreview(workspace: FilesWorkspace, request: PreviewRequest, 
                     if (i > 0) Text("/", style = MaterialTheme.typography.bodyMedium.copy(fontFamily = mono), color = scheme.onSurfaceVariant)
                     Text(
                         crumb.label,
-                        modifier = Modifier.clickable(enabled = i < crumbs.lastIndex) { dir = crumb.path }.padding(horizontal = 4.dp, vertical = 8.dp),
+                        modifier = Modifier.clickable(enabled = i < crumbs.lastIndex) { dir = crumb.path }.padding(horizontal = 6.dp, vertical = 14.dp),
                         style = MaterialTheme.typography.bodyMedium.copy(fontFamily = mono),
                         color = if (i == crumbs.lastIndex) scheme.onSurface else scheme.primary,
                         maxLines = 1,
                     )
                 }
             }
-            ChromeAction("上级", enabled = dir != PosixPath.ROOT) { dir = PosixPath.parent(dir) ?: PosixPath.ROOT }
+            ChromeAction(tx(R.string.fm_up), enabled = dir != PosixPath.ROOT) { dir = PosixPath.parent(dir) ?: PosixPath.ROOT }
         }
         Row(Modifier.fillMaxWidth().background(scheme.surface).padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-            ChromeAction("解压到当前目录", emphasized = true) {
+            ChromeAction(tx(R.string.fm_extract_to_the_current_folder), emphasized = true) {
                 workspace.extract(request.backend, request.entry, hostTab, request.backend, parentDir, intoFolder = false)
-                workspace.toast("开始解压到 ${PosixPath.name(parentDir).ifEmpty { "/" }}")
+                workspace.toast(tx(R.string.fm_extracting_to, PosixPath.name(parentDir).ifEmpty { "/" }))
             }
-            ChromeAction("解压到同名文件夹") {
+            ChromeAction(tx(R.string.fm_extract_to_a_folder_of_the)) {
                 workspace.extract(request.backend, request.entry, hostTab, request.backend, parentDir, intoFolder = true)
-                workspace.toast("开始解压")
+                workspace.toast(tx(R.string.fm_extraction_started))
             }
         }
         Text(
-            "${zip.fileCount} 个文件 · 解压后 ${Formats.size(zip.totalUncompressedBytes)}" +
-                (if (zip.nameCharset != Charsets.UTF_8) " · 文件名按 ${zip.nameCharset.name()} 解码" else "") +
-                (if (zip.unsafeEntries > 0) " · 已忽略 ${zip.unsafeEntries} 个路径不安全的条目" else "") +
-                (opening?.let { " · 正在解出 $it…" } ?: ""),
+            tx(R.string.fm_file_s_extracted, zip.fileCount, Formats.size(zip.totalUncompressedBytes)) +
+                (if (zip.nameCharset != Charsets.UTF_8) tx(R.string.fm_archive_names_decoded, zip.nameCharset.name()) else "") +
+                (if (zip.unsafeEntries > 0) tx(R.string.fm_archive_unsafe_ignored, zip.unsafeEntries) else "") +
+                (opening?.let { tx(R.string.fm_archive_extracting, it) } ?: ""),
             modifier = Modifier.fillMaxWidth().background(scheme.surface).padding(horizontal = 12.dp, vertical = 4.dp),
             style = MaterialTheme.typography.bodySmall.copy(fontFamily = mono),
             color = if (zip.unsafeEntries > 0) LocalFilesStyle.current.colors.busy else scheme.onSurfaceVariant,
@@ -171,7 +173,7 @@ internal fun ArchivePreview(workspace: FilesWorkspace, request: PreviewRequest, 
         )
         HorizontalDivider(color = scheme.outline)
         if (entries.isEmpty()) {
-            CenterMessage(if (dir == PosixPath.ROOT) "空的压缩包" else "空文件夹")
+            CenterMessage(if (dir == PosixPath.ROOT) tx(R.string.fm_empty_archive) else tx(R.string.fm_empty_folder))
         } else {
             LazyColumn(Modifier.fillMaxSize()) {
                 items(entries, key = { it.path }) { entry ->

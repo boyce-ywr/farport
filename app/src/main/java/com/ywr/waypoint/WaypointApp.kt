@@ -1,7 +1,11 @@
 package com.ywr.waypoint
 
 import android.app.Application
+import android.content.Context
+import android.content.res.Configuration
 import android.os.Environment
+import com.ywr.waypoint.data.PrefsStore
+import com.ywr.waypoint.ui.theme.applyMonoFont
 import com.ywr.waypoint.core.creds.AesGcmCredentialStore
 import com.ywr.waypoint.core.creds.androidCredentialStore
 import com.ywr.waypoint.core.ssh.SshEnvironment
@@ -28,6 +32,11 @@ class WaypointApp : Application() {
         private set
     lateinit var sessions: SessionManager
         private set
+    lateinit var diagnostics: Diagnostics
+        private set
+
+    /** 用户导入的等宽字体文件（设置页「导入字体」）。 */
+    val customFontFile: File get() = File(filesDir, "fonts/mono.ttf")
 
     /** [files] 是否已经创建过（界面用它决定要不要去读工作区的状态）。 */
     var filesCreated = false
@@ -44,10 +53,29 @@ class WaypointApp : Application() {
         )
     }
 
+    override fun attachBaseContext(base: Context) {
+        super.attachBaseContext(base)
+        // 最早的时机：之后任何模块取文案（tx）都已经是当前语言
+        AppLocale.apply(base, AppLocale.savedLanguage(base))
+    }
+
+    override fun onConfigurationChanged(newConfig: Configuration) {
+        super.onConfigurationChanged(newConfig)
+        // 系统配置一变（旋转、换系统语言）框架会把默认 Locale 改回系统的：按设置再盖一次
+        AppLocale.apply(this, settings.language)
+    }
+
+    /** 设置页切换语言后调：进程级的文案 / 格式跟着换（Activity 自己 recreate）。 */
+    fun applyLanguage() = AppLocale.apply(this, settings.language)
+
+    fun applyFont() = applyMonoFont(settings.monoFont, customFontFile)
+
     override fun onCreate() {
         super.onCreate()
+        diagnostics = Diagnostics(this).also { it.install() }
         SshEnvironment.init(File(filesDir, "ssh-home"))
-        settings = Settings(this)
+        settings = Settings(PrefsStore(getSharedPreferences(AppLocale.PREFS, MODE_PRIVATE)))
+        applyFont()
         creds = androidCredentialStore(this).also { it.protectNewSecrets = settings.biometricLock }
         hosts = HostRepository(this)
         keys = KeyRepository(this)

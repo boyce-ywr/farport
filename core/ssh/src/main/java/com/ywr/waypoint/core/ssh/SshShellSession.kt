@@ -1,5 +1,6 @@
 package com.ywr.waypoint.core.ssh
 
+import com.ywr.waypoint.core.base.tx
 import com.ywr.waypoint.core.session.SessionState
 import com.ywr.waypoint.core.session.ShellOutput
 import com.ywr.waypoint.core.session.ShellSession
@@ -80,7 +81,7 @@ class SshShellSession(
         this.rows = rows
         val gen = generation.incrementAndGet()
         tearDown()
-        _state.value = SessionState.Connecting("连接 ${target.host}:${target.port}")
+        _state.value = SessionState.Connecting(tx(R.string.ssh_connecting_to, target.host, target.port))
         scope.launch { runConnection(gen, output) }
     }
 
@@ -99,7 +100,7 @@ class SshShellSession(
             mine = Connection(lease)
             conn = mine
 
-            _state.value = SessionState.Connecting("打开终端")
+            _state.value = SessionState.Connecting(tx(R.string.ssh_opening_terminal))
             val channel = session.createShellChannel().apply {
                 ptyType = termType
                 ptyColumns = columns
@@ -127,9 +128,9 @@ class SshShellSession(
                 val exit = channel.exitStatus
                 _state.value = SessionState.Disconnected(
                     when {
-                        exit == null -> if (session.isOpen) "远端关闭了终端" else "网络中断或服务端断开"
+                        exit == null -> if (session.isOpen) tx(R.string.ssh_the_remote_side_closed_the_terminal) else tx(R.string.ssh_network_interrupted_or_the_server_disconnect)
                         exit == 0 -> null
-                        else -> "远端 shell 退出（code $exit）"
+                        else -> tx(R.string.ssh_remote_shell_exited_code, exit)
                     },
                 )
             }

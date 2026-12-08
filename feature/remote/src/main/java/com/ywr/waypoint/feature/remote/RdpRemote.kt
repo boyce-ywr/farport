@@ -1,5 +1,6 @@
 package com.ywr.waypoint.feature.remote
 
+import com.ywr.waypoint.core.base.tx
 import android.graphics.Bitmap
 import com.ywr.waypoint.core.rdp.RdpCertificate
 import com.ywr.waypoint.core.rdp.RdpConfig
@@ -31,7 +32,7 @@ class RdpRemote(
     private val trustKey: String,
 ) : RemoteDesktop {
     override val protocolLabel = "RDP"
-    private val _state = MutableStateFlow<RemoteState>(RemoteState.Connecting("准备连接"))
+    private val _state = MutableStateFlow<RemoteState>(RemoteState.Connecting(tx(R.string.remote_preparing_to_connect)))
     override val state: StateFlow<RemoteState> = _state
     override val frame = RemoteFrame()
     override var onRemoteClipboard: ((String) -> Unit)? = null
@@ -85,14 +86,14 @@ class RdpRemote(
 
         override fun authenticate(user: String?, domain: String?): Triple<String, String, CharArray>? {
             typed?.let { return Triple(it.first, it.second, it.third.copyOf()) }
-            val r = prompts.credentials("登录 $displayName", user, domain) ?: return null
+            val r = prompts.credentials(tx(R.string.remote_sign_in_to, displayName), user, domain) ?: return null
             typed = Triple(r.first, r.second, r.third.copyOf())
             return r
         }
 
         override fun verifyCertificate(cert: RdpCertificate): Boolean = prompts.confirmCertificate(
-            trustKey, "RDP 服务器证书", cert.fingerprint, cert.previousFingerprint,
-            "${cert.host}:${cert.port}\n名称：${cert.commonName}\n主题：${cert.subject}\n颁发者：${cert.issuer}",
+            trustKey, tx(R.string.remote_rdp_server_certificate), cert.fingerprint, cert.previousFingerprint,
+            tx(R.string.remote_rdp_cert_detail, cert.host, cert.port, cert.commonName, cert.subject, cert.issuer),
         )
     }
 
@@ -110,14 +111,15 @@ class RdpRemote(
             val st = library.load()
             if (st !is RdpLibrary.Status.Ready) {
                 _state.value = RemoteState.Disconnected(
-                    (st as? RdpLibrary.Status.Failed)?.reason ?: NOT_INSTALLED,
+                    (st as? RdpLibrary.Status.Failed)?.reason ?: tx(R.string.remote_rdp_not_bundled),
                     canRetry = false,
+                    missingComponent = st !is RdpLibrary.Status.Failed,
                 )
                 return
             }
             session?.close()
             link?.close()
-            _state.value = RemoteState.Connecting("连接 ${baseConfig.host}:${baseConfig.port}")
+            _state.value = RemoteState.Connecting(tx(R.string.remote_connecting_to, baseConfig.host, baseConfig.port))
             val l = route.open(baseConfig.host, baseConfig.port) { _state.value = RemoteState.Connecting(it) }
             link = l
             val cfg = baseConfig.copy(
@@ -189,9 +191,5 @@ class RdpRemote(
 
     override fun sendClipboard(text: String) {
         session?.clipboard(text)
-    }
-
-    companion object {
-        const val NOT_INSTALLED = "这个安装包没有带 RDP 组件"
     }
 }

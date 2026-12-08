@@ -1,5 +1,7 @@
 package com.ywr.waypoint.ui
 
+import com.ywr.waypoint.core.base.tx
+import com.ywr.waypoint.R
 import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -50,7 +52,7 @@ fun RdpInstallDialog(library: RdpLibrary, onInstalled: () -> Unit, onDismiss: ()
         scope.launch {
             val result = withContext(Dispatchers.IO) {
                 runCatching {
-                    (context.contentResolver.openInputStream(uri) ?: throw IllegalStateException("打不开所选文件")).use { library.install(it) }
+                    (context.contentResolver.openInputStream(uri) ?: throw IllegalStateException(tx(R.string.can_t_open_the_selected_file))).use { library.install(it) }
                     library.load()
                 }
             }
@@ -59,9 +61,9 @@ fun RdpInstallDialog(library: RdpLibrary, onInstalled: () -> Unit, onDismiss: ()
             result.fold(
                 onSuccess = { st ->
                     when {
-                        loadedBefore -> message = "已导入。当前进程里已经加载了旧的 RDP 组件，重启应用后生效。"
+                        loadedBefore -> message = tx(R.string.imported_an_older_rdp_component_is)
                         st is RdpLibrary.Status.Ready -> onInstalled()
-                        else -> error = (st as? RdpLibrary.Status.Failed)?.reason ?: "已导入，但加载失败"
+                        else -> error = (st as? RdpLibrary.Status.Failed)?.reason ?: tx(R.string.imported_but_loading_failed)
                     }
                 },
                 onFailure = { error = it.message ?: it.javaClass.simpleName },
@@ -70,36 +72,36 @@ fun RdpInstallDialog(library: RdpLibrary, onInstalled: () -> Unit, onDismiss: ()
     }
 
     val status = when (val st = library.status) {
-        is RdpLibrary.Status.Ready -> "已加载：${st.version}（${st.source}）"
+        is RdpLibrary.Status.Ready -> tx(R.string.loaded, st.version, st.source)
         is RdpLibrary.Status.Failed -> st.reason
-        RdpLibrary.Status.NotInstalled -> if (installed) "已导入组件包，下次连接 RDP 时加载" else "还没有加载（连接 RDP 时加载 APK 自带的组件）"
+        RdpLibrary.Status.NotInstalled -> if (installed) tx(R.string.component_pack_imported_it_loads_on) else tx(R.string.not_loaded_yet_the_bundled_component)
     }
 
     AlertDialog(
         onDismissRequest = { if (!busy) onDismiss() },
         properties = DialogProperties(dismissOnClickOutside = false),
-        title = { Text("RDP 组件") },
+        title = { Text(tx(R.string.rdp_component)) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text(
-                    "RDP 用 FreeRDP ${RdpLibrary.FREERDP_VERSION}（原生库），已经随应用安装。" +
-                        "这里可以导入新的组件包来替换它，不用重装应用。",
+                    tx(R.string.rdp_uses_freerdp_native_library_installed, RdpLibrary.FREERDP_VERSION) +
+                        tx(R.string.you_can_import_a_newer_component),
                     style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
                 Text(status, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurface)
                 Text(
-                    "本机 ${library.abi}" + (expected?.let { " · 组件包 ${RdpLibrary.packFileName(it.abi)}" } ?: " · 没有对应的组件包") +
-                        if (installed) " · 已导入覆盖包" else "",
+                    tx(R.string.this_device_2, library.abi) + (expected?.let { tx(R.string.suffix_pack, RdpLibrary.packFileName(it.abi)) } ?: tx(R.string.suffix_no_pack)) +
+                        if (installed) tx(R.string.suffix_override_imported) else "",
                     style = MaterialTheme.typography.bodySmall.copy(fontFamily = MonoFamily), color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
-                if (busy) Text("正在校验并导入…", style = MaterialTheme.typography.bodySmall)
+                if (busy) Text(tx(R.string.verifying_and_importing), style = MaterialTheme.typography.bodySmall)
                 message?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary) }
                 error?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
             }
         },
         confirmButton = {
             TextButton(enabled = !busy, onClick = { runCatching { pick.launch(arrayOf("application/zip", "application/octet-stream", "*/*")) } }) {
-                Text("导入组件包")
+                Text(tx(R.string.import_component_pack))
             }
         },
         dismissButton = {
@@ -108,10 +110,10 @@ fun RdpInstallDialog(library: RdpLibrary, onInstalled: () -> Unit, onDismiss: ()
                     TextButton(enabled = !busy, onClick = {
                         library.uninstall()
                         installed = false
-                        message = "已移除导入的组件包，" + if (loadedBefore) "重启应用后改用 APK 自带的。" else "将使用 APK 自带的。"
-                    }) { Text("移除覆盖包") }
+                        message = tx(R.string.removed_the_imported_pack) + if (loadedBefore) tx(R.string.restart_the_app_to_switch_back) else tx(R.string.the_bundled_one_will_be_used)
+                    }) { Text(tx(R.string.remove_override_pack)) }
                 }
-                TextButton(enabled = !busy, onClick = onDismiss) { Text("关闭") }
+                TextButton(enabled = !busy, onClick = onDismiss) { Text(tx(R.string.close)) }
             }
         },
     )
