@@ -37,7 +37,7 @@
 | --- | --- | --- |
 | None (1) | ✅ 离线测试（3.3/3.7/3.8 三种 SecurityResult 规则） | 靶机配的是 VNC 密码，None 没有对真服务端跑 |
 | VNC 密码 (2) | ✅ TigerVNC 1.15 实测 | DES 自己实现（Android 新版本平台 DES 已弃用），单测与 JDK DES、FIPS 向量交叉验证；密码取前 8 字节、每字节位序反转作密钥 |
-| ARD (30) | ⚠️ **只有离线测试，没有 macOS 可验** | 见下 |
+| ARD (30) | ✅ **真实 macOS 屏幕共享实测通过**（见「真实验证」） | 见下 |
 | Tight (16) | ⚠️ 只有离线测试 | 只支持 NOTUNNEL；认证子类型 None / VNC 密码；其余报不支持 |
 | VeNCrypt (19) | ⚠️ 只有离线测试（假服务端 + 自签名证书走真 TLS） | 支持 X509None / X509Vnc / X509Plain（证书走指纹确认，首次信任后按主机记住）、Plain(256)（**只在 SSH 隧道里**才会选）。匿名 TLS（TLSNone/TLSVnc/TLSPlain，257–259）需要 DH_anon 套件，Android 的 Conscrypt 不支持 → 明确报错并提示改用 X509 或 SSH 隧道 |
 | RA2/RA2ne/RA256 等 | ❌ 不支持 | 报「只提供了不支持的安全类型」并列出服务端给的类型 |
@@ -51,8 +51,9 @@
 5. `AES-128-ECB`（无填充）加密凭据块，回 `ciphertext[128] clientPublic[keyLen]`，然后照常读 SecurityResult
 
 离线测试 `HandshakeTest.appleRemoteDesktopAuth`：假服务端自己生成 DH 私钥，用同一推导解开凭据块核对用户名与密码；
-`ardPayloadIsDeterministicGivenPrivateKey` 固定私钥核对客户端公钥。**与真实 macOS 的互通没有验证**（本机没有 macOS）：
-需要关注的风险点是 macOS 新版本（Ventura 起）还提供 type 33/35/36 等，只要它仍列出 30 就会走 ARD；以及连上后 macOS 只支持部分编码（应能回落到 Raw/ZRLE）。
+`ardPayloadIsDeterministicGivenPrivateKey` 固定私钥核对客户端公钥；`ardWithRealMacParameters` 按真机报文复现
+（`RFB 003.889`、安全类型 `30 33 36 2 35`、**生成元 5、密钥长度 512 = RFC 3526 的 4096 位 MODP 素数**）。
+上面的推导与真实 macOS 一次对上，协议层没有改动；真机上发现的是连上之后的两处行为差异（修饰键、剪贴板），见「真实验证」。
 
 ### 编码
 
@@ -154,7 +155,7 @@ third_party/freerdp/build.sh                                        # 产出 so 
 
 | 模块 | 数量 | 覆盖 |
 | --- | --- | --- |
-| `:core:vnc` | 42 | 版本协商（3.3/3.7/3.8/3.889/4.x/5.x/非 VNC）、拒绝原因、VNC 密码、ARD（假服务端解密核对）、Tight 安全、VeNCrypt X509（真 TLS + 自签名证书，拒绝证书时不发密码）、安全类型选择；各编码逐像素（Raw/16 位/CopyRect 重叠/RRE/Hextile/ZRLE 全部子编码/Tight Fill/流保持/流重置/单色/多色调色板/梯度/JPEG/PNG）、Cursor 掩码；消息循环（LastRect、DesktopSize、响铃、剪贴板、键鼠报文字节）；**真实 TigerVNC 录制样本离线回放**（3 段共 610 KB：无损/高/低）；1080p 解码吞吐；靶机在时的集成测试（不在自动跳过） |
+| `:core:vnc` | 46 + 3 | 版本协商（3.3/3.7/3.8/3.889/4.x/5.x/非 VNC）、拒绝原因、VNC 密码、ARD（假服务端解密核对；按真实 macOS 报文复现：生成元 5 + 4096 位素数）、Apple 服务端的修饰键改写与不发剪贴板、Tight 安全、VeNCrypt X509（真 TLS + 自签名证书，拒绝证书时不发密码）、安全类型选择；各编码逐像素（Raw/16 位/CopyRect 重叠/RRE/Hextile/ZRLE 全部子编码/Tight Fill/流保持/流重置/单色/多色调色板/梯度/JPEG/PNG）、Cursor 掩码；消息循环（LastRect、DesktopSize、响铃、剪贴板、键鼠报文字节）；**真实 TigerVNC 录制样本离线回放**（3 段共 610 KB：无损/高/低）；1080p 解码吞吐；靶机在时的集成测试（不在自动跳过）；另有 3 个真 Mac 集成测试（`MacLiveTest`，默认跳过） |
 | `:core:rdp` | 13 | 参数拼接（最小 / 全量 / 钳制 / 校验 / 不含密码）、错误码翻译、指针标志（移动 / 按钮 / 滚轮正负与横向）、扫描码与 Unicode 选择、代理对、组件包安装（白名单 / 未知包 / ABI 不符 / 缺 so / 只读） |
 | `:feature:remote` | 10 | 视口（适应 / 1:1 锚点与钳制 / 锚点缩放与上下限 / 平移返回值 / 视图改尺寸 / 坐标钳制 / 换内容）、按键映射、粘滞修饰键 |
 | `:core:ssh` | +1 | 隧道：经 SSH 到「内网」回显服务、复用已有连接、幂等关闭 |
@@ -184,13 +185,66 @@ third_party/freerdp/build.sh                                        # 产出 so 
 `vnc-quality-dark` `vnc-clipboard-dialog` `vnc-via-ssh` `vnc-password-prompt` `rdp-cert-dark` `rdp-first` `rdp-typed` `rdp-quality-dialog-dark`（默认低画质 + 高画质提示）`rdp-component-dark`（设置 → RDP 组件）；
 浅色 `home-light` `editor-rdp-light` `editor-vnc-tunnel-light` `vnc-session-light` `vnc-clipboard-light` `rdp-login-light` `rdp-session-light`。
 
+## 真实验证：macOS 屏幕共享（ARD）
+
+分支 `feat/ard-verify`，2026-12-08。
+
+**环境**：一台开着「屏幕共享」的 Mac（只记角色，不记地址与账号）。开发机 → SSH 本地转发 → 跳板机 → Mac 的屏幕共享端口；
+APP 侧是 redroid（x86_64，1080×2400）经 `adb reverse` 连开发机上的转发端口。**所有时延都含 SSH 隧道 + 跳板，只作参考。**
+协议层另用 JVM 集成测试 `MacLiveTest` 直接连（目标与凭据只从仓库外的 `~/.cache/waypoint-ard/target` 读，且要显式设
+`WAYPOINT_ARD=1`，平时的 `./gradlew test` 会跳过它）。
+
+### 协商结果
+
+| 项目 | 结果 |
+| --- | --- |
+| 版本 | 服务端 `RFB 003.889`，我们回 `003.008` → Mac 按普通 RFB 3.8 说话（不进 Apple 的加密记录层 / 高性能模式） |
+| 安全类型 | 服务端给 `[30, 33, 36, 2, 35]`（ARD / RSA / SRP / VNC 密码 / Kerberos）；配了 macOS 用户名 → 选 **30** |
+| ARD 参数 | 生成元 **5**、密钥长度 **512 字节**，素数就是 RFC 3526 第 16 组（4096 位）；MD5(共享密钥) → AES-128-ECB 加密 128 字节凭据块 |
+| 认证 | **一次通过**（SecurityResult 0），握手含 4096 位 DH 共 590–690 ms（JVM，经隧道）；没有触发失败 / 锁定 |
+| ServerInit | 1920×1080，32 bpp / depth 24 / 小端真彩；名字是 Mac 的主机名（不记录） |
+| 编码 | 无论请求的偏好是 Tight 还是 ZRLE，**Mac 只回 ZRLE**（Tight 不支持）；也不回 Cursor 伪编码 → 画布画本地指针（原有逻辑，自动生效） |
+| 16 位色 | 画质「低」请求 RGB565，Mac 照做，ZRLE 16 位解码画面正确（与 32 位截图对比，颜色数 4.4 千 vs 4.4 万） |
+| VNC 密码（type 2） | Mac 列出了（说明开了「VNC 显示程序可以使用密码控制屏幕」）；**没有测**：不知道那个独立的 VNC 密码，不去猜，避免锁账号。没配用户名时会选它（`realMacOfferWithoutUsernamePicksVncPassword`） |
+
+### 功能验收
+
+| 项目 | 结果 |
+| --- | --- |
+| 画面 | ✅ APP 首页点连接 → 现场输入 macOS 密码 → 约 2.2 s 出画面（含 uiautomator 轮询）；状态条 `1920×1080 · RFB 3.889 · Apple 远程桌面` |
+| 增量刷新 | ✅ 打字、开窗口、关窗口的增量更新都正确；静止时 Mac 也一直重发文字光标附近一个 9×20 的小矩形（约 26 次/秒，< 1 KB/s），状态条的「帧/秒」因此不为 0 |
+| 缩放 | ✅ 适应 ↔ 1:1（双指捏合仍是 adb 打不出，同 M3） |
+| 键盘 | ✅ 软键盘逐字发 keysym，TextEdit 里收到 `Typed from Waypoint app`；Command 快捷键（Super = ⌘）：Spotlight、新建、全选 / 复制 / 粘贴、关闭、退出都生效 |
+| 修饰键 | ❌→✅ **发现并修复**：普通 RFB 下 Mac 把 `Alt_L/Alt_R` 当 **Command**、`Meta_L/R` 才是 **Option**（真机：`Meta+←` 按词左移，`Alt+←` 与 `Super+←` 都到行首，见 `mac-modifiers.png`）。原来 APP 的 Alt 发出去是 ⌘，Mac 上根本按不出 Option。修复：对 Apple 服务端把 Alt 改发 Meta（`RfbClient.appleKeysym`），扩展键行在 Mac 上显示成 `Option` / `⌘`；APP 里实测 Option+← 与 ⌘+← 的落点正确（`app-typed-1to1-light.png` 里的 `8One 9two`） |
+| 鼠标 | ✅ 轻点 = 左键、双击选中单词（`mac-double-click.png`） |
+| 剪贴板 | ❌→✅（降级）**Mac 不支持标准 RFB 剪贴板**：Mac 上复制不发 ServerCutText；更糟的是**收到 ClientCutText 会把 Mac 的剪贴板清空**（发完再在 Mac 上 ⌘V 什么都粘不出来，重复 3 次一致；`mac-paste-after-cuttext.png`）。原来的「会话开着就自动同步本机剪贴板」会把用户 Mac 上的剪贴板冲掉。修复：对 Apple 服务端不发 ClientCutText、不做自动同步；剪贴板对话框说明原因、只留「逐字键入」。修复后同样的操作 ⌘V 粘出的仍是 Mac 自己的内容（`mac-paste-after-fix.png`）。Apple 自己的剪贴板走 3.889 私有扩展（需要进加密记录层），不在本次范围 |
+| 延迟 | JVM 经隧道：往返 RTT 多数 13–26 ms（偶发 65–750 ms 尖峰，隧道抖动）；**按键 → 收到画面更新** 16 次中位 36 ms（4–82 ms）；APP 状态条 RTT 15–43 ms |
+| 帧率 | 见上：受隧道带宽与 Mac 的编码限制（只有 ZRLE），没有做高动态画面的压测；无损 / 高 / 中实际都是 32 位 ZRLE |
+| 内存 | APP（debug，x86_64）连着 Mac 1080p 时 PSS 175 MB |
+| 重连 | 切换画质（高 → 低）自动重连，不再问密码（会话内存里的密码） |
+
+截图在 [`ard-shots/`](ard-shots/)（Mac 桌面上与测试无关的部分已打码，只保留测试用的文本编辑窗口）：
+`app-session-dark` `app-session-light`（扩展键 Option / ⌘）`app-typed-1to1-light`（1:1，APP 里打的字与修饰键落点）
+`app-quality-dark`（Mac 的画质说明）`app-clipboard-light`（Mac 不同步剪贴板的说明）；
+Mac 侧帧缓冲截取：`mac-double-click` `mac-modifiers` `mac-paste-after-cuttext`（修复前）`mac-paste-after-fix`（修复后）。
+
+**对 Mac 的影响**：测试在 Mac 上用 Spotlight 打开了「文本编辑」、新建了几篇未命名文稿并打字；结束时都选「删除」关掉并退出了文本编辑，
+桌面回到测试前的样子。Mac 的剪贴板内容被测试改写过（先被 ClientCutText 清空，后来又是测试文字）。整个过程没有出现认证失败、
+会话被拒或跳到登录界面；帧缓冲里也没有出现「是否允许共享」之类的提示。
+
+**未在真机上确认的**：
+- Option + 字母出特殊字符（`Meta+a` 期望 `å`，实际出 `a`）：这台 Mac 开着中文输入法，可能被输入法吃掉了，没有进一步排查
+- 资料里说 Mac 登录后约 2 秒内的输入会被丢掉；脚本里先等 3 秒，没有单独验证，APP 也没有为此缓冲输入
+- 多显示器、Retina（2x）缩放的 Mac、Mac 在登录窗口 / 锁屏时、另一个用户已登录时的「请求共享」流程
+- 高动态画面下的帧率与流量
+
 ## 未验证项（明确列出，没有假装测过）
 
-1. **ARD（macOS 屏幕共享）**：只有离线测试；本机没有 macOS。
+1. **ARD（macOS 屏幕共享）**：已对一台真 Mac 跑通（见上一节）；剩下的是上面「未在真机上确认的」几项，以及 Apple 私有扩展（3.889 加密记录层、剪贴板、高性能模式）——都没有实现。
 2. **VeNCrypt / Tight 安全类型**：只对假服务端验证过（VeNCrypt 用的是真 TLS 握手）；没有对真实 VeNCrypt X509 服务端（如开了 X509 的 TigerVNC）或 TightVNC 服务端联调。
 3. **真 Windows RDP**：只对 FreeRDP shadow（NLA）联调过；Windows 的 CredSSP/NLA、RemoteFX Progressive、Windows 的剪贴板格式、`DesktopResize` 都没有实机验证。
 4. **arm64 上的 RDP so**：编译、链接、符号导出都检查过，release 包里也确实带着它，但只在 x86_64 redroid 上跑过；arm64 的 so 没有在真机上加载过。
-5. **剪贴板端到端**：VNC 的 ServerCutText / ClientCutText 只有协议层单测；在 redroid 上从 xterm 选中文字没有触发 TigerVNC 发 ServerCutText（原因没查清：可能是 TigerVNC 1.15 对不支持扩展剪贴板的客户端只同步 CLIPBOARD 而不是 PRIMARY，靶机里没有能写 CLIPBOARD 的工具）；RDP cliprdr 没有端到端验证。
+5. **剪贴板端到端**：macOS 屏幕共享不支持标准 RFB 剪贴板（实测，见上，已对它关闭同步）；其他 VNC 服务端的 ServerCutText / ClientCutText 只有协议层单测；在 redroid 上从 xterm 选中文字没有触发 TigerVNC 发 ServerCutText（原因没查清：可能是 TigerVNC 1.15 对不支持扩展剪贴板的客户端只同步 CLIPBOARD 而不是 PRIMARY，靶机里没有能写 CLIPBOARD 的工具）；RDP cliprdr 没有端到端验证。
 6. **双指捏合 / 双指平移 / 滚轮**：`adb shell input` 打不出多点触控，只有视口的单测；外接鼠标 / 外接键盘没有真设备验证；中文输入法组字只看过代码路径。
 7. **1080p@30fps 与真机内存**：靶机只有 15 Hz、且是 32 核 x86 宿主；帧率只有「每秒更新数 + 单帧耗时」的间接数据。RDP 内存是 debug 包的数据。
 8. **RDP 画质「高」的真机内存**：靶机数据是 debug 包 + 32 核宿主（FreeRDP 线程池按核数开），D14 要求真机复核 ≤ 350 MB。
