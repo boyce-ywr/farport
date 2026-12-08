@@ -111,7 +111,7 @@ private fun PreviewBody(workspace: FilesWorkspace, request: PreviewRequest) {
         FileKind.Html -> HtmlPreview(request)
         FileKind.Video, FileKind.Audio -> MediaPreview(request)
         FileKind.Image -> WithLocalFile(workspace, request) { ImagePreview(it) }
-        FileKind.Pdf -> WithLocalFile(workspace, request) { PdfPreview(it) }
+        FileKind.Pdf -> WithLocalFile(workspace, request) { PdfPreview(workspace, request, it) }
         FileKind.Apk -> WithLocalFile(workspace, request) { ApkPreview(workspace, request, it) }
         FileKind.Archive -> WithLocalFile(workspace, request) { ArchivePreview(workspace, request, it) }
         FileKind.Unknown -> UnknownPreview(workspace, request)
