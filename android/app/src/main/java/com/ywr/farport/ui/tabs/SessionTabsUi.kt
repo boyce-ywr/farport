@@ -188,6 +188,11 @@ private fun closeAction(item: TabItem, actions: TabActions) =
 /** 长按菜单：按 [TabMenus.items] 出项，「关闭」用错误色。 */
 @Composable
 private fun TabMenuPopup(open: Boolean, item: TabItem, count: Int, actions: TabActions, onDismiss: () -> Unit) {
+    // 第一次长按之前不把 DropdownMenu 放进组合（关着也要建几份状态，面板、标签条每一项都带一个）；
+    // 打开过就一直留着，收起动画照常。不用 State：open 一变本来就会重组到这里
+    val everOpened = remember { booleanArrayOf(false) }
+    if (open) everOpened[0] = true
+    if (!everOpened[0]) return
     val scheme = MaterialTheme.colorScheme
     DropdownMenu(open, onDismissRequest = onDismiss) {
         for (m in TabMenus.items(item.kind, item.status, item.hasHost, count)) {

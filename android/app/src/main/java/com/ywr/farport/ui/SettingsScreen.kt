@@ -413,7 +413,9 @@ fun SettingsScreen(
             }
             SettingItem.About -> Text(
                 tx(R.string.home_title) + " · " + tx(R.string.about_version_value, BuildConfig.VERSION_NAME, BuildConfig.VERSION_CODE) +
-                    "\n" + tx(R.string.about_license_value),
+                    "\n" + tx(R.string.about_license_value) +
+                    // 侧载安装后系统要等空闲时才编译，头几次会偏慢：说明原因，不弹窗（docs/perf、D22）
+                    "\n\n" + tx(R.string.about_sideload_note),
                 modifier = Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 8.dp),
                 style = MaterialTheme.typography.bodySmall,
                 color = scheme.onSurfaceVariant,

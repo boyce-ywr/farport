@@ -75,6 +75,7 @@ fun HostLibraryScreen(
             item(key = "count") { GroupTitle(tx(R.string.shell_group_hosts), shown.size) }
         }
         items(shown, key = { it.id }) { h ->
+            val route = remember(h, hosts) { routeChip(h, hosts) }
             HostRow(
                 title = h.name.ifBlank { h.host },
                 meta = h.address,
@@ -83,8 +84,8 @@ fun HostLibraryScreen(
                 badgeTone = BadgeTone.Muted,
                 onClick = { actions.editHost(h, h.protocol) },
                 clickLabel = tx(R.string.edit),
-                menu = hostMenu(h, usage, actions) { pendingDelete = it },
-                route = routeChip(h, hosts),
+                menuItems = { hostMenu(h, usage, actions) { pendingDelete = it } },
+                route = route,
             )
         }
         item(key = "end") { Spacer(Modifier.height(16.dp)) }

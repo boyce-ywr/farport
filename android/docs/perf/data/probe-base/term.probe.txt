@@ -1,0 +1,2 @@
+HostRow=20 HostRow+new=10 SessionStrip=3 SessionStrip+new=1 TerminalPage=2 TerminalPage+new=1 TerminalScreen=5 TerminalScreen+new=1 TerminalView=9 TerminalView+new=1 hostItem=20 hostItem+new=10 sessionTabItems=3 sessionTabItems+new=1
+HostRow=20 HostRow+new=10 SessionStrip=3 SessionStrip+new=1 TerminalPage=2 TerminalPage+new=1 TerminalScreen=7 TerminalScreen+new=1 TerminalView=9 TerminalView+new=1 hostItem=20 hostItem+new=10 sessionTabItems=3 sessionTabItems+new=1

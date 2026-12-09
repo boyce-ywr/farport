@@ -277,6 +277,7 @@
     <string name="settings_about">About</string>
     <string name="about_version_value">Version %1$s (build %2$s)</string>
     <string name="about_license_value">Farport is maintained under Apache-2.0-style terms. Third-party components keep their own licenses.</string>
+    <string name="about_sideload_note">When installed outside an app store, Android may not have optimised Farport yet, so the first few uses can feel slower. Leave the phone plugged in and locked for a while and it optimises the app automatically.</string>
     <string name="about_third_party">Open-source components</string>
     <string name="about_third_party_detail">%1$s components and their licenses</string>
     <string name="licenses_intro">Farport is built on these open-source components. Thank you to their authors.</string>
