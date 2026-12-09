@@ -305,7 +305,17 @@ private fun LazyListScope.hostItems(
     items(list, key = { it.id }) { h ->
         val live = sessions.lastOrNull { it.hostId == h.id }
         val fix = fixBadge(h)
-        Column {
+        // 链路徽标要沿着跳板链找主机：同一台主机、同一份主机表只算一次
+        val route = remember(h, allHosts) { routeChip(h, allHosts) }
+        val wake = wakeStates[h.id]
+        // 外面的 Column 只在有远程开机状态条时才要：每行少一个布局节点
+        WithWakeBar(wake != null, wakeBar = {
+            if (wake != null) WakeStatusBar(
+                wake, wakeClock,
+                onCancel = { actions.cancelWake(h) }, onRetry = { actions.wake(h) },
+                onConnect = { actions.connect(h) }, onDismiss = { actions.dismissWake(h) },
+            )
+        }) {
             HostRow(
                 title = h.name.ifBlank { h.host },
                 meta = subtitle(h),
@@ -315,21 +325,26 @@ private fun LazyListScope.hostItems(
                 badgeTone = if (fix != null) BadgeTone.Warning else if (usage.isPinned(h.id)) BadgeTone.Accent else BadgeTone.Muted,
                 onClick = { actions.connect(h) },
                 clickLabel = tx(R.string.connect),
-                menu = hostMenu(h, usage, actions, requestDelete),
-                route = routeChip(h, allHosts),
+                menuItems = { hostMenu(h, usage, actions, requestDelete) },
+                route = route,
                 modeBadge = if (h.protocol == Protocol.Ssh) OpenMode.badge(h.openMode, actions.globalOpenMode()) else null,
                 action = if (h.protocol == Protocol.Ssh && live == null) actions.lastMux(h)?.let { m ->
                     RowAction(tx(R.string.mux_continue, m.session)) { actions.resumeMux(h) }
                 } else null,
             )
-            wakeStates[h.id]?.let { st ->
-                WakeStatusBar(
-                    st, wakeClock,
-                    onCancel = { actions.cancelWake(h) }, onRetry = { actions.wake(h) },
-                    onConnect = { actions.connect(h) }, onDismiss = { actions.dismissWake(h) },
-                )
-            }
         }
+    }
+}
+
+@Composable
+private inline fun WithWakeBar(show: Boolean, wakeBar: @Composable () -> Unit, row: @Composable () -> Unit) {
+    if (show) {
+        Column {
+            row()
+            wakeBar()
+        }
+    } else {
+        row()
     }
 }
 

@@ -94,6 +94,11 @@ fun HostRow(
     badge: String? = null,
     badgeTone: BadgeTone = BadgeTone.Accent,
     menu: List<RowAction> = emptyList(),
+    /**
+     * 长按菜单的另一种给法：长按时才现建（主机菜单有十来项、每项都要取一遍文字，滚动中新出现的每一行都在付这笔钱）。
+     * 非空时优先于 [menu]。
+     */
+    menuItems: (() -> List<RowAction>)? = null,
     route: RouteChip? = null,
     /** 行尾的一步动作（比如「继续 work」：接回上次的 tmux 会话）；放在徽标后面，不占第二行。 */
     action: RowAction? = null,
@@ -102,12 +107,18 @@ fun HostRow(
 ) {
     val scheme = MaterialTheme.colorScheme
     var open by remember { mutableStateOf(false) }
+    // 菜单第一次长按之前不进组合（关着的 DropdownMenu 也要建几份状态）；打开过就一直留着，收起动画照常
+    var everOpened by remember { mutableStateOf(false) }
+    val hasMenu = menuItems != null || menu.isNotEmpty()
     Box(modifier) {
         ListCard(
             onClick = onClick,
             clickLabel = clickLabel,
-            onLongClick = if (menu.isEmpty()) null else ({ open = true }),
-            onLongClickLabel = if (menu.isEmpty()) null else tx(R.string.a11y_host_menu),
+            onLongClick = if (!hasMenu) null else ({
+                everOpened = true
+                open = true
+            }),
+            onLongClickLabel = if (!hasMenu) null else tx(R.string.a11y_host_menu),
         ) {
             if (status != null) {
                 StatusDot(status)
@@ -141,8 +152,8 @@ fun HostRow(
                 TextAction(action.label, Modifier.widthIn(max = 160.dp), emphasized = true, onClick = action.onClick)
             }
         }
-        DropdownMenu(open, onDismissRequest = { open = false }) {
-            for (a in menu) {
+        if (everOpened) DropdownMenu(open, onDismissRequest = { open = false }) {
+            for (a in menuItems?.invoke() ?: menu) {
                 DropdownMenuItem(
                     { Text(a.label, color = if (a.danger) scheme.error else scheme.onSurface) },
                     onClick = {

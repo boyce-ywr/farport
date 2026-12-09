@@ -1,0 +1,2 @@
+HostRow=326 HostRow+new=310 SessionStrip=62 SessionStrip+new=31 StripTab=958 StripTab+new=494 TerminalPage=32 TerminalPage+new=31 TerminalScreen=69 TerminalScreen+new=31 TerminalView=279 TerminalView+new=31 hostItem=290 hostItem+new=280 sessionTabItems=62 sessionTabItems+new=31
+HostRow=326 HostRow+new=310 SessionStrip=62 SessionStrip+new=31 StripTab=958 StripTab+new=494 TerminalPage=32 TerminalPage+new=31 TerminalScreen=69 TerminalScreen+new=31 TerminalView=279 TerminalView+new=31 hostItem=290 hostItem+new=280 sessionTabItems=62 sessionTabItems+new=31
