@@ -1,6 +1,7 @@
 package com.ywr.farport.core.ssh
 
 import com.ywr.farport.core.base.NetRoute
+import com.ywr.farport.testing.DeadPort
 import com.ywr.farport.core.base.ProxyConfig
 import com.ywr.farport.core.base.ProxyType
 import com.ywr.farport.testing.FakeProxy
@@ -77,7 +78,7 @@ class SshProxyTest {
 
     @Test fun `代理本身连不上时说的是代理，不是目标主机`() {
         val srv = TestSshServer().also { s -> closers += { s.close() } }
-        val dead = java.net.ServerSocket(0).let { s -> s.localPort.also { s.close() } }
+        val dead = DeadPort().also { d -> closers += { d.close() } }.port
         val conn = SshConnection(
             SshTarget("bastion.corp.invalid", srv.port, "tester"), KnownHosts(tmp.newFile()), trustAll,
             authProvider = { SshAuth.Password("s3cret".toCharArray()) },

@@ -1,6 +1,7 @@
 package com.ywr.farport.core.base
 
 import com.ywr.farport.testing.FakeProxy
+import com.ywr.farport.testing.DeadPort
 import org.junit.After
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
@@ -13,6 +14,7 @@ import java.io.Closeable
 import java.net.InetAddress
 import java.net.ServerSocket
 import java.net.Socket
+import java.util.UUID
 
 /** 代理拨号与本机转发：全部在回环上跑，不碰外网。 */
 class ProxyTest {
@@ -146,7 +148,7 @@ class ProxyTest {
 
     @Test
     fun `代理本身连不上`() {
-        val dead = ServerSocket(0).let { s -> s.localPort.also { s.close() } }
+        val dead = DeadPort().also { toClose += it }.port
         val msg = expectProxyError { ProxyDialer.connect(ProxyConfig(ProxyType.Socks5, "127.0.0.1", dead), "a.example", 22, timeoutMs = 2000) }
         assertTrue(msg, msg.contains("连不上代理 127.0.0.1:$dead"))
     }
@@ -176,17 +178,30 @@ class ProxyTest {
 
     @Test
     fun `本机转发：关闭后端口不再接受连接，已有连接被断开`() {
-        val target = greetingEchoServer()
+        // 问候语独一无二：全量并行跑时 debug / release 两个测试进程同时在回环上开关端口，别的进程的问候语可能串过来
+        val hello = "HELLO-" + UUID.randomUUID()
+        val target = greetingEchoServer("$hello\n")
         val p = proxy(FakeProxy.Kind.Http) { "127.0.0.1" }
         val f = ProxyForwarder.open(ProxyConfig(ProxyType.Http, "127.0.0.1", p.port), "h.example", target.localPort)
         val port = f.localPort
         val s = Socket("127.0.0.1", port)
-        roundTrip(s)
+        s.soTimeout = 5000
+        assertEquals(hello, s.readLine())
+        s.getOutputStream().apply { write("ping-42\n".toByteArray()); flush() }
+        assertEquals("ping-42", s.readLine())
         f.close()
         f.close()   // 幂等
         s.soTimeout = 3000
         assertEquals("已有连接读到 EOF", -1, runCatching { s.getInputStream().read() }.getOrDefault(-1))
-        assertTrue(runCatching { Socket("127.0.0.1", port).close() }.isFailure)
+        // 端口不再接受连接：直接看监听口。不能靠「再连这个端口会失败」——端口一释放就可能被并行跑的其它测试进程
+        // （debug / release 两个进程在同时跑这条用例）拿去监听，全量并行跑时偶发红
+        assertFalse("关闭后还在监听", f.isListening)
+        // 再连一次：连不上最好；连上了（那是别人的端口）也绝不能读到我们目标的问候语
+        runCatching { Socket("127.0.0.1", port) }.getOrNull()?.use { other ->
+            other.soTimeout = 2000
+            val line = runCatching { other.readLine() }.getOrNull()
+            assertTrue("关闭后的端口还在转发到目标：$line", line != hello)
+        }
     }
 
     @Test

@@ -1,12 +1,12 @@
 package com.ywr.farport.core.base
 
 import com.ywr.farport.core.base.NetErrors.Kind
+import com.ywr.farport.testing.DeadPort
 import org.junit.Assert.assertEquals
 import org.junit.Test
 import java.io.IOException
 import java.net.ConnectException
 import java.net.NoRouteToHostException
-import java.net.ServerSocket
 import java.net.Socket
 import java.net.SocketTimeoutException
 import java.net.UnknownHostException
@@ -43,8 +43,7 @@ class NetErrorsTest {
     }
 
     @Test fun `真实的拒绝连接（JVM）`() {
-        val dead = ServerSocket(0).let { s -> s.localPort.also { s.close() } }
-        val e = runCatching { Socket("127.0.0.1", dead).close() }.exceptionOrNull()!!
+        val e = DeadPort().use { dead -> runCatching { Socket("127.0.0.1", dead.port).close() }.exceptionOrNull()!! }
         assertEquals(Kind.Refused, NetErrors.kind(e))
     }
 }
