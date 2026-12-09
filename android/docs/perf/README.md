@@ -13,14 +13,47 @@ release 包（R8 + 签名，与发布包同配置），装完后 `cmd package co
 
 ## 结论先说
 
+> **真机卡的根因是侧载安装后应用没有被系统编译（停在 `verify`，只靠 JIT），不是列表本身慢。**
+> 同一个包、同样的滑动：刚装完时主机列表每新出现一行要 **1.37 ms**（组合 + 测量），系统后台 dexopt 之后只要 **0.52 ms**（**2.6 倍**；
+> 文件列表 0.83 → 0.38 ms）。模拟器上六个场景里五个掉帧 < 1%、p99 < 16.6 ms，所以继续在模拟器上调 UI 意义不大，
+> 后续性能工作以**真机 + dexopt 之后**的数据为准（DECISIONS.md D22）。应用里在「设置 → 关于」加了一行说明（不弹窗）。
+
+### owner 三步自查（手机连电脑，命令可直接复制）
+
+```bash
+# 1) 查当前编译状态：status=verify（或 run-from-apk）= 还没编译，只靠 JIT；speed-profile / speed = 已编译
+adb shell dumpsys package com.ywr.farport | grep -E 'Dexopt state|status='
+
+# 2) 手动编译一次（全量 AOT），然后把终端页主机列表、文件列表各上下滑一遍，和刚才比手感
+adb shell cmd package compile -m speed -f com.ywr.farport
+adb shell dumpsys package com.ywr.farport | grep -E 'status='      # 应显示 status=speed
+
+# 3) 想看「不手动干预时系统自己什么时候补上」：重新装一次包（回到 verify），打开 App 用一下，
+#    然后插电、锁屏放置 15–30 分钟，再跑第 1 步的命令看 status 有没有变成 speed-profile，再滑一遍
+adb install -r farport-<版本>.apk
+adb shell dumpsys package com.ywr.farport | grep -E 'status='
+```
+
+- 第 2 步之后明显变顺 → 根因就是编译状态，App 本身的列表不慢；以后每装一个新版，头几次使用都会这样，放一段时间会好。
+- 第 3 步放了 30 分钟还是 `verify`：系统的后台编译任务要求「空闲 + 充电」，有的机型要等更久（常见是夜里跑），属正常；
+  想立刻模拟它可以 `adb shell pm compile -r bg-dexopt com.ywr.farport`（Android 14+；更早的版本是 `adb shell cmd package bg-dexopt-job com.ywr.farport`）。
+- 已经是 `speed` / `speed-profile` 还卡：按下文「进一步排查」在手机上跑基准，把 `table.md` 和 `*.trace.md` 发回来。
+
+注：任务单里给的 `dumpsys package com.ywr.farport | grep -iE 'compil|dexopt|verify'` 在 Android 15 靶机上只打出
+`Dexopt state:` / `Compiler stats:` 两个标题、看不到状态（状态在下一行的 `[status=…]` 里，已编译时也不含 verify 字样）；
+`cmd package dump … | grep -i compilation` 没有输出。所以上面改成直接 grep `status=`。
+
+### 细节
+
 1. **靶机上中段滚动本来就不卡**（优化前六个场景里五个掉帧 < 1%、p99 < 16.6 ms）。真机「非常卡」最可能的原因是
    **侧载装完后 App 一直在「只 JIT」状态**：列表每新出现一行的组合 + 测量成本是后台 dexopt 之后的 **2.6 倍**（主机列表 1.37 → 0.52 ms/项、
    文件列表 0.83 → 0.38 ms/项，见根因 1），而系统要等设备空闲 + 充电（一般是夜里）才会补编译；两天发了三版，每装一次就回到这个状态。
-   手机 CPU 比这台 Xeon 慢几倍、屏幕 90/120 Hz，刚装完时每滑出一行就可能掉一帧。**owner 先按文末第 1 步自查**，两分钟能确认。
+   手机 CPU 比这台 Xeon 慢几倍、屏幕 90/120 Hz，刚装完时每滑出一行就可能掉一帧。**owner 先按上面的三步自查**，几分钟能确认。
 2. 唯一在靶机上明显掉帧的是**列表拖到两端时的系统拉伸回弹**（22% 的帧 > 66 ms，全在渲染线程，SwiftShader 把它放大了几十倍），没改，见根因 4。
 3. 代码改动只保留了**有数据支持的一项**：主机行 / 会话标签 / 「全部会话」的长按菜单延迟构建、`DropdownMenu` 第一次长按才进组合（主机行每新项组合 −7~12%）。
    另外四项试过、数据上看不出差别，都撤回了（根因 3、5，「改了哪些文件」）。
 4. 新增 `tools/perf/` 基准：一条命令出基线表，以后每版对照。
+5. 「设置 → 关于」加一行小字（中英两份）：「侧载安装后系统可能还没编译本应用，前几次使用会偏慢；插电锁屏放置一段时间会自动优化。」
 
 ## 基线表（优化前）
 
@@ -91,7 +124,7 @@ release 包、`-k verify`（刚装完），两次运行合并（`data/final-base
 | 60 fps 下掉帧 < 1% | 五个中段场景 0.0~0.4% | 5/6 达标；edge 不达标 |
 | 内存（PSS 峰值涨幅 ≤ 10%） | −7% ~ +3% | 达标 |
 | `assembleDebug` / `assembleRelease` / `test --rerun-tasks` | 全绿；784 个单测 0 失败；不带 `-q` 跑，`Problem found` / `w:` / `warning:` 0 条 | 达标 |
-| 体积增量 ≤ 30 KB | 7,345,326 → 7,347,106 B（+1,780 B） | 达标 |
+| 体积增量 ≤ 30 KB | 7,345,326 → 7,347,610 B（+2,284 B；其中长按菜单懒构建 +1,780 B，「关于」那行文案 +504 B） | 达标 |
 | 可重复跑的基准脚本 | `tools/perf/bench.sh`（一条命令出 `table.md`）+ `compare.py`（前后对照） | 达标 |
 
 redroid 的 15 Hz 限制：显示每 66.7 ms 才刷新一次，系统自己的 Janky frames 按这个预算算（所以那一列几乎都是 0）；
@@ -241,20 +274,22 @@ trace（verify）：主机行每新项 组合 0.87~1.28 + 测量 0.44~0.87 ms，
 | `app/.../ui/shell/HostPages.kt` | 终端页 / 远控页的主机行改用 `menuItems`；链路徽标 `remember(h, allHosts)`；外层 `Column` 只在有远程开机状态条时才包（`WithWakeBar`） |
 | `app/.../ui/shell/HostLibraryScreen.kt` | 主机库同上（`menuItems`、链路徽标 remember） |
 | `app/.../ui/tabs/SessionTabsUi.kt` | `TabMenuPopup`（标签条每个标签、「全部会话」每一行都带一个）第一次长按之前不进组合 |
+| `app/.../ui/SettingsScreen.kt`、`res/values{,-zh}/strings.xml` | 「设置 → 关于」加一行 `about_sideload_note`（侧载后前几次偏慢的原因，不弹窗） |
+| `DECISIONS.md` | D22：性能结论以真机 + dexopt 后的数据为准 |
 | `tools/perf/bench.sh`、`gfx_stats.py`、`trace_summary.py`、`fixtures.py`、`compare.py` | 新增：可重复跑的基准脚本（见上） |
-| `docs/perf/` | 本文、`shots/`（各场景前后截图、长按菜单）、`data/`（每次运行的表、帧统计 JSON、trace 摘要、重组计数、拆分实验） |
+| `docs/perf/` | 本文、`shots/`（各场景前后截图、长按菜单、「关于」那行说明）、`data/`（每次运行的表、帧统计 JSON、trace 摘要、重组计数、拆分实验） |
 
 试过、按数据撤回的（不在提交里）：徽标去掉 `clip()`、LazyColumn `contentType`、文件图标扩展名改成画出来 + 读屏动作名提到表外、
 App 代码的 baseline profile 规则；临时的 `SideEffect` 重组计数器。理由与数据见根因 1 / 3 / 5。
 
-体积：release 包 7,345,326 → 7,347,106 B（**+1,780 B**，同一工作区、同一把签名钥匙前后各打一次）。
+体积：release 包 7,345,326 → 7,347,610 B（**+2,284 B**，同一工作区、同一把签名钥匙前后各打一次；其中长按菜单懒构建 +1,780 B，其余是「关于」那行中英文案）。
 
 ## 未解决 / 受模拟器限制的
 
 1. **真机帧率无法在这台靶机上直接复现**：redroid 15 Hz、SwiftShader、宿主 CPU（Xeon 6982P）比手机快几倍。中段滚动在靶机上优化前就基本不掉帧
    （掉帧 0.2~0.8%），所以「每个场景掉帧比例显著下降」在靶机上**无法证明**——不是改动没用，是基线本来就不卡；能和机器无关地对比的是
    「每新项的组合 + 测量耗时」和编译状态的影响。真机上该怎么量见下一节。
-2. **拉伸回弹（edge 场景）没改**：靶机上 22% 的帧 > 66 ms，全在 RenderThread（离屏层 + 着色器，SwiftShader 放大）。真机上用同一个
+2. **拉伸回弹（edge 场景）没改**（**这是 SwiftShader 软件渲染下的观测，真机待验**）：靶机上 22% 的帧 > 66 ms，全在 RenderThread（离屏层 + 着色器，SwiftShader 放大）。真机上用同一个
    `edge` 场景量：如果 p99 也明显超预算（例如 120 Hz 机器上 > 16 ms），再考虑在主机列表关掉回弹（`LocalOverscrollFactory provides null`，
    交互变化，需要 owner 拍板）。4 次里有 1 次（final-opt-2）只有 2% 掉帧，查截图看不出没拖到底的迹象，原因未定位，不计入结论。
 3. **刚装完的 JIT 状态 App 自己改变不了**：除非发布渠道能带 `.dm`（dex metadata）一起装，侧载的包都要等系统后台 dexopt。
@@ -262,16 +297,17 @@ App 代码的 baseline profile 规则；临时的 `SideEffect` 重组计数器�
 4. 「120 Hz 下掉帧 < 1%」这条红线：靶机测不了 120 Hz；按 bg-dexopt 后主机列表每新项 ≈ 0.5 ms（Xeon）外推，手机大核 1~1.5 ms，
    单帧最多新进 2~3 行，有余量；刚装完（verify）时 3~4 ms 一项，120 Hz 下快速拖动会掉帧。真机数据要 owner 那边量。
 
-## 建议 owner 在真机上自查（三步）
+5. **靶机 5585 的容器 CPU 设置被改过、改不回原值**：`farport-redroid-6` 原始是 `HostConfig.NanoCpus = 0`（不限 CPU）。
+   测「限 CPU 能不能模拟慢手机」时用过 `docker update --cpus 1/2`（结论：会连 SwiftShader 一起饿死，不能当慢手机模型，已弃用），
+   `docker update --cpus 0` 恢复不了，现状是 `--cpus 32` + `--cpu-quota -1`：`NanoCpus = 32000000000`、`CpuQuota = -1`，
+   容器 cgroup 的 `cpu.max = max 100000`，即**实际不限**（宿主 32 核）。要完全回到 `NanoCpus = 0` 只能重建容器。
+   本页所有数据都是在不限 CPU 的状态下测的（限 CPU 的那两次试验没有进任何表）。
 
-1. **先看编译状态**（最可能的原因）：手机连电脑，`adb shell dumpsys package dexopt | grep -A2 com.ywr.farport`。
-   - 显示 `status=verify` / `run-from-apk`：说明还在「刚装完、只 JIT」状态。执行
-     `adb shell pm compile -r bg-dexopt com.ywr.farport`（Android 14 以下用 `adb shell cmd package bg-dexopt-job com.ywr.farport`；就是系统夜里会跑的那个任务，做之前先把 App 打开一次）后再滑，对比手感。
-     如果明显变顺，根因就是它：每次装新版之后的头一天会卡、插着充电放一夜后会好。
-   - 已经是 `speed-profile` 还卡：继续第 2 步。
-2. **在手机上跑同一套基准**：`tools/perf/bench.sh -s <手机序列号> -k keep -t hosts edge files term`（真机不给 `-c`，主机列表自己建 ≥ 30 台），
+## 进一步排查（三步自查之后仍然卡）
+
+1. **在手机上跑同一套基准**：`tools/perf/bench.sh -s <手机序列号> -k keep -t hosts edge files term`（真机不给 `-c`，主机列表自己建 ≥ 30 台），
    看 `table.md`：掉帧 > 16.7 ms 的比例、p90 / p99；再用 `-k verify` 和 `-k bg-dexopt` 各跑一次对比编译状态的影响。
    注意高刷屏的预算更紧（120 Hz = 8.3 ms），看 p90 是否接近 8 ms。
-3. **看是哪一段慢**：同一次运行的 `<场景>.trace.md`（`-t`）里主线程的 `compose:lazy:prefetch:*`（每新进一行的组合 / 测量）和
-   RenderThread 的 `DrawFrames` / `dequeueBuffer`。前者大 → 是行太重 / 编译状态；后者大且集中在 edge 场景 → 是拉伸回弹，回来找我们决定要不要关。
-   也可以直接开「开发者选项 → GPU 呈现模式分析 → 在屏幕上显示为条形图」，滑主机列表看柱子是否越过绿线。
+2. **看是哪一段慢**：同一次运行的 `<场景>.trace.md`（`-t`）里主线程的 `compose:lazy:prefetch:*`（每新进一行的组合 / 测量）和
+   RenderThread 的 `DrawFrames` / `dequeueBuffer`。前者大 → 是行太重 / 编译状态；后者大且集中在 edge 场景 → 是拉伸回弹，回来决定要不要关。
+3. 也可以直接开「开发者选项 → GPU 呈现模式分析 → 在屏幕上显示为条形图」，滑主机列表看柱子是否越过绿线。
