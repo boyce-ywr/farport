@@ -14,7 +14,6 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
@@ -33,6 +32,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.ywr.farport.core.files.FileEntry
 import com.ywr.farport.core.files.FileKinds
+import com.ywr.farport.core.files.FileListing
 import com.ywr.farport.core.files.FileSorter
 import com.ywr.farport.core.files.FileType
 import com.ywr.farport.core.files.Formats
@@ -91,7 +91,8 @@ internal fun ArchivePreview(workspace: FilesWorkspace, request: PreviewRequest, 
         return
     }
 
-    val entries = remember(zip, dir) { FileSorter.arrange(zip.list(dir), SortSpec(), ViewFilter(showHidden = true)) }
+    val entries = remember(zip, dir) { FileSorter.arrange(FileListing.distinctByPath(zip.list(dir)), SortSpec(), ViewFilter(showHidden = true)) }
+    val keys = remember(entries) { FileListing.lazyKeys(entries) }
     val hostTab = workspace.tabs.firstOrNull { it.backend === request.backend }
     val parentDir = PosixPath.parent(request.entry.path) ?: PosixPath.ROOT
 
@@ -176,7 +177,8 @@ internal fun ArchivePreview(workspace: FilesWorkspace, request: PreviewRequest, 
             CenterMessage(if (dir == PosixPath.ROOT) tx(R.string.fm_empty_archive) else tx(R.string.fm_empty_folder))
         } else {
             LazyColumn(Modifier.fillMaxSize()) {
-                items(entries, key = { it.path }) { entry ->
+                items(count = entries.size, key = { keys[it] }) { i ->
+                    val entry = entries[i]
                     val kind = remember(entry) { FileKinds.of(entry) }
                     Row(
                         Modifier

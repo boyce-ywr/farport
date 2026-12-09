@@ -62,6 +62,8 @@ class SettingsCatalogTest {
             SettingsCatalog.footer.forEach { add(it.name) }
         }
         for (item in SettingItem.entries) assertEquals(item.name, rows[SettingsCatalog.lazyIndexOf(item)])
+        // 这些就是 LazyColumn 的 key：重复会让设置页直接崩
+        assertEquals(rows.size, rows.toSet().size)
     }
 
     @Test fun `RDP 组件放在远控分区（高级），不在别处`() {

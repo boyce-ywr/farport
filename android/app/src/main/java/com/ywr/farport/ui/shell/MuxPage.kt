@@ -331,7 +331,8 @@ private fun LazyListScope.section(
             InlineEmpty(tx(R.string.mux_empty, kind.title), tx(R.string.mux_new_session)) { if (!busy) onCreate() }
         }
         else -> {
-            val ordered = MuxDecisions.ordered(st.sessions, last?.takeIf { it.kind == kind }?.session)
+            // 会话名在 tmux / herdr 里本来就唯一；远端输出万一重复了一行，也不能让 LazyColumn 因为 key 撞车崩掉
+            val ordered = MuxDecisions.ordered(st.sessions, last?.takeIf { it.kind == kind }?.session).distinctBy { it.name }
             items(ordered, key = { kind.id + ":" + it.name }) { s -> SessionRow(s, last, busy, mux, onAsk) }
         }
     }

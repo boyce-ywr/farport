@@ -3,6 +3,7 @@ package com.ywr.farport.feature.files.preview
 import com.ywr.farport.core.files.FileEntry
 import com.ywr.farport.core.files.FileKind
 import com.ywr.farport.core.files.FileKinds
+import com.ywr.farport.core.files.FileListing
 import com.ywr.farport.core.files.PosixPath
 
 /**
@@ -21,7 +22,7 @@ internal object MediaStream {
     fun siblings(shown: List<FileEntry>, clicked: FileEntry): List<FileEntry> {
         if (!isMedia(clicked)) return emptyList()
         val dir = PosixPath.parent(clicked.path)
-        val items = shown.filter { isMedia(it) && PosixPath.parent(it.path) == dir }
+        val items = FileListing.distinctByPath(shown.filter { isMedia(it) && PosixPath.parent(it.path) == dir })
         return if (items.any { it.path == clicked.path }) items else listOf(clicked)
     }
 
