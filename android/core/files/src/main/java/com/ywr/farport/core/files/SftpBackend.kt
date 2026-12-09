@@ -152,7 +152,11 @@ class SftpBackend(
             if (name == "." || name == "..") continue
             out += entry(c, prefix + name, name, d.attributes)
         }
-        out
+        // 有的服务器（v1.4.0 真机：Windows OpenSSH 列 `C:\`）会把同一项列两次；不去重的话界面直接崩、
+        // 复制 / 删除目录时还会对同一个文件做两遍
+        val unique = FileListing.distinctByPath(out)
+        if (unique.size != out.size) WpLog.event("sftp", "list.duplicates", "host" to connection.target.host, "dropped" to out.size - unique.size)
+        unique
     }
 
     override fun stat(path: String): FileEntry = op(path) { c ->

@@ -16,6 +16,7 @@ import com.ywr.farport.core.files.FileBackend
 import com.ywr.farport.core.files.FileEntry
 import com.ywr.farport.core.files.FileKind
 import com.ywr.farport.core.files.FileKinds
+import com.ywr.farport.core.files.FileListing
 import com.ywr.farport.core.files.FileSorter
 import com.ywr.farport.core.files.FileTransfer
 import com.ywr.farport.core.files.LocalBackend
@@ -411,7 +412,9 @@ class FileTab internal constructor(val backend: FileBackend, private val workspa
                 var listMs = 0L
                 val list = withContext(Dispatchers.IO) {
                     val t = SystemClock.elapsedRealtimeNanos()
-                    backend.list(target).also { listMs = (SystemClock.elapsedRealtimeNanos() - t) / 1_000_000 }
+                    // 后端各自已经尽量去重了（SFTP），这里再兜一次底：SAF 提供方也可能给出同名的两项，
+                    // 列表里同一路径出现两次会让 LazyColumn 直接崩
+                    FileListing.distinctByPath(backend.list(target)).also { listMs = (SystemClock.elapsedRealtimeNanos() - t) / 1_000_000 }
                 }
                 var sortMs = 0L
                 val spec = sort
@@ -511,6 +514,7 @@ class FileTab internal constructor(val backend: FileBackend, private val workspa
         val q = text.trim()
         if (q.isEmpty()) return
         val found = ArrayList<FileEntry>()
+        val seen = HashSet<String>()
         searchResults = emptyList()
         searching = true
         val root = path
@@ -528,7 +532,7 @@ class FileTab internal constructor(val backend: FileBackend, private val workspa
                         override val cancelled: Boolean get() = !isActive
                     }
                     backend.search(root, SearchQuery(q, includeHidden), monitor) { e ->
-                        synchronized(found) { found += e }
+                        synchronized(found) { if (seen.add(FileListing.keyOf(e.path))) found += e }
                         found.size < MAX_SEARCH_RESULTS
                     }
                 }

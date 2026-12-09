@@ -26,7 +26,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -61,6 +60,7 @@ import com.ywr.farport.core.files.ConflictPolicy
 import com.ywr.farport.core.files.FileBackend
 import com.ywr.farport.core.files.FileEntry
 import com.ywr.farport.core.files.FileKinds
+import com.ywr.farport.core.files.FileListing
 import com.ywr.farport.core.files.Formats
 import com.ywr.farport.core.files.PosixPath
 import com.ywr.farport.core.files.SortKey
@@ -680,6 +680,8 @@ internal fun FileList(
         tab.listAttached = true
         onDispose { tab.listAttached = false }
     }
+    // 数据层已经按路径去重；key 再保证一次唯一——重复的 key 会让 LazyColumn 直接抛异常崩掉整个应用
+    val keys = remember(list) { FileListing.lazyKeys(list) }
     LazyColumn(
         state = tab.listState,
         modifier = Modifier.fillMaxSize().drawWithContent {
@@ -687,7 +689,8 @@ internal fun FileList(
             tab.onListDrawn()
         },
     ) {
-        items(list, key = { it.path }, contentType = { 0 }) { entry ->
+        items(count = list.size, key = { keys[it] }, contentType = { 0 }) { i ->
+            val entry = list[i]
             FileRow(
                 entry = entry,
                 selected = tab.selection.containsKey(entry.path),

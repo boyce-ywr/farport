@@ -58,6 +58,7 @@ import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.ywr.farport.core.files.FileBackend
 import com.ywr.farport.core.files.FileEntry
+import com.ywr.farport.core.files.FileListing
 import com.ywr.farport.core.files.FileKind
 import com.ywr.farport.core.files.FileKinds
 import com.ywr.farport.core.files.Formats
@@ -94,6 +95,7 @@ internal fun GalleryPane(
     val context = LocalContext.current
     val prefs = remember { PreviewPrefs(context) }
     val items = request.stream
+    val pagerKeys = remember(items) { FileListing.lazyKeys(items) }
     val pager = rememberPagerState(initialPage = MediaStream.startIndex(items, request.entry)) { items.size }
     var zoomed by remember { mutableStateOf(false) }
     var stripOpen by remember { mutableStateOf(prefs.galleryStrip) }
@@ -116,7 +118,7 @@ internal fun GalleryPane(
             modifier = Modifier.weight(1f).fillMaxWidth(),
             userScrollEnabled = !zoomed,
             beyondViewportPageCount = 1,
-            key = { items[it].path },
+            key = { pagerKeys[it] },
         ) { page ->
             val entry = items[page]
             val req = remember(entry) { PreviewRequest(request.backend, entry) }
@@ -166,13 +168,14 @@ private fun ThumbStrip(backend: FileBackend, items: List<FileEntry>, current: In
         val visible = (state.layoutInfo.viewportSize.width / stepPx).coerceAtLeast(1)
         state.animateScrollToItem(MediaStream.stripTarget(current, visible, items.size))
     }
+    val stripKeys = remember(items) { FileListing.lazyKeys(items) }
     LazyRow(
         state = state,
         modifier = Modifier.fillMaxWidth().height((THUMB_DP + 12).dp),
         horizontalArrangement = Arrangement.spacedBy(6.dp),
         contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 8.dp, vertical = 6.dp),
     ) {
-        items(count = items.size, key = { items[it].path }) { i ->
+        items(count = items.size, key = { stripKeys[it] }) { i ->
             val e = items[i]
             val thumb by produceState(Thumbs.cached(backend, e, px), e.path) {
                 if (value == null) value = withContext(Thumbs.dispatcher) {

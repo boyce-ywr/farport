@@ -25,6 +25,9 @@ class ZipArchive private constructor(
     private val entries = HashMap<String, ZipEntry>()
     private val children = HashMap<String, MutableList<FileEntry>>()
 
+    /** 已经挂进某个目录的路径：包里同时有文件 `a` 和 `a/…`（或 `a/` 目录项）时，`/a` 只出现一次（先到先得）。 */
+    private val listed = HashSet<String>()
+
     var fileCount = 0
         private set
     var totalUncompressedBytes = 0L
@@ -63,10 +66,11 @@ class ZipArchive private constructor(
     }
 
     private fun addChild(path: String, type: FileType, size: Long, time: Long) {
+        if (type == FileType.Directory) children.getOrPut(path) { ArrayList() }
+        if (!listed.add(path)) return
         val parent = PosixPath.parent(path) ?: PosixPath.ROOT
         children.getOrPut(parent) { ArrayList() } +=
             FileEntry(path, PosixPath.name(path), type, size, if (time > 0) time else 0)
-        if (type == FileType.Directory) children.getOrPut(path) { ArrayList() }
     }
 
     /** 包内某个目录下的条目（原始顺序，排序交给 [FileSorter]）。 */

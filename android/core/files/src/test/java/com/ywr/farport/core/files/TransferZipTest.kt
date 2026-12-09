@@ -181,6 +181,27 @@ class ZipArchiveTest {
         closeEntry()
     }
 
+    @Test fun sameNameFileAndDirectoryListedOnce() {
+        // 包里同时有文件 `a` 和 `a/…`、目录项 `c/` 和文件 `c`：以前同一层会出现两个 `/a`、两个 `/c`，
+        // 压缩包浏览的 LazyColumn 会因为 key 重复崩掉
+        val f = zip("clash.zip") {
+            file("a", "file-a")
+            file("a/inner.txt", "1")
+            putNextEntry(ZipEntry("c/")); closeEntry()
+            file("c", "file-c")
+            file("C", "upper") // 大小写不同的是另一个条目
+        }
+        ZipArchive.open(f).use { z ->
+            val top = z.list("/")
+            assertEquals(listOf("/C", "/a", "/c"), top.map { it.path }.sorted())
+            assertEquals(top.size, FileListing.lazyKeys(top).toSet().size)
+            // 先到先得：`a` 是文件，`c` 是目录
+            assertFalse(top.first { it.path == "/a" }.isDirectory)
+            assertTrue(top.first { it.path == "/c" }.isDirectory)
+            assertEquals(listOf("/a/inner.txt"), z.list("/a").map { it.path })
+        }
+    }
+
     @Test fun listsVirtualDirectoryTree() {
         val f = zip("a.zip") {
             file("readme.txt", "hi")

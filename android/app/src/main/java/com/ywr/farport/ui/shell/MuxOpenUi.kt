@@ -252,7 +252,7 @@ private fun SessionChooser(
                 color = scheme.onSurfaceVariant,
             )
             LazyColumn(Modifier.weight(1f, fill = false)) {
-                items(sessions, key = { it.name }) { s ->
+                items(sessions.distinctBy { it.name }, key = { it.name }) { s ->
                     val meta = buildList {
                         if (s.kind == MuxKind.Tmux) add(tx(R.string.mux_windows, s.windows))
                         if (s.attached > 0) add(tx(R.string.mux_attached, s.attached))
