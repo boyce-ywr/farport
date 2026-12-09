@@ -238,6 +238,9 @@ class ProxyForwarder private constructor(
     first: Socket,
 ) : Closeable {
     val localPort: Int get() = server.localPort
+
+    /** 监听口还开着没有（[close] 之后为 false）。测试用：关掉后的端口号可能马上被别的进程复用，不能靠「再连一次」判断。 */
+    internal val isListening: Boolean get() = !server.isClosed
     private val closed = AtomicBoolean()
     private val lock = Any()
     private var ready: Socket? = first

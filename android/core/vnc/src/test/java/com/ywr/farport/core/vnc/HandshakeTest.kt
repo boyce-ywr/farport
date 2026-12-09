@@ -10,6 +10,8 @@ import java.math.BigInteger
 import java.security.KeyStore
 import java.security.MessageDigest
 import java.security.SecureRandom
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
 import javax.crypto.Cipher
 import javax.crypto.spec.SecretKeySpec
 import javax.net.ssl.KeyManagerFactory
@@ -355,6 +357,10 @@ class HandshakeTest {
         javaClass.getResourceAsStream("/vencrypt-test.p12").use { ks.load(it, "testpass".toCharArray()) }
         val kmf = KeyManagerFactory.getInstance(KeyManagerFactory.getDefaultAlgorithm()).apply { init(ks, "testpass".toCharArray()) }
         val ctx = SSLContext.getInstance("TLS").apply { init(kmf.keyManagers, null, null) }
+        // 时序要确定：客户端在「确认证书」这一步等服务端把 VNC 认证挑战发出去，再拒绝并断开。
+        // 以前不等：客户端握手一完成就拒绝、关连接，服务端写挑战时撞上 Broken pipe（全量并行跑时偶发，
+        // JIT 热起来后单进程循环跑几乎必现）。现在覆盖的是更严格的场景——挑战已经到了客户端，它也不能回密码。
+        val challengeSent = CountDownLatch(1)
         FakeRfbServer { c ->
             version(c, "RFB 003.008\n")
             c.send(1, SecurityType.VENCRYPT)
@@ -367,13 +373,26 @@ class HandshakeTest {
             c.send(1)
             val tls = ctx.socketFactory.createSocket(c.socket, null, c.socket.port, true) as SSLSocket
             tls.useClientMode = false
-            tls.startHandshake()
-            tls.outputStream.write(ByteArray(16))
-            tls.outputStream.flush()
-            // 客户端拒绝证书后直接断开，不会发 16 字节应答
-            assertEquals(-1, runCatching { tls.inputStream.read() }.getOrDefault(-1))
+            try {
+                tls.startHandshake()
+                tls.outputStream.write(ByteArray(16))
+                tls.outputStream.flush()
+            } finally {
+                challengeSent.countDown()
+            }
+            // 客户端拒绝证书后直接断开，不会发 16 字节应答：读到的只能是 EOF（-1）或连接被重置，绝不能是数据
+            val got = runCatching { tls.inputStream.read() }
+            assertEquals("客户端在拒绝证书后发来了数据", -1, got.getOrDefault(-1))
         }.use { s ->
-            val creds = StaticCreds("tlspw", trustCert = false)
+            val base = StaticCreds("tlspw", trustCert = false)
+            var certAsked = 0
+            val creds = object : RfbCredentials by base {
+                override fun confirmCertificate(info: CertificateInfo): Boolean {
+                    certAsked++
+                    assertTrue("假服务端没在 10 秒内发出挑战", challengeSent.await(10, TimeUnit.SECONDS))
+                    return base.confirmCertificate(info)
+                }
+            }
             try {
                 client(creds).handshake(s.connect())
                 fail()
@@ -381,7 +400,8 @@ class HandshakeTest {
                 assertTrue(e.message!!.contains("证书"))
             }
             s.await()
-            assertEquals(0, creds.askedPassword)
+            assertEquals(1, certAsked)
+            assertEquals(0, base.askedPassword)
         }
     }
 
