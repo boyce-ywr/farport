@@ -1,11 +1,15 @@
 #!/usr/bin/env bash
 # VNC 双指滚动基准（含预测滚动）。说明、结论与设备验收清单见 android/docs/vnc-scroll/README.md。
 #
-# 两种模式，必须显式选一个（不带参数只打印本说明）：
+# 三种用法，必须显式选一个（不带参数只打印本说明）：
 #
 #   tools/vnc/scroll-bench.sh --no-input
 #       只做本地合成验证：跑 JVM 单测（预测滚动的记账 / 检测 / 端到端仿真、滚轮折算与倍率、RFB 滚轮报文），
 #       **不连任何远端、不碰靶机、不发任何输入**。别人的桌面上、没有时间窗时用这个。
+#
+#   tools/vnc/scroll-bench.sh --prepare
+#       只出包，不碰 Mac 与靶机：把修复前 / 修复后两个带打点的 release 包出到 $APK_DIR（默认 ~/.cache/farport-scroll-bench/apks），
+#       --live 时 commit 对得上就直接装，省掉时间窗里的出包时间。
 #
 #   tools/vnc/scroll-bench.sh --live
 #       真机验收：会在 redroid 靶机上打多指手势，**并向 Mac 发滚轮事件**（会滚动 Mac 前台窗口）。
@@ -20,8 +24,9 @@
 #
 # --live 的参数（环境变量）：
 #       BEFORE_REF=<ref> AFTER_REF=<ref> SWIPES=20 FARPORT_BENCH_DEVICE=127.0.0.1:5585 FARPORT_BENCH_CONTAINER=farport-redroid-6 \
-#       OUT=<输出目录> PROBE=1 VARIANTS="before after" BEFORE_MODES="fit" AFTER_MODES="fit zoom off" tools/vnc/scroll-bench.sh --live
-#   默认 before=origin/main、after=HEAD；VARIANTS 可只跑其中一个（续跑）；模式：fit = 适应，zoom = 两指张开放大约 1.7 倍，
+#       BEFORE_SWIPES=<修复前次数，默认同 SWIPES> POINTER_SWIPES=10 APK_DIR=<包目录> \
+#       OUT=<输出目录> PROBE=1 VARIANTS="after before" BEFORE_MODES="fit" AFTER_MODES="fit zoom off" tools/vnc/scroll-bench.sh --live
+#   默认 before=8e3ef64（预测滚动合入前）、after=HEAD，先跑 after（重要的先跑）；VARIANTS 可只跑其中一个（续跑）；模式：fit = 适应，zoom = 两指张开放大约 1.7 倍，
 #   off = 关掉预测滚动（回归对照，应与修复前同样的数）。
 #
 # 每个版本：临时 git worktree → 打上打点补丁（scroll-trace-predict.patch，老版本用 scroll-trace.patch；只在这个临时目录里，不进仓库）
@@ -61,8 +66,9 @@ PY
         echo "[bench] 覆盖范围与不能覆盖的部分见 docs/vnc-scroll/README.md「预测滚动 → 合成验证」" >&2
         exit $rc
         ;;
-    --live) ;;
-    *) echo "未知参数 $1（--no-input / --live / --help）" >&2; exit 2 ;;
+    --live) PREPARE=0 ;;
+    --prepare) PREPARE=1 ;;
+    *) echo "未知参数 $1（--no-input / --prepare / --live / --help）" >&2; exit 2 ;;
 esac
 
 HERE=$(cd "$(dirname "$0")" && pwd)
@@ -70,9 +76,13 @@ ANDROID=$(cd "$HERE/../.." && pwd)
 REPO=$(git -C "$ANDROID" rev-parse --show-toplevel)
 DEV=${FARPORT_BENCH_DEVICE:-127.0.0.1:5585}
 CT=${FARPORT_BENCH_CONTAINER:-farport-redroid-6}
-BEFORE_REF=${BEFORE_REF:-origin/main}
+# 修复前对照默认 = 预测滚动合入之前的 main（PR #16 合入点：已有 1 格 = 1 像素，没有预测滚动）
+BEFORE_REF=${BEFORE_REF:-8e3ef64}
 AFTER_REF=${AFTER_REF:-HEAD}
 SWIPES=${SWIPES:-20}
+BEFORE_SWIPES=${BEFORE_SWIPES:-$SWIPES}
+POINTER_SWIPES=${POINTER_SWIPES:-10}
+APK_DIR=${APK_DIR:-$HOME/.cache/farport-scroll-bench/apks}
 PROBE=${PROBE:-1}
 OUT=${OUT:-$ANDROID/docs/vnc-scroll/data/$(date +%Y%m%d-%H%M%S)}
 TARGET=$HOME/.cache/waypoint-ard/target
@@ -89,7 +99,9 @@ missing=()
 for t in adb docker gcc ffmpeg ffprobe python3 git awk; do
     command -v "$t" >/dev/null 2>&1 || missing+=("缺命令 $t")
 done
-if [ ! -f "$TARGET" ]; then
+if [ "$PREPARE" = 1 ]; then
+    :   # 只出包：不需要 Mac、靶机
+elif [ ! -f "$TARGET" ]; then
     missing+=("没有 Mac 目标：$TARGET 不存在（四行：127.0.0.1 / 端口 / macOS 用户名 / 密码，chmod 600，放仓库外）")
 else
     PORT=$(sed -n 2p "$TARGET")
@@ -99,10 +111,10 @@ else
         missing+=("127.0.0.1:$PORT 连不上：先起到 Mac 屏幕共享的隧道（ssh -N -L $PORT:<Mac 地址>:5900 <跳板>）")
     fi
 fi
-if command -v adb >/dev/null 2>&1 && [ "$(adb -s "$DEV" get-state 2>/dev/null)" != device ]; then
+if [ "$PREPARE" = 0 ] && command -v adb >/dev/null 2>&1 && [ "$(adb -s "$DEV" get-state 2>/dev/null)" != device ]; then
     missing+=("靶机 $DEV 不在线（FARPORT_BENCH_DEVICE 指定；adb connect $DEV）")
 fi
-if command -v docker >/dev/null 2>&1 && [ "$(docker inspect -f '{{.State.Running}}' "$CT" 2>/dev/null)" != true ]; then
+if [ "$PREPARE" = 0 ] && command -v docker >/dev/null 2>&1 && [ "$(docker inspect -f '{{.State.Running}}' "$CT" 2>/dev/null)" != true ]; then
     missing+=("redroid 容器 $CT 没在跑（FARPORT_BENCH_CONTAINER 指定；要能 docker exec 以 root 写 /dev/uinput）")
 fi
 command -v python3 >/dev/null 2>&1 && ! $PY -c 'import numpy' 2>/dev/null && missing+=("python3 缺 numpy（pip install --user numpy）")
@@ -119,7 +131,7 @@ fi
 WORK=$(mktemp -d /tmp/farport-scroll-bench.XXXXXX)
 cleanup() {
     for v in before after; do
-        [ -d "$WORK/$v" ] && git -C "$REPO" worktree remove --force "$WORK/$v" >/dev/null 2>&1 || true
+        [ -d "$WORK/wt-$v" ] && git -C "$REPO" worktree remove --force "$WORK/wt-$v" >/dev/null 2>&1 || true
     done
     $ADB reverse --remove "tcp:$PORT" >/dev/null 2>&1 || true
     rm -rf "$WORK"
@@ -128,6 +140,39 @@ trap cleanup EXIT
 # shellcheck disable=SC1090
 [ -f "$HOME/.android_env" ] && source "$HOME/.android_env"
 mkdir -p "$OUT"
+
+# 出一个带打点的 release 包（debug 钥匙签名）：临时 worktree → 打补丁 → assembleRelease → 对齐签名 → $APK_DIR/<名>.apk（旁边记下 commit）
+build_apk() {
+    local v=$1 ref=$2 sha wt
+    sha=$(git -C "$REPO" rev-parse "$ref^{commit}")
+    if [ -f "$APK_DIR/$v.apk" ] && [ "$(cat "$APK_DIR/$v.ref" 2>/dev/null)" = "$sha" ]; then
+        log "$v：用已经出好的包 $APK_DIR/$v.apk（$ref = ${sha:0:7}）"
+        return
+    fi
+    mkdir -p "$APK_DIR"
+    wt="$WORK/wt-$v"
+    git -C "$REPO" worktree add --detach "$wt" "$sha" >/dev/null
+    # 有预测滚动的版本用带预测打点的补丁，老版本用基础补丁
+    if git -C "$wt" apply --check "$HERE/scroll-trace-predict.patch" 2>/dev/null; then
+        git -C "$wt" apply "$HERE/scroll-trace-predict.patch"
+    else
+        git -C "$wt" apply "$HERE/scroll-trace.patch"
+    fi
+    log "$v：出包（$ref = ${sha:0:7}）"
+    (cd "$wt/android" && ./gradlew -q :app:assembleRelease >"$APK_DIR/$v.build.txt" 2>&1)
+    "$BT/zipalign" -f -p 4 "$wt/android/app/build/outputs/apk/release/app-release-unsigned.apk" "$WORK/$v-a.apk"
+    "$BT/apksigner" sign --ks "$HOME/.android/debug.keystore" --ks-pass pass:android --key-pass pass:android --out "$APK_DIR/$v.apk" "$WORK/$v-a.apk"
+    echo "$sha" >"$APK_DIR/$v.ref"
+    git -C "$REPO" worktree remove --force "$wt" >/dev/null 2>&1 || true
+}
+
+if [ "$PREPARE" = 1 ]; then
+    build_apk before "$BEFORE_REF"
+    build_apk after "$AFTER_REF"
+    log "包已就绪（--live 会自动复用，commit 对不上时重出）："
+    for v in before after; do printf '  %s  %s  (%s)\n' "$v" "$APK_DIR/$v.apk" "$(cut -c1-7 "$APK_DIR/$v.ref")" >&2; done
+    exit 0
+fi
 
 log "编译 uinput 多点触摸工具"
 gcc -static -O2 -o "$WORK/mtswipe" "$HERE/mtswipe.c"
@@ -186,8 +231,8 @@ measure() {
         sleep 2
     done ) &
     local poller=$!
-    log "$tag：两指快速滑 $SWIPES 次"
-    docker exec "$CT" /data/local/tmp/mtswipe 2 "$SWIPES" 1000 300 400 250 2200 x >"$OUT/$tag.mt2.txt" 2>&1
+    log "$tag：两指快速滑 $SW 次"
+    docker exec "$CT" /data/local/tmp/mtswipe 2 "$SW" 1000 300 400 250 2200 x >"$OUT/$tag.mt2.txt" 2>&1
     log "$tag：两指慢速滑 400 px（2 秒，不触发惯性）量滚动量，滑到一半截一张"
     sleep 1
     $ADB exec-out screencap -p >"$WORK/$tag-s0.png"
@@ -201,8 +246,8 @@ measure() {
     # 只留页面正文那一块（不含 Mac 菜单栏、程序坞、地址栏）
     for k in s0 smid s1; do ffmpeg -y -v error -i "$WORK/$tag-$k.png" -vf crop=970:940:330:120 "$OUT/$tag-$k.png" || true; done
     docker exec "$CT" /data/local/tmp/mtswipe 2 1 1000 700 -400 2000 100 x >/dev/null 2>&1
-    log "$tag：单指拖动 $SWIPES 次（触摸板模式移动指针）"
-    docker exec "$CT" /data/local/tmp/mtswipe 1 "$SWIPES" 1100 300 400 250 600 x >"$OUT/$tag.mt1.txt" 2>&1
+    log "$tag：单指拖动 $POINTER_SWIPES 次（触摸板模式移动指针）"
+    docker exec "$CT" /data/local/tmp/mtswipe 1 "$POINTER_SWIPES" 1100 300 400 250 600 x >"$OUT/$tag.mt1.txt" 2>&1
     sleep 1
     kill $poller 2>/dev/null || true
     $ADB logcat -d -s System.out | grep FPTRACE >"$OUT/$tag.log" || true
@@ -213,23 +258,15 @@ measure() {
     $PY "$HERE/scroll_trace.py" trace "$OUT/$tag.log" --sf "$OUT/$tag.sf.txt" --mt "$OUT/$tag.mt2.txt" --json "$OUT/$tag.json" --keep | tee "$OUT/$tag.txt"
 }
 
-for v in ${VARIANTS:-before after}; do
+for v in ${VARIANTS:-after before}; do
     ref=$BEFORE_REF
     modes=${BEFORE_MODES:-fit}
-    if [ $v = after ]; then ref=$AFTER_REF; modes=${AFTER_MODES:-fit zoom off}; fi
-    log "== $v ($ref)，模式：$modes =="
-    git -C "$REPO" worktree add --detach "$WORK/$v" "$ref" >/dev/null
-    # 有预测滚动的版本用带预测打点的补丁，老版本用基础补丁
-    if git -C "$WORK/$v" apply --check "$HERE/scroll-trace-predict.patch" 2>/dev/null; then
-        git -C "$WORK/$v" apply "$HERE/scroll-trace-predict.patch"
-    else
-        git -C "$WORK/$v" apply "$HERE/scroll-trace.patch"
-    fi
-    (cd "$WORK/$v/android" && ./gradlew -q :app:assembleRelease >"$OUT/$v.build.txt" 2>&1)
-    "$BT/zipalign" -f -p 4 "$WORK/$v/android/app/build/outputs/apk/release/app-release-unsigned.apk" "$WORK/$v-a.apk"
-    "$BT/apksigner" sign --ks "$HOME/.android/debug.keystore" --ks-pass pass:android --key-pass pass:android --out "$WORK/$v.apk" "$WORK/$v-a.apk"
+    SW=$BEFORE_SWIPES
+    if [ $v = after ]; then ref=$AFTER_REF; modes=${AFTER_MODES:-fit zoom off}; SW=$SWIPES; fi
+    log "== $v ($ref)，模式：$modes，每种 $SW 次 =="
+    build_apk "$v" "$ref"
     $ADB uninstall $PKG >/dev/null 2>&1 || true
-    $ADB install "$WORK/$v.apk" >/dev/null
+    $ADB install "$APK_DIR/$v.apk" >/dev/null
     $ADB shell cmd package compile -m speed -f $PKG >/dev/null
     $ADB shell am start -n $PKG/.MainActivity >/dev/null; sleep 2; $ADB shell am force-stop $PKG
     for mode in $modes; do
