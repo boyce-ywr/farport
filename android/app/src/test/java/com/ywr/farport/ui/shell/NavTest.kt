@@ -38,6 +38,7 @@ class NavTest {
         // 设置是一级页：从它进去的二级页返回到 Main，当前是哪一页由 ShellUiState 单独记着，不会变
         assertEquals(Screen.Main, Nav.back(Screen.Licenses))
         assertEquals(Screen.Main, Nav.back(Screen.Permissions(firstRun = false)))
+        assertEquals(Screen.Main, Nav.back(Screen.KeyBar))
         assertEquals(Screen.Main, Nav.back(Screen.Permissions(firstRun = true)))
         val shell = ShellUiState(pillar = Pillar.Remote)
         shell.pillar = Pillar.Settings
@@ -59,6 +60,7 @@ class NavTest {
             Screen.Keys(),
             Screen.Keys(Screen.EditHost(id, returnTo = Screen.HostLibrary)),
             Screen.Licenses,
+            Screen.KeyBar,
             Screen.Permissions(true),
             Screen.Permissions(false),
         )

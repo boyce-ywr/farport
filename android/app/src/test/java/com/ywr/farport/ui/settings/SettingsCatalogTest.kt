@@ -4,12 +4,12 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-/** 设置页重排（D17）：六区、每区 ≤ 6 项、v1 的设置项一项不丢。 */
+/** 设置页重排（D17）：七区、每区 ≤ 6 项、v1 的设置项一项不丢。 */
 class SettingsCatalogTest {
-    @Test fun `六个分区，顺序固定`() {
+    @Test fun `七个分区，顺序固定（快捷键盘紧跟终端）`() {
         assertEquals(
             listOf(
-                SettingsSection.Appearance, SettingsSection.Terminal, SettingsSection.Remote,
+                SettingsSection.Appearance, SettingsSection.Terminal, SettingsSection.KeyBar, SettingsSection.Remote,
                 SettingsSection.Network, SettingsSection.Backup, SettingsSection.Lab,
             ),
             SettingsCatalog.sections.map { it.first },
@@ -37,12 +37,13 @@ class SettingsCatalogTest {
         assertEquals("枚举里的每一项都画出来了", SettingItem.entries.toSet(), shown.toSet())
     }
 
-    @Test fun `提升为一级页之后，六个分区里的项目与顺序原样不动`() {
+    @Test fun `提升为一级页之后，原有分区里的项目与顺序原样不动（只多了快捷键盘一区与上传目录）`() {
         // 设置从「⋯」菜单挪到底栏（进入方式变了、内容不变）：这张表是挪之前（v1.5.1）的清单，
-        // 名字就是设置页 LazyColumn 的 key
+        // 加上 owner 要求的「快捷键盘」分区与终端区末尾的「附件上传目录」；名字就是设置页 LazyColumn 的 key
         val before = listOf(
             "Appearance" to listOf("Theme", "Language"),
-            "Terminal" to listOf("Font", "FontSize", "Scrollback", "LocalShell", "OpenMode"),
+            "Terminal" to listOf("Font", "FontSize", "Scrollback", "LocalShell", "OpenMode", "UploadDir"),
+            "KeyBar" to listOf("KeyRows", "KeyLayout"),
             "Remote" to listOf("RdpQuality", "AutoQuality", "FrameRate", "PointerMode", "Landscape", "RdpComponent"),
             "Network" to listOf("Proxy", "JumpHosts", "Permissions"),
             "Backup" to listOf("ExportHosts", "Logs", "ClearCredentials", "ResetSettings"),
@@ -50,7 +51,7 @@ class SettingsCatalogTest {
         )
         assertEquals(before, SettingsCatalog.sections.map { (s, items) -> s.name to items.map { it.name } })
         assertEquals(listOf("About", "Licenses"), SettingsCatalog.footer.map { it.name })
-        assertEquals(6, SettingsCatalog.sections.size)
+        assertEquals(7, SettingsCatalog.sections.size)
     }
 
     @Test fun `分区归属`() {
@@ -59,6 +60,8 @@ class SettingsCatalogTest {
         assertTrue(SettingItem.Proxy in of(SettingsSection.Network))
         assertTrue(SettingItem.RdpComponent in of(SettingsSection.Remote))
         assertTrue(SettingItem.Logs in of(SettingsSection.Backup))
+        assertEquals(listOf(SettingItem.KeyRows, SettingItem.KeyLayout), of(SettingsSection.KeyBar))
+        assertTrue(SettingItem.UploadDir in of(SettingsSection.Terminal))
     }
 
     @Test fun `危险操作都在备份区且需要确认`() {

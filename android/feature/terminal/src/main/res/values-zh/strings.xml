@@ -42,4 +42,20 @@
     <string name="term_font_size">%1$s sp</string>
     <string name="term_font_size_min">%1$s sp · 最小</string>
     <string name="term_font_size_max">%1$s sp · 最大</string>
+    <string name="term_a11y_enter">回车</string>
+    <string name="term_a11y_backspace">退格</string>
+    <string name="term_a11y_custom_key">自定义键 %1$s</string>
+    <string name="term_a11y_labeled_key">%1$s（%2$s）</string>
+    <string name="term_a11y_attach">附件：上传到这台主机并插入路径</string>
+    <string name="term_attach_files">文件</string>
+    <string name="term_attach_camera">拍照</string>
+    <string name="term_attach_gallery">相册</string>
+    <string name="term_preset_default">默认</string>
+    <string name="term_preset_haven">Haven 式</string>
+    <string name="term_preset_tmux">tmux 式</string>
+    <string name="term_preset_minimal">简洁式</string>
+    <string name="term_keys_import_bad">不是快捷键盘的配置文件</string>
+    <string name="term_keys_text_empty">发送文本是空的</string>
+    <string name="term_keys_text_too_long">发送文本超过 %1$d 个字符</string>
+    <string name="term_keys_text_bad_escape">第 %1$d 个字符处的转义写错了</string>
 </resources>

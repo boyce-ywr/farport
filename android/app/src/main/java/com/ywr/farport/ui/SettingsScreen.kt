@@ -51,6 +51,7 @@ import com.ywr.farport.core.base.ProxyType
 import com.ywr.farport.core.base.WpLog
 import com.ywr.farport.core.base.tx
 import com.ywr.farport.core.files.Formats
+import com.ywr.farport.core.files.UploadPaths
 import com.ywr.farport.core.rdp.RdpLibrary
 import com.ywr.farport.data.MonoFont
 import com.ywr.farport.data.Settings
@@ -92,6 +93,8 @@ fun SettingsScreen(
     onLanguageChanged: () -> Unit,
     /** 页头「⋯」里的主机库；「网络与跳板」里的跳板说明也去这里（跳板 / 隧道按主机配置）。 */
     onHostLibrary: () -> Unit,
+    /** 「快捷键盘」→ 编辑按键 / 预设 / 导入导出页。 */
+    onKeyBar: () -> Unit,
     /** 滚动位置由调用方持有：切到别的一级页、进「权限」「开源清单」再回来，还停在原来的地方。 */
     listState: LazyListState = rememberLazyListState(),
 ) {
@@ -307,6 +310,31 @@ fun SettingsScreen(
             SettingItem.OpenMode -> SettingBlock(tx(R.string.settings_open_mode), tx(R.string.settings_open_mode_detail)) {
                 ChoiceRow(OpenMode.GLOBAL_CHOICES.map { it to openModeLabel(it, it) }, settings.openMode) { settings.openMode = it }
             }
+            SettingItem.UploadDir -> SettingBlock(tx(R.string.settings_upload_dir), tx(R.string.settings_upload_dir_detail)) {
+                var dir by rememberSaveable { mutableStateOf(settings.uploadDir) }
+                OutlinedTextField(
+                    value = dir,
+                    onValueChange = {
+                        dir = it
+                        if (it.isNotBlank()) settings.uploadDir = it
+                    },
+                    singleLine = true,
+                    textStyle = MaterialTheme.typography.bodyMedium.copy(fontFamily = MonoFamily),
+                    modifier = Modifier.fillMaxWidth().padding(top = 6.dp),
+                )
+                if (settings.uploadDir != UploadPaths.DEFAULT_DIR) {
+                    TextAction(tx(R.string.shell_reset)) {
+                        dir = UploadPaths.DEFAULT_DIR
+                        settings.uploadDir = UploadPaths.DEFAULT_DIR
+                    }
+                }
+            }
+            SettingItem.KeyRows -> SettingBlock(tx(R.string.settings_key_rows), tx(R.string.settings_key_rows_detail)) {
+                ChoiceRow(listOf(1 to tx(R.string.key_rows_one), 2 to tx(R.string.key_rows_two)), settings.keyBar.rows) {
+                    settings.keyBar = settings.keyBar.copy(rows = it)
+                }
+            }
+            SettingItem.KeyLayout -> LinkCard(tx(R.string.settings_key_layout), tx(R.string.settings_key_layout_detail), onKeyBar)
             SettingItem.RdpQuality -> SettingBlock(tx(R.string.settings_rdp_quality), tx(R.string.settings_rdp_quality_detail)) {
                 ChoiceRow(
                     listOf("Low" to tx(R.string.low_16_bit_colour_default), "High" to tx(R.string.high_32_bit_colour_graphics_pipeline)),
@@ -544,6 +572,7 @@ fun SettingsScreen(
 private fun sectionTitle(s: SettingsSection): String = when (s) {
     SettingsSection.Appearance -> tx(R.string.settings_appearance)
     SettingsSection.Terminal -> tx(R.string.settings_terminal)
+    SettingsSection.KeyBar -> tx(R.string.settings_section_keybar)
     SettingsSection.Remote -> tx(R.string.settings_section_remote)
     SettingsSection.Network -> tx(R.string.settings_section_network)
     SettingsSection.Backup -> tx(R.string.settings_backup)

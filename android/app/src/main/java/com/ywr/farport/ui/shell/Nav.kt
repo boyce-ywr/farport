@@ -36,6 +36,9 @@ sealed interface Screen {
     /** 开源清单：从设置页进来，返回回一级页（那时一级页还停在「设置」）。 */
     data object Licenses : Screen
 
+    /** 设置 → 快捷键盘（按键 / 预设 / 导入导出）。 */
+    data object KeyBar : Screen
+
     /** 权限引导；[firstRun] = 首次启动（走完进一级页），否则是从设置页进来的（返回一级页，还停在「设置」）。 */
     data class Permissions(val firstRun: Boolean) : Screen
 }
@@ -52,6 +55,7 @@ object Nav {
         is Screen.EditHost -> s.returnTo
         is Screen.Keys -> s.returnTo
         Screen.Licenses -> Screen.Main
+        Screen.KeyBar -> Screen.Main
         is Screen.Permissions -> Screen.Main
     }
 
@@ -90,6 +94,7 @@ object Nav {
         is Screen.EditHost -> "edit:" + s.hostId.orEmpty() + "|" + s.protocol + "|" + encode(s.returnTo)
         is Screen.Keys -> "keys:" + encode(s.returnTo)
         Screen.Licenses -> "licenses"
+        Screen.KeyBar -> "keybar"
         is Screen.Permissions -> "perm:" + s.firstRun
     }
 
@@ -109,6 +114,7 @@ object Nav {
             }
             "keys" -> Screen.Keys(if (arg.isEmpty()) Screen.Main else decode(arg))
             "licenses" -> Screen.Licenses
+            "keybar" -> Screen.KeyBar
             "perm" -> Screen.Permissions(arg == "true")
             else -> Screen.Main
         }
