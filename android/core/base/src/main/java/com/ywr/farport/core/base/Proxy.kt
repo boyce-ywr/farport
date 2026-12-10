@@ -75,16 +75,35 @@ fun interface NetRoute {
     companion object {
         val DIRECT = NetRoute { host, port -> NetLink(host, port) }
 
-        /** 按 [proxy] 的当前值决定：不适用就直连，否则经本机转发端口走代理。[proxy] 每次连接时现取，改设置不用重启。 */
-        fun viaProxy(proxy: () -> ProxyConfig): NetRoute = NetRoute { host, port ->
+        /**
+         * 按 [proxy] 的当前值决定：不适用就直连，否则经本机转发端口走代理。[proxy] 每次连接时现取，改设置不用重启。
+         * [dial] 是「经代理接通目标」的做法，原样交给 [ProxyForwarder]。
+         */
+        fun viaProxy(dial: ProxyDial = ProxyDial.DEFAULT, proxy: () -> ProxyConfig): NetRoute = NetRoute { host, port ->
             val p = proxy()
             if (!p.appliesTo(host)) {
                 NetLink(host, port)
             } else {
-                val f = ProxyForwarder.open(p, host, port)
+                val f = ProxyForwarder.open(p, host, port, dial = dial)
                 NetLink("127.0.0.1", f.localPort) { f.close() }
             }
         }
+    }
+}
+
+/**
+ * 「经代理接通目标」这一个动作：[ProxyForwarder] 每需要一条到目标的连接就调一次。
+ *
+ * 单独成一个接口是为了能换掉它：转发器拨了几次、某一次拨不通会怎样，换一个会记账 / 会失败的实现就能直接看到，
+ * 不必去数代理那头的监听口上来了几条连接。
+ */
+fun interface ProxyDial {
+    /** 返回到 [targetHost]:[targetPort] 的透明字节流；拨不通抛 [IOException]（消息给用户看）。 */
+    fun dial(proxy: ProxyConfig, targetHost: String, targetPort: Int, timeoutMs: Int): Socket
+
+    companion object {
+        /** 真的去连代理并握手：[ProxyDialer.connect]。 */
+        val DEFAULT = ProxyDial { proxy, targetHost, targetPort, timeoutMs -> ProxyDialer.connect(proxy, targetHost, targetPort, timeoutMs) }
     }
 }
 
@@ -234,6 +253,7 @@ class ProxyForwarder private constructor(
     private val proxy: ProxyConfig,
     private val targetHost: String,
     private val targetPort: Int,
+    private val dial: ProxyDial,
     private val server: ServerSocket,
     first: Socket,
 ) : Closeable {
@@ -261,7 +281,7 @@ class ProxyForwarder private constructor(
 
     private fun serve(client: Socket) {
         val upstream = try {
-            synchronized(lock) { ready.also { ready = null } } ?: ProxyDialer.connect(proxy, targetHost, targetPort)
+            synchronized(lock) { ready.also { ready = null } } ?: dial.dial(proxy, targetHost, targetPort, DIAL_TIMEOUT_MS)
         } catch (_: Exception) {
             runCatching { client.close() }
             return
@@ -317,15 +337,24 @@ class ProxyForwarder private constructor(
     }
 
     companion object {
-        fun open(proxy: ProxyConfig, targetHost: String, targetPort: Int, timeoutMs: Int = 15_000): ProxyForwarder {
-            val first = ProxyDialer.connect(proxy, targetHost, targetPort, timeoutMs)
+        private const val DIAL_TIMEOUT_MS = 15_000
+
+        /** [timeoutMs] 只管这里的第一次拨号；[dial] 是每次拨号的做法（默认真的去连代理）。 */
+        fun open(
+            proxy: ProxyConfig,
+            targetHost: String,
+            targetPort: Int,
+            timeoutMs: Int = DIAL_TIMEOUT_MS,
+            dial: ProxyDial = ProxyDial.DEFAULT,
+        ): ProxyForwarder {
+            val first = dial.dial(proxy, targetHost, targetPort, timeoutMs)
             val server = try {
                 ServerSocket(0, 8, InetAddress.getByAddress(byteArrayOf(127, 0, 0, 1)))
             } catch (e: IOException) {
                 runCatching { first.close() }
                 throw e
             }
-            return ProxyForwarder(proxy, targetHost, targetPort, server, first).also { it.start() }
+            return ProxyForwarder(proxy, targetHost, targetPort, dial, server, first).also { it.start() }
         }
     }
 }
