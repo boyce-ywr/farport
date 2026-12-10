@@ -30,9 +30,9 @@ class AttachmentRigTest {
     @get:Rule val tmp = TemporaryFolder()
 
     @Test fun uploadTwoFilesVerifyAndPathsExist() {
-        val rig = System.getenv("WAYPOINT_RIG")
-        val keyPath = System.getenv("WAYPOINT_RIG_KEY")
-        assumeTrue("未设置 WAYPOINT_RIG / WAYPOINT_RIG_KEY，跳过", !rig.isNullOrBlank() && !keyPath.isNullOrBlank())
+        val rig = System.getenv("WAYPOINT_RIG").orEmpty()
+        val keyPath = System.getenv("WAYPOINT_RIG_KEY").orEmpty()
+        assumeTrue("未设置 WAYPOINT_RIG / WAYPOINT_RIG_KEY，跳过", rig.isNotBlank() && keyPath.isNotBlank())
         val user = rig.substringBefore('@')
         val host = rig.substringAfter('@').substringBefore(':')
         val port = rig.substringAfter(':', "22").toInt()
