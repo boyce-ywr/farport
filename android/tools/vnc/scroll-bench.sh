@@ -15,7 +15,15 @@
 # 每个版本：临时 git worktree → 打上 scroll-trace.patch（只在这个临时目录里，不进仓库）→ assembleRelease → debug 钥匙签名 →
 # 装机、speed 编译 → 写主机配置、关自动画质（固定「低」）→ 连上 → uinput 两指滑 SWIPES 次（400 px / 250 ms）+ 慢速滑一次量滚动量
 # + 单指滑 SWIPES 次 → 收 logcat 与 SurfaceFlinger 上屏时间 → scroll_trace.py 出数。
+#
+# 前提不满足（没有 Mac 目标、隧道没起、靶机不在、缺工具）时**不跑、不报错**：逐条打印缺什么、怎么补，退出码 0；
+# 要在 CI 之类的地方把「没跑」当失败，设 BENCH_STRICT=1（退出码 2）。
 set -euo pipefail
+
+if [ "${1:-}" = -h ] || [ "${1:-}" = --help ]; then
+    sed -n '2,/^set -euo/p' "$0" | sed '$d; s/^# \{0,1\}//'
+    exit 0
+fi
 
 HERE=$(cd "$(dirname "$0")" && pwd)
 ANDROID=$(cd "$HERE/../.." && pwd)
@@ -31,10 +39,44 @@ TARGET=$HOME/.cache/waypoint-ard/target
 BT=${ANDROID_HOME:-$HOME/Android/Sdk}/build-tools/36.0.0
 PKG=com.ywr.farport
 PY="env PYTHONDONTWRITEBYTECODE=1 python3"
-WORK=$(mktemp -d /tmp/farport-scroll-bench.XXXXXX)
 ADB="adb -s $DEV"
+PORT=""
 
 log() { printf '\033[1m[bench]\033[0m %s\n' "$*" >&2; }
+
+# ---- 前提检查：缺什么全列出来，然后优雅跳过 ----
+missing=()
+for t in adb docker gcc ffmpeg ffprobe python3 git awk; do
+    command -v "$t" >/dev/null 2>&1 || missing+=("缺命令 $t")
+done
+if [ ! -f "$TARGET" ]; then
+    missing+=("没有 Mac 目标：$TARGET 不存在（四行：127.0.0.1 / 端口 / macOS 用户名 / 密码，chmod 600，放仓库外）")
+else
+    PORT=$(sed -n 2p "$TARGET")
+    if [ "$(sed -n 1p "$TARGET")" != 127.0.0.1 ] || ! [[ "$PORT" =~ ^[0-9]+$ ]]; then
+        missing+=("$TARGET 第 1 行须是 127.0.0.1、第 2 行是端口（经 ssh -L 隧道 + adb reverse 转到靶机）")
+    elif ! (exec 3<>/dev/tcp/127.0.0.1/"$PORT") 2>/dev/null; then
+        missing+=("127.0.0.1:$PORT 连不上：先起到 Mac 屏幕共享的隧道（ssh -N -L $PORT:<Mac 地址>:5900 <跳板>）")
+    fi
+fi
+if command -v adb >/dev/null 2>&1 && [ "$(adb -s "$DEV" get-state 2>/dev/null)" != device ]; then
+    missing+=("靶机 $DEV 不在线（FARPORT_BENCH_DEVICE 指定；adb connect $DEV）")
+fi
+if command -v docker >/dev/null 2>&1 && [ "$(docker inspect -f '{{.State.Running}}' "$CT" 2>/dev/null)" != true ]; then
+    missing+=("redroid 容器 $CT 没在跑（FARPORT_BENCH_CONTAINER 指定；要能 docker exec 以 root 写 /dev/uinput）")
+fi
+command -v python3 >/dev/null 2>&1 && ! $PY -c 'import numpy' 2>/dev/null && missing+=("python3 缺 numpy（pip install --user numpy）")
+[ -x "$BT/apksigner" ] || missing+=("找不到 $BT/apksigner（ANDROID_HOME / build-tools 36.0.0）")
+[ -f "$HOME/.android/debug.keystore" ] || missing+=("没有 ~/.android/debug.keystore（任意构建一次 debug 包就会生成）")
+if [ ${#missing[@]} -gt 0 ]; then
+    log "跳过 VNC 滚动基准——前提不满足："
+    for m in "${missing[@]}"; do printf '  - %s\n' "$m" >&2; done
+    printf '  （前提与用法：%s --help；结论与历史数据：android/docs/vnc-scroll/README.md）\n' "$0" >&2
+    [ "${BENCH_STRICT:-0}" = 1 ] && exit 2
+    exit 0
+fi
+
+WORK=$(mktemp -d /tmp/farport-scroll-bench.XXXXXX)
 cleanup() {
     for v in before after; do
         [ -d "$WORK/$v" ] && git -C "$REPO" worktree remove --force "$WORK/$v" >/dev/null 2>&1 || true
@@ -42,14 +84,7 @@ cleanup() {
     $ADB reverse --remove "tcp:$PORT" >/dev/null 2>&1 || true
     rm -rf "$WORK"
 }
-
-[ -f "$TARGET" ] || { echo "缺 $TARGET（四行：127.0.0.1 / 端口 / 用户名 / 密码）" >&2; exit 2; }
-PORT=$(sed -n 2p "$TARGET")
 trap cleanup EXIT
-[ "$(sed -n 1p "$TARGET")" = 127.0.0.1 ] || { echo "目标主机必须是 127.0.0.1（经隧道 + adb reverse）" >&2; exit 2; }
-(exec 3<>/dev/tcp/127.0.0.1/"$PORT") 2>/dev/null || { echo "127.0.0.1:$PORT 连不上：先起隧道" >&2; exit 2; }
-$ADB get-state >/dev/null
-$PY -c 'import numpy' || { echo "需要 numpy（pip install --user numpy）" >&2; exit 2; }
 # shellcheck disable=SC1090
 [ -f "$HOME/.android_env" ] && source "$HOME/.android_env"
 mkdir -p "$OUT"
