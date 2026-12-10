@@ -152,6 +152,7 @@ class VncRemote(
                     frame.generation++
                 }
                 frame.bitmap?.setPixels(fb.pixels, 0, fb.width, 0, 0, fb.width, fb.height)
+                prediction.onResized()
             }
             frame.invalidate()
         }
@@ -162,7 +163,12 @@ class VncRemote(
                 onResize(fb)
                 return
             }
-            for (r in dirty) b.setPixels(fb.pixels, r.y * fb.width + r.x, fb.width, r.x, r.y, r.w, r.h)
+            if (prediction.active && session?.client?.appleServer == true) {
+                prediction.onUpdate(fb, dirty)
+            } else {
+                frame.snapshot = null
+                for (r in dirty) b.setPixels(fb.pixels, r.y * fb.width + r.x, fb.width, r.x, r.y, r.w, r.h)
+            }
             frame.invalidate()
         }
 
@@ -308,6 +314,77 @@ class VncRemote(
         c.wheel(x, y, bit, kotlin.math.abs(notches))
     }
 
+    /**
+     * 预测滚动的解码线程一侧：双缓冲（写后台位图，写完连同确认的滚动量一起换上去），逐帧确认远端滚了多少。
+     * 只在 [active] 且连的是 macOS 时生效；关掉就走原来的单缓冲路径。
+     */
+    private inner class Prediction : ScrollPrediction {
+        @Volatile override var active = false
+            set(v) {
+                if (v != field) stale = true
+                field = v
+                // 立即发布当前画面：静止画面下远端可能很久不发帧，不能等下一帧才开始预测
+                val bm = frame.bitmap
+                frame.snapshot = if (v && bm != null) FrameSnapshot(bm, confirmer.confirmed) else null
+            }
+
+        /** 刚打开 / 关过：后台位图的内容不可信，下一帧整张重写。 */
+        @Volatile private var stale = true
+        private val confirmer = ScrollConfirmer()
+        /** 上一帧显示的位图之外的那一张（内容停在两帧以前）。 */
+        private var back: Bitmap? = null
+        private var prevDirty: List<Rect> = emptyList()
+
+        override fun armed(remoteX: Int, envLo: Long, envHi: Long) {
+            // 一次滑动里取样列不动（直接触摸时焦点会微微漂）：上一段没对平之前不换列
+            val now = System.nanoTime()
+            if (confirmer.columnX < 0 || now - confirmer.armedUntilNanos > 0) confirmer.columnX = remoteX
+            confirmer.envLo = envLo
+            confirmer.envHi = envHi
+            confirmer.armedUntilNanos = now + ARM_NANOS
+        }
+
+        /** 帧缓冲锁内、解码线程。 */
+        fun onUpdate(fb: Framebuffer, dirty: List<Rect>) {
+            val front = frame.snapshot?.bitmap ?: frame.bitmap ?: return
+            var b = back
+            if (b == null || stale || b === front || b.width != fb.width || b.height != fb.height) {
+                stale = false
+                b = Bitmap.createBitmap(fb.width, fb.height, Bitmap.Config.ARGB_8888).apply { setHasAlpha(false) }
+                b.setPixels(fb.pixels, 0, fb.width, 0, 0, fb.width, fb.height)
+            } else {
+                // 后台位图停在两帧以前：补上一帧和这一帧的脏矩形
+                for (r in prevDirty) b.setPixels(fb.pixels, r.y * fb.width + r.x, fb.width, r.x, r.y, r.w, r.h)
+                for (r in dirty) b.setPixels(fb.pixels, r.y * fb.width + r.x, fb.width, r.x, r.y, r.w, r.h)
+            }
+            val w = fb.width
+            val h = fb.height
+            confirmer.onFrame(
+                w, h, System.nanoTime(),
+                sampleNew = { xs -> Array(xs.size) { i -> IntArray(h) { y -> fb.pixels[y * w + xs[i]] } } },
+                sampleOld = { xs -> Array(xs.size) { i -> IntArray(h).also { front.getPixels(it, 0, 1, xs[i], 0, 1, h) } } },
+            )
+            frame.snapshot = FrameSnapshot(b, confirmer.confirmed)
+            frame.bitmap = b
+            back = front
+            prevDirty = dirty
+        }
+
+        /** 帧缓冲锁内：新位图已经整张写好。 */
+        fun onResized() {
+            back = null
+            prevDirty = emptyList()
+            confirmer.resetCache()
+            val bm = frame.bitmap
+            frame.snapshot = if (active && bm != null) FrameSnapshot(bm, confirmer.confirmed) else null
+        }
+    }
+
+    private val prediction = Prediction()
+
+    override val scrollPrediction: ScrollPrediction?
+        get() = if (session?.client?.appleServer == true) prediction else null
+
     /** macOS 屏幕共享把一格滚轮当成 1 像素的滚动（真机实测：1～392 格都是 n 格 = n 像素）；别的服务端按行滚，不定。 */
     override val wheelPixelsPerNotch: Float?
         get() = if (session?.client?.appleServer == true) APPLE_PX_PER_NOTCH else null
@@ -338,6 +415,9 @@ class VncRemote(
 
     private companion object {
         const val APPLE_PX_PER_NOTCH = 1f
+
+        /** 发出滚轮后多久之内逐帧检测滚动（远端出帧 150～250 ms，留足余量）。 */
+        const val ARM_NANOS = 3_000_000_000L
 
         fun intervalFor(fps: Int): Long = if (fps <= 0) 0 else 1000L / fps
     }

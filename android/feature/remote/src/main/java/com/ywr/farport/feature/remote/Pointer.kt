@@ -1,5 +1,6 @@
 package com.ywr.farport.feature.remote
 
+import com.ywr.farport.core.base.fmt
 import com.ywr.farport.core.base.tx
 
 import kotlin.math.abs
@@ -249,6 +250,26 @@ class VelocityTracker2(private val windowMs: Long = 80) {
     }
 }
 
+/** 双指滚动的倍率（设置 → 远控 与 会话工具条）：1× = 内容跟着手指走；只影响双指滑动与它的惯性，不影响外接鼠标。 */
+object ScrollSpeed {
+    const val MIN = 0.5f
+    const val MAX = 3f
+    const val DEFAULT = 1f
+
+    /** 设置与工具条里可选的档位（工具条上点一下换下一档）。 */
+    val PRESETS = listOf(0.5f, 0.75f, 1f, 1.5f, 2f, 3f)
+
+    fun clamp(v: Float): Float = if (v.isNaN()) DEFAULT else v.coerceIn(MIN, MAX)
+
+    /** 下一档（到头回到最小）；不在档位上的值跳到比它大的第一档。 */
+    fun next(v: Float): Float = PRESETS.firstOrNull { it > clamp(v) + 1e-3f } ?: PRESETS.first()
+
+    fun label(v: Float): String {
+        val c = clamp(v)
+        return if (c == c.toInt().toFloat()) fmt("%d×", c.toInt()) else fmt("%s×", c.toString().trimEnd('0'))
+    }
+}
+
 /** 三指手势。 */
 enum class SwipeGesture { Up, Down, Left, Right }
 
@@ -272,9 +293,11 @@ object Gestures {
      * 发 d / (remotePxPerNotch·scale) 格 → 远端内容滚 d/scale 像素 → 屏幕上正好也是 d，内容跟着手指走、滚动量与位移成正比。
      * 不知道时（Linux / Windows 的 VNC 按行滚，一格几十像素）沿用固定的 [FALLBACK_STEP_DP]。
      */
-    fun wheelStepPx(remotePxPerNotch: Float?, scale: Float, density: Float): Float =
-        if (remotePxPerNotch != null && remotePxPerNotch > 0f) (remotePxPerNotch * scale).coerceAtLeast(MIN_STEP_PX)
-        else FALLBACK_STEP_DP * density
+    fun wheelStepPx(remotePxPerNotch: Float?, scale: Float, density: Float, speed: Float = 1f): Float {
+        val base = if (remotePxPerNotch != null && remotePxPerNotch > 0f) remotePxPerNotch * scale else FALLBACK_STEP_DP * density
+        // 滚动倍率 k：同样的手指位移发 k 倍的格数（一格对应的屏幕像素除以 k）
+        return (base / ScrollSpeed.clamp(speed)).coerceAtLeast(MIN_STEP_PX)
+    }
 
     /** 外接鼠标滚轮的轴值 → 发给远端的格数：一格 = 固定像素的远端把一个刻度放大成 [MOUSE_DETENT_REMOTE_PX] 像素。 */
     fun mouseWheelNotches(axis: Float, remotePxPerNotch: Float?): Int {

@@ -28,6 +28,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -53,6 +54,7 @@ import com.ywr.farport.data.MonoFont
 import com.ywr.farport.data.Settings
 import com.ywr.farport.data.ThemeMode
 import com.ywr.farport.feature.remote.PointerMode
+import com.ywr.farport.feature.remote.ScrollSpeed
 import com.ywr.farport.ui.settings.SettingItem
 import com.ywr.farport.core.mux.OpenMode
 import com.ywr.farport.ui.shell.openModeLabel
@@ -157,6 +159,8 @@ fun SettingsScreen(
     var autoQuality by remember { mutableStateOf(remotePrefs.autoQuality) }
     var fpsCap by remember { mutableIntStateOf(remotePrefs.frameRateCap) }
     var pointerMode by remember { mutableStateOf(remotePrefs.pointerMode) }
+    var predictiveScroll by remember { mutableStateOf(remotePrefs.predictiveScroll) }
+    var scrollSpeed by remember { mutableFloatStateOf(remotePrefs.scrollSpeed) }
     var landscape by remember { mutableStateOf(remotePrefs.landscape) }
     var statsOverlay by remember { mutableStateOf(remotePrefs.statsOverlay) }
     var dangerNotice by remember { mutableStateOf<String?>(null) }
@@ -298,6 +302,20 @@ fun SettingsScreen(
                 ChoiceRow(PointerMode.entries.map { it to it.label }, pointerMode) {
                     pointerMode = it
                     remotePrefs.pointerMode = it
+                }
+                // 远控分区已满 6 项（D17）：滚动倍率、预测滚动和指针模式同属「手势怎么映射到远端」，放在同一块里
+                Text(
+                    tx(R.string.settings_scroll_speed), modifier = Modifier.padding(top = 10.dp),
+                    style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurface,
+                )
+                Text(tx(R.string.settings_scroll_speed_detail), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                ChoiceRow(ScrollSpeed.PRESETS.map { it to ScrollSpeed.label(it) }, ScrollSpeed.PRESETS.minBy { kotlin.math.abs(it - scrollSpeed) }) {
+                    scrollSpeed = it
+                    remotePrefs.scrollSpeed = it
+                }
+                InlineSwitch(tx(R.string.settings_predictive_scroll), tx(R.string.settings_predictive_scroll_detail), predictiveScroll) {
+                    predictiveScroll = it
+                    remotePrefs.predictiveScroll = it
                 }
             }
             SettingItem.Landscape -> SwitchBlock(tx(R.string.settings_landscape), tx(R.string.settings_landscape_detail), landscape) {
@@ -466,6 +484,8 @@ fun SettingsScreen(
                 remotePrefs.autoQuality = true.also { autoQuality = it }
                 remotePrefs.frameRateCap = 60.also { fpsCap = it }
                 remotePrefs.pointerMode = PointerMode.Trackpad.also { pointerMode = it }
+                remotePrefs.predictiveScroll = true.also { predictiveScroll = it }
+                remotePrefs.scrollSpeed = ScrollSpeed.DEFAULT.also { scrollSpeed = it }
                 remotePrefs.landscape = true.also { landscape = it }
                 remotePrefs.statsOverlay = false.also { statsOverlay = it }
                 WpLog.event("app", "settings.reset")
@@ -500,6 +520,22 @@ private fun SwitchBlock(title: String, detail: String, checked: Boolean, onChang
             Text(detail, style = MaterialTheme.typography.bodySmall, color = scheme.onSurfaceVariant)
         }
         Switch(checked, onCheckedChange = null, modifier = Modifier.padding(horizontal = 8.dp))
+    }
+}
+
+/** 设置块里的一行开关（标题 + 说明 + 开关，整行可点）。 */
+@Composable
+private fun InlineSwitch(title: String, detail: String, checked: Boolean, onChange: (Boolean) -> Unit) {
+    val scheme = MaterialTheme.colorScheme
+    Row(
+        Modifier.fillMaxWidth().padding(top = 8.dp).toggleable(checked, role = Role.Switch, onValueChange = onChange),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Column(Modifier.weight(1f).padding(vertical = 4.dp)) {
+            Text(title, style = MaterialTheme.typography.bodyMedium, color = scheme.onSurface)
+            Text(detail, style = MaterialTheme.typography.bodySmall, color = scheme.onSurfaceVariant)
+        }
+        Switch(checked, onCheckedChange = null, modifier = Modifier.padding(start = 8.dp))
     }
 }
 

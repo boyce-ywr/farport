@@ -164,9 +164,11 @@ internal fun Toolbar(
     auto: Boolean,
     zoom: ZoomMode,
     pointerMode: PointerMode,
+    scrollSpeed: Float,
     onBack: () -> Unit,
     onKeyboard: () -> Unit,
     onPointerMode: () -> Unit,
+    onScrollSpeed: () -> Unit,
     onQuality: () -> Unit,
     onZoom: () -> Unit,
     onClipboard: () -> Unit,
@@ -210,6 +212,7 @@ internal fun Toolbar(
         ) {
             Action(tx(R.string.remote_keyboard), onClick = onKeyboard)
             Action(tx(R.string.remote_toolbar_pointer, pointerMode.label), onClick = onPointerMode)
+            Action(tx(R.string.remote_toolbar_scroll, ScrollSpeed.label(scrollSpeed)), onClick = onScrollSpeed)
             Action(tx(if (auto) R.string.remote_toolbar_quality_auto else R.string.remote_quality_label, desktop.quality.label), emphasized = auto, onClick = onQuality)
             Action(tx(R.string.remote_zoom_label, zoom.label), onClick = onZoom)
             Action(tx(R.string.remote_clipboard), onClick = onClipboard)

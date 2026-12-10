@@ -59,6 +59,18 @@ enum class RemoteQuality(private val labelRes: Int) {
     }
 }
 
+/** 见 [RemoteFrame.snapshot]。[confirmedScroll]：远端像素，正 = 内容向下（[ScrollConfirmer.confirmed]）。 */
+class FrameSnapshot(val bitmap: Bitmap, val confirmedScroll: Long)
+
+/** 预测滚动在协议这一侧的开关与提示（VNC 连的是 macOS 时才有，见 [RemoteDesktop.scrollPrediction]）。 */
+interface ScrollPrediction {
+    /** 打开后解码线程改成双缓冲并逐帧确认滚动量；关闭后与没有这个功能完全一样。 */
+    var active: Boolean
+
+    /** 发出滚轮时调（主线程）：[remoteX] = 滚轮落点；[envLo]..[envHi] = 远端滚动位置可能的范围（见 [PredictiveScroll.envLo]）。 */
+    fun armed(remoteX: Int, envLo: Long, envHi: Long)
+}
+
 /** 远端的一块显示器（远端帧缓冲里的矩形）。 */
 data class Monitor(val x: Int, val y: Int, val w: Int, val h: Int)
 
@@ -81,6 +93,13 @@ class RemoteFrame {
         internal set
 
     @Volatile var onInvalidate: (() -> Unit)? = null
+
+    /**
+     * 预测滚动打开时的显示快照：位图与「这张位图里已经看到的滚动累计」**一起**换（一次 volatile 写），
+     * 画布据此算平移，帧到达的那一瞬间不会出现「新画面 + 旧平移」的重复滚动。没开预测时为 null，画布用 [bitmap]。
+     */
+    @Volatile var snapshot: FrameSnapshot? = null
+        internal set
 
     /** 画布记的出帧 / 丢帧统计（自适应与统计浮层用）。 */
     val stats = FrameStats()
@@ -149,6 +168,9 @@ interface RemoteDesktop {
      * 不知道（按行滚、各应用不一）返回 null，按固定步长折算。连上之后才准。
      */
     val wheelPixelsPerNotch: Float? get() = null
+
+    /** 预测滚动（跟手）的协议侧支持；远端一格滚多少不固定时为 null（不预测）。连上之后才准。 */
+    val scrollPrediction: ScrollPrediction? get() = null
 
     fun key(keysym: Int, down: Boolean)
     fun sendClipboard(text: String)

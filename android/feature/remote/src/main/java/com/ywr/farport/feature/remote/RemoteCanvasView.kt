@@ -2,10 +2,14 @@ package com.ywr.farport.feature.remote
 
 import android.annotation.SuppressLint
 import android.content.Context
+import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Color
+import android.graphics.LinearGradient
+import android.graphics.Matrix
 import android.graphics.Paint
 import android.graphics.Path
+import android.graphics.Shader
 import android.os.SystemClock
 import android.view.HapticFeedbackConstants
 import android.view.InputDevice
@@ -71,6 +75,16 @@ class RemoteCanvasView(context: Context) : View(context) {
 
     /** 重绘的帧率上限（30 / 60）。RDP 服务端不限速时，限的是本机上传纹理的频率。 */
     var frameRateCap = 60
+
+    /** 双指滚动倍率（[ScrollSpeed]，0.5×–3×）。 */
+    var scrollSpeed = ScrollSpeed.DEFAULT
+
+    /** 预测滚动（跟手，设置 → 远控）：双指滑动先平移本地画面，远端的帧到了以真实帧为准。只对 macOS 生效。 */
+    var predictiveScroll = true
+        set(v) {
+            field = v
+            invalidate()
+        }
 
     var desktop: RemoteDesktop? = null
         set(value) {
@@ -155,9 +169,11 @@ class RemoteCanvasView(context: Context) : View(context) {
     private fun draw0(canvas: Canvas) {
         canvas.drawColor(canvasColor)
         val frame = desktop?.frame ?: return
-        val b = frame.bitmap ?: return
+        val snap = frame.snapshot
+        val b = snap?.bitmap ?: frame.bitmap ?: return
         if (frame.generation != generation || b.width != viewport.contentW || b.height != viewport.contentH) {
             generation = frame.generation
+            predict.reset(snap?.confirmedScroll ?: 0L)
             viewport.setContent(b.width, b.height)
             cursor.setBounds(b.width, b.height)
             if (pointerMode == PointerMode.Trackpad) {
@@ -170,16 +186,25 @@ class RemoteCanvasView(context: Context) : View(context) {
             onZoomModeChanged(viewport.mode)
         }
         val s = viewport.scale
-        canvas.save()
-        canvas.translate(viewport.offsetX, viewport.offsetY)
-        canvas.scale(s, s)
         bitmapPaint.isFilterBitmap = s != 1f
-        canvas.drawBitmap(b, 0f, 0f, bitmapPaint)
+        val shift = predictedShift(snap, b) * s
+        if (shift == 0f) {
+            canvas.save()
+            canvas.translate(viewport.offsetX, viewport.offsetY)
+            canvas.scale(s, s)
+            canvas.drawBitmap(b, 0f, 0f, bitmapPaint)
+            canvas.restore()
+        } else {
+            drawShifted(canvas, b, s, shift)
+        }
         val cur = frame.cursor
         if (cur != null && pointerX >= 0) {
+            canvas.save()
+            canvas.translate(viewport.offsetX, viewport.offsetY)
+            canvas.scale(s, s)
             canvas.drawBitmap(cur.bitmap, (pointerX - cur.hotX).toFloat(), (pointerY - cur.hotY).toFloat(), bitmapPaint)
+            canvas.restore()
         }
-        canvas.restore()
         val showLocal = pointerX >= 0 && cur == null && (desktop?.drawsLocalPointer == true || pointerMode == PointerMode.Trackpad)
         if (showLocal) {
             canvas.save()
@@ -188,6 +213,92 @@ class RemoteCanvasView(context: Context) : View(context) {
             canvas.drawPath(arrow, pointerStroke)
             canvas.restore()
         }
+    }
+
+    // ---------------- 预测滚动 ----------------
+
+    private val predict = PredictiveScroll()
+    private val stripShade = Paint().apply {
+        // 空出来的条带（上一帧原样）盖一层 8% 的暗色，从接缝向屏幕外侧渐隐：读起来是「正在更新」而不是「内容重复」
+        shader = LinearGradient(0f, 0f, 0f, 1f, 0x14000000, 0x00000000, Shader.TileMode.CLAMP)
+    }
+    private val stripMatrix = Matrix()
+    private val settleCheck = Runnable { invalidate() }
+
+    /** 预测滚动现在开着（设置打开 + 远端支持 + 一格多少像素已知）。顺手把开关同步给协议层。 */
+    private fun predicting(): Boolean {
+        val d = desktop ?: return false
+        val p = d.scrollPrediction ?: return false
+        val on = predictiveScroll && d.wheelPixelsPerNotch != null
+        if (p.active != on) {
+            p.active = on
+            predict.reset(d.frame.snapshot?.confirmedScroll ?: 0L)
+        }
+        return on
+    }
+
+    /** 这一帧画面该平移多少（远端像素）；顺带排好下一次检查（淡出动画 / 远端迟迟不认时的认账）。 */
+    private fun predictedShift(snap: FrameSnapshot?, b: Bitmap): Float {
+        if (snap == null || !predicting()) return 0f
+        val now = SystemClock.uptimeMillis()
+        val (lo, hi) = PredictiveScroll.limits(viewport.offsetY, b.height, viewport.scale, height.toFloat())
+        val d = predict.shift(snap.confirmedScroll, now, lo, hi)
+        removeCallbacks(settleCheck)
+        if (predict.fading(now)) postInvalidateOnAnimation()
+        predict.settleCheckInMs(snap.confirmedScroll, now)?.let { postDelayed(settleCheck, it) }
+        return d
+    }
+
+    /**
+     * 平移 [shift] 屏幕像素画位图：只在远端画面原来占的那块区域里画（不盖到画面外、也不碰悬浮球 / 工具条——它们是另外的视图）；
+     * 平移空出来的条带用上一帧原样补上，再盖一层渐隐的暗色。
+     */
+    private fun drawShifted(canvas: Canvas, b: Bitmap, s: Float, shift: Float) {
+        val ox = viewport.offsetX
+        val oy = viewport.offsetY
+        val left = maxOf(ox, 0f)
+        val right = minOf(ox + b.width * s, width.toFloat())
+        val top = maxOf(oy, 0f)
+        val bottom = minOf(oy + b.height * s, height.toFloat())
+        if (right <= left || bottom <= top) return
+        val strip = PredictiveScroll.stripPx(oy, b.height, s, height.toFloat(), shift)
+        canvas.save()
+        canvas.clipRect(left, top, right, bottom)
+        if (strip > 0f) {
+            val sTop = if (shift > 0f) top else bottom - strip
+            canvas.save()
+            canvas.clipRect(left, sTop, right, sTop + strip)
+            canvas.translate(ox, oy)
+            canvas.scale(s, s)
+            canvas.drawBitmap(b, 0f, 0f, bitmapPaint)
+            canvas.restore()
+        }
+        canvas.save()
+        canvas.translate(ox, oy + shift)
+        canvas.scale(s, s)
+        canvas.drawBitmap(b, 0f, 0f, bitmapPaint)
+        canvas.restore()
+        if (strip > 0f) {
+            val seam = if (shift > 0f) top + strip else bottom - strip
+            val outer = if (shift > 0f) top else bottom
+            stripMatrix.setScale(1f, outer - seam)
+            stripMatrix.postTranslate(0f, seam)
+            stripShade.shader.setLocalMatrix(stripMatrix)
+            canvas.drawRect(left, minOf(seam, outer), right, maxOf(seam, outer), stripShade)
+        }
+        canvas.restore()
+    }
+
+    /** 发了 [notches] 格竖向滚轮（正 = 内容向下）：本地画面先跟上。 */
+    private fun predictSent(sx: Float, sy: Float, notches: Int) {
+        if (notches == 0 || !predicting()) return
+        val d = desktop ?: return
+        val px = d.wheelPixelsPerNotch ?: return
+        val confirmed = d.frame.snapshot?.confirmedScroll ?: return
+        predict.onSent((notches * px).toLong(), SystemClock.uptimeMillis(), confirmed)
+        val x = if (pointerMode == PointerMode.Trackpad) cursor.ix else viewport.contentPoint(sx, sy).first
+        d.scrollPrediction?.armed(x, predict.envLo, predict.envHi)
+        invalidate()
     }
 
     fun setZoomMode(m: ZoomMode) {
@@ -246,7 +357,7 @@ class RemoteCanvasView(context: Context) : View(context) {
     }
 
     /** 双指滑动多少屏幕像素算一格（远端一格多少像素已知时跟视口缩放走，见 [Gestures.wheelStepPx]）。 */
-    private fun wheelStep(): Float = Gestures.wheelStepPx(desktop?.wheelPixelsPerNotch, viewport.scale, density)
+    private fun wheelStep(): Float = Gestures.wheelStepPx(desktop?.wheelPixelsPerNotch, viewport.scale, density, scrollSpeed)
 
     private val wheelPacer = WheelPacer()
     private var wheelSx = 0f
@@ -262,6 +373,7 @@ class RemoteCanvasView(context: Context) : View(context) {
         if (vertical == 0 && horizontal == 0) return
         wheelSx = sx
         wheelSy = sy
+        predictSent(sx, sy, vertical)
         wheelPacer.add(vertical, horizontal)
         flushWheel()
     }
@@ -675,6 +787,7 @@ class RemoteCanvasView(context: Context) : View(context) {
         removeCallbacks(longPress)
         removeCallbacks(throttledInvalidate)
         removeCallbacks(wheelFlush)
+        removeCallbacks(settleCheck)
         wheelFlushPosted = false
         wheelPacer.clear()
         inertia.stop()

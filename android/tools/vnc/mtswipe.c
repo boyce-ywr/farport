@@ -2,6 +2,7 @@
 // 事件走真实的内核 → InputReader → App 链路，MotionEvent 的时间戳就是 write 的时刻。
 // 用法: mtswipe <手指数> <次数> <x> <起点> <位移> <时长ms> <间隔ms> [x]
 //   第 8 个参数为 x 时沿竖屏 x 轴滑（横屏 App 里就是上下滑）；奇偶次方向相反，滑完画面回到原处。
+//       mtswipe pinch <cx> <cy> <起始半距> <结束半距> <时长ms>   两指沿竖屏 y 轴张开 / 捏合（放大 / 缩小）
 // 编译: gcc -static -O2 -o mtswipe mtswipe.c；在容器里以 root 跑（要写 /dev/uinput、mknod）。
 #include <linux/uinput.h>
 #include <fcntl.h>
@@ -22,11 +23,13 @@ static void emit(int type, int code, int val) {
 static void sleep_ms(long ms) { struct timespec t = { ms / 1000, (ms % 1000) * 1000000L }; nanosleep(&t, 0); }
 static long now_us(void) { struct timespec t; clock_gettime(CLOCK_MONOTONIC, &t); return t.tv_sec * 1000000L + t.tv_nsec / 1000; }
 int main(int argc, char **argv) {
-    if (argc < 8) { fprintf(stderr, "usage\n"); return 2; }
-    int fingers = atoi(argv[1]), count = atoi(argv[2]);
-    int x = atoi(argv[3]), y0 = atoi(argv[4]), dy = atoi(argv[5]);
-    int dur = atoi(argv[6]), gap = atoi(argv[7]);
-    int axisx = argc > 8 && argv[8][0] == 'x';
+    int pinch = argc == 7 && !strcmp(argv[1], "pinch");
+    if (argc < 8 && !pinch) { fprintf(stderr, "usage\n"); return 2; }
+    int fingers = pinch ? 2 : atoi(argv[1]), count = pinch ? 1 : atoi(argv[2]);
+    int x = atoi(argv[pinch ? 2 : 3]), y0 = atoi(argv[pinch ? 3 : 4]), dy = atoi(argv[5]);
+    int dur = atoi(argv[6]), gap = pinch ? 0 : atoi(argv[7]);
+    int d0 = pinch ? atoi(argv[4]) : 0;
+    int axisx = !pinch && argc > 8 && argv[8][0] == 'x';
     int W = 1080, H = 2400;
     fd = open("/dev/uinput", O_WRONLY | O_NONBLOCK);
     if (fd < 0) { perror("uinput"); return 1; }
@@ -63,9 +66,15 @@ int main(int argc, char **argv) {
         printf("swipe %d start_us %ld\n", c, now_us()); fflush(stdout);
         for (int s = 0; s <= steps; s++) {
             int p = start + dir * dy * s / steps;
+            int half = d0 + (dy - d0) * s / steps; /* pinch：当前半距 */
             for (int f = 0; f < fingers; f++) {
                 emit(EV_ABS, ABS_MT_SLOT, f);
                 if (s == 0) emit(EV_ABS, ABS_MT_TRACKING_ID, tid++);
+                if (pinch) {
+                    emit(EV_ABS, ABS_MT_POSITION_X, x);
+                    emit(EV_ABS, ABS_MT_POSITION_Y, y0 + (f ? half : -half));
+                    continue;
+                }
                 int fx = x + f * 220;
                 emit(EV_ABS, ABS_MT_POSITION_X, axisx ? p : fx);
                 emit(EV_ABS, ABS_MT_POSITION_Y, axisx ? fx : p);
