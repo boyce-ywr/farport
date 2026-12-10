@@ -135,7 +135,7 @@ fun FilesPage(
         Column(Modifier.padding(horizontal = Ui.PagePadding)) {
             PillarHeader(
                 tx(R.string.pillar_files),
-                onHostLibrary = actions.hostLibrary, onKeys = actions.keys, onSettings = actions.settings,
+                onHostLibrary = actions.hostLibrary, onKeys = actions.keys,
                 addLabel = tx(R.string.grant_a_folder), onAdd = onGrantFolder,
             )
         }

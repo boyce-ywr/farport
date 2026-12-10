@@ -32,7 +32,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.union
 import androidx.compose.foundation.layout.windowInsetsPadding
-import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.MaterialTheme
@@ -109,7 +108,7 @@ import com.ywr.farport.ui.shell.FilesPage
 import com.ywr.farport.ui.shell.HostLibraryScreen
 import com.ywr.farport.ui.shell.Nav
 import com.ywr.farport.ui.shell.Pillar
-import com.ywr.farport.ui.shell.PillarBar
+import com.ywr.farport.ui.shell.PillarFrame
 import com.ywr.farport.ui.shell.RemotePage
 import com.ywr.farport.ui.shell.Screen
 import com.ywr.farport.ui.shell.ShellActions
@@ -245,7 +244,6 @@ private fun FarportRoot(app: FarportApp, onRecreate: () -> Unit) {
     val closeGuard = remember { CloseGuard() }
     // 「全部会话」面板开着没有
     var allSessions by remember { mutableStateOf(false) }
-    val settingsScroll = rememberLazyListState()
     var hasStorage by remember { mutableStateOf(StorageAccess.hasAllFilesAccess(context)) }
     var trees by remember { mutableStateOf(grantedTrees(context)) }
     // 文件工作区是懒创建的：没打开过文件页就不去碰它
@@ -639,8 +637,9 @@ private fun FarportRoot(app: FarportApp, onRecreate: () -> Unit) {
     /** 去设置里 RDP 组件那一项（远控 › 高级）。 */
     fun openRdpSettings() {
         dialog = null
-        screen = Screen.Settings
-        settingsScroll.requestScrollToItem(SettingsCatalog.lazyIndexOf(SettingItem.RdpComponent))
+        shell.pillar = Pillar.Settings
+        screen = Screen.Main
+        shell.list(Pillar.Settings).requestScrollToItem(SettingsCatalog.lazyIndexOf(SettingItem.RdpComponent))
     }
 
     fun deleteHost(h: HostProfile) {
@@ -739,13 +738,13 @@ private fun FarportRoot(app: FarportApp, onRecreate: () -> Unit) {
         globalOpenMode = { app.settings.openMode },
         hostLibrary = { screen = Screen.HostLibrary },
         keys = { screen = Screen.Keys(Screen.Main) },
-        settings = { screen = Screen.Settings },
     )
 
-    // 系统返回键：二级页 / 会话回到进来的地方；一级页交给系统（退到桌面，会话由前台服务保活）
-    BackHandler(enabled = screen != Screen.Main) {
+    // 系统返回键：二级页 / 会话回到进来的地方；「设置」回上一次所在的功能页；功能页交给系统（退到桌面，会话由前台服务保活）
+    BackHandler(enabled = screen != Screen.Main || !shell.pillar.isFeature) {
         val s = screen
         when {
+            s == Screen.Main -> Nav.backFromTab(shell.pillar, shell.lastFeature)?.let { shell.pillar = it }
             s is Screen.Session && drawerBack() -> {}
             s is Screen.Permissions && s.firstRun -> finishOnboarding()
             else -> screen = Nav.back(s) ?: Screen.Main
@@ -755,70 +754,78 @@ private fun FarportRoot(app: FarportApp, onRecreate: () -> Unit) {
     // inAppTextMenu：全应用的文字选择菜单只留 剪切/复制/粘贴/全选，不出现把文字交给其它应用的入口
     val inset = Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing).inAppTextMenu()
     when (val s = screen) {
-        Screen.Main -> Column(inset) {
-            Box(Modifier.weight(1f)) {
-                when (shell.pillar) {
-                    Pillar.Terminal -> TerminalPage(
-                        state = shell,
-                        sessions = sessions.sessions,
-                        hosts = hosts,
-                        usage = app.usage,
-                        localShell = app.settings.localShell,
-                        wakeStates = app.wake.states,
-                        wakeClock = app.wake::now,
-                        lastViewed = { hostId -> sessions.latestTerminal(hostId)?.id },
-                        actions = actions,
-                    )
-                    Pillar.Remote -> RemotePage(
-                        state = shell,
-                        sessions = sessions.sessions,
-                        hosts = hosts,
-                        usage = app.usage,
-                        wakeStates = app.wake.states,
-                        wakeClock = app.wake::now,
-                        needsFix = { h -> if (h.id in missingPassword) tx(R.string.shell_fix_password) else null },
-                        actions = actions,
-                    )
-                    Pillar.Files -> {
-                        // 第一次进文件页：打开上次选的位置（默认本机）
-                        LaunchedEffect(Unit) {
-                            if (app.files.tabs.isEmpty()) {
-                                val key = shell.filesLocation.ifEmpty { FileLocations.LOCAL }
-                                shell.filesLocation = key
-                                showLocation(key)
-                            }
+        Screen.Main -> PillarFrame(
+            shell.pillar,
+            onSelect = { shell.pillar = it },
+            counts = mapOf(
+                Pillar.Terminal to sessions.sessions.count { it is ActiveSession.Terminal },
+                Pillar.Remote to sessions.sessions.count { it is ActiveSession.Remote },
+                Pillar.Files to sftpCount,
+            ),
+            modifier = inset,
+        ) {
+            when (shell.pillar) {
+                Pillar.Terminal -> TerminalPage(
+                    state = shell,
+                    sessions = sessions.sessions,
+                    hosts = hosts,
+                    usage = app.usage,
+                    localShell = app.settings.localShell,
+                    wakeStates = app.wake.states,
+                    wakeClock = app.wake::now,
+                    lastViewed = { hostId -> sessions.latestTerminal(hostId)?.id },
+                    actions = actions,
+                )
+                Pillar.Remote -> RemotePage(
+                    state = shell,
+                    sessions = sessions.sessions,
+                    hosts = hosts,
+                    usage = app.usage,
+                    wakeStates = app.wake.states,
+                    wakeClock = app.wake::now,
+                    needsFix = { h -> if (h.id in missingPassword) tx(R.string.shell_fix_password) else null },
+                    actions = actions,
+                )
+                Pillar.Files -> {
+                    // 第一次进文件页：打开上次选的位置（默认本机）
+                    LaunchedEffect(Unit) {
+                        if (app.files.tabs.isEmpty()) {
+                            val key = shell.filesLocation.ifEmpty { FileLocations.LOCAL }
+                            shell.filesLocation = key
+                            showLocation(key)
                         }
-                        FilesPage(
-                            state = shell,
-                            workspace = app.files,
-                            hosts = hosts,
-                            trees = trees,
-                            hasStorage = hasStorage,
-                            onSelect = ::selectLocation,
-                            onCloseLocation = ::closeLocation,
-                            onGrantFolder = { runCatching { pickTree.launch(null) } },
-                            onStorageGranted = {
-                                hasStorage = StorageAccess.hasAllFilesAccess(context)
-                                if (hasStorage) showLocation(FileLocations.LOCAL)
-                            },
-                            onTreePicked = ::openTree,
-                            onExit = { (context as? android.app.Activity)?.moveTaskToBack(true) },
-                            actions = actions,
-                            favorites = favorites,
-                            location = locationHooks,
-                        )
                     }
+                    FilesPage(
+                        state = shell,
+                        workspace = app.files,
+                        hosts = hosts,
+                        trees = trees,
+                        hasStorage = hasStorage,
+                        onSelect = ::selectLocation,
+                        onCloseLocation = ::closeLocation,
+                        onGrantFolder = { runCatching { pickTree.launch(null) } },
+                        onStorageGranted = {
+                            hasStorage = StorageAccess.hasAllFilesAccess(context)
+                            if (hasStorage) showLocation(FileLocations.LOCAL)
+                        },
+                        onTreePicked = ::openTree,
+                        onExit = { (context as? android.app.Activity)?.moveTaskToBack(true) },
+                        actions = actions,
+                        favorites = favorites,
+                        location = locationHooks,
+                    )
                 }
+                Pillar.Settings -> SettingsScreen(
+                    app = app,
+                    onKeys = actions.keys,
+                    onPermissions = { screen = Screen.Permissions(firstRun = false) },
+                    onLicenses = { screen = Screen.Licenses },
+                    onRdpComponent = { dialog = RootDialog.RdpComponent },
+                    onLanguageChanged = onRecreate,
+                    onHostLibrary = actions.hostLibrary,
+                    listState = shell.list(Pillar.Settings),
+                )
             }
-            PillarBar(
-                shell.pillar,
-                onSelect = { shell.pillar = it },
-                counts = mapOf(
-                    Pillar.Terminal to sessions.sessions.count { it is ActiveSession.Terminal },
-                    Pillar.Remote to sessions.sessions.count { it is ActiveSession.Remote },
-                    Pillar.Files to sftpCount,
-                ),
-            )
         }
         is Screen.MuxSessions -> Box(inset) {
             val host = app.hosts.get(s.hostId)
@@ -838,21 +845,9 @@ private fun FarportRoot(app: FarportApp, onRecreate: () -> Unit) {
         Screen.HostLibrary -> Box(inset) {
             HostLibraryScreen(hosts = hosts, usage = app.usage, actions = actions, onBack = { screen = Screen.Main })
         }
-        Screen.Settings -> Box(inset) {
-            SettingsScreen(
-                app = app,
-                onBack = { screen = Screen.Main },
-                onPermissions = { screen = Screen.Permissions(firstRun = false) },
-                onLicenses = { screen = Screen.Licenses },
-                onRdpComponent = { dialog = RootDialog.RdpComponent },
-                onLanguageChanged = onRecreate,
-                onHostLibrary = { screen = Screen.HostLibrary },
-                listState = settingsScroll,
-            )
-        }
-        Screen.Licenses -> Box(inset) { LicensesScreen(onBack = { screen = Screen.Settings }) }
+        Screen.Licenses -> Box(inset) { LicensesScreen(onBack = { screen = Screen.Main }) }
         is Screen.Permissions -> Box(inset) {
-            OnboardingScreen(firstRun = s.firstRun, onDone = { if (s.firstRun) finishOnboarding() else screen = Screen.Settings })
+            OnboardingScreen(firstRun = s.firstRun, onDone = { if (s.firstRun) finishOnboarding() else screen = Screen.Main })
         }
         is Screen.EditHost -> Box(inset) {
             HostEditorScreen(

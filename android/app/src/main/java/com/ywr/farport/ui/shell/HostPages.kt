@@ -83,7 +83,6 @@ class ShellActions(
     val globalOpenMode: () -> OpenMode = { OpenMode.GLOBAL_DEFAULT },
     val hostLibrary: () -> Unit,
     val keys: () -> Unit,
-    val settings: () -> Unit,
 )
 
 /** 搜索框只在主机多到需要找的时候出现（或者已经输了字）。 */
@@ -121,7 +120,7 @@ fun TerminalPage(
         item(key = "header") {
             PillarHeader(
                 tx(R.string.pillar_terminal),
-                onHostLibrary = actions.hostLibrary, onKeys = actions.keys, onSettings = actions.settings,
+                onHostLibrary = actions.hostLibrary, onKeys = actions.keys,
                 addLabel = tx(R.string.shell_add_ssh_host), onAdd = { actions.editHost(null, Protocol.Ssh) },
             )
         }
@@ -221,7 +220,7 @@ fun RemotePage(
         item(key = "header") {
             PillarHeader(
                 tx(R.string.pillar_remote),
-                onHostLibrary = actions.hostLibrary, onKeys = actions.keys, onSettings = actions.settings,
+                onHostLibrary = actions.hostLibrary, onKeys = actions.keys,
                 addLabel = tx(R.string.shell_add_remote_host),
                 onAdd = { actions.editHost(null, if (state.remoteFilter == RemoteFilter.Rdp) Protocol.Rdp else Protocol.Vnc) },
             )

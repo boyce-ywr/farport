@@ -5,10 +5,12 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
@@ -16,8 +18,11 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -32,6 +37,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
@@ -41,12 +47,14 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.dp
 import com.ywr.farport.R
 import com.ywr.farport.core.base.tx
@@ -54,7 +62,10 @@ import com.ywr.farport.ui.ListCard
 import com.ywr.farport.ui.MinTouch
 import com.ywr.farport.ui.StatusDot
 import com.ywr.farport.ui.TextAction
+import com.ywr.farport.ui.tabs.TabMetrics
 import com.ywr.farport.ui.theme.MonoFamily
+import kotlin.math.cos
+import kotlin.math.sin
 
 /**
  * 外壳的视觉 token（D17「一个强调色、两种圆角、三种字号」）：圆角只有 [RadiusLarge]（卡片、面板）与
@@ -260,14 +271,13 @@ fun InlineEmpty(text: String, action: String, onAction: () -> Unit) {
 }
 
 /**
- * 一级页的页头：标题 + 可选的主动作（「＋」）+ 次级入口菜单（主机库 / 密钥 / 设置）。
+ * 一级页的页头：标题 + 可选的主动作（「＋」）+ 次级入口菜单（主机库 / 密钥）。设置是底栏的一级页，不在这个菜单里。
  */
 @Composable
 fun PillarHeader(
     title: String,
     onHostLibrary: () -> Unit,
     onKeys: () -> Unit,
-    onSettings: () -> Unit,
     addLabel: String? = null,
     onAdd: (() -> Unit)? = null,
     trailing: @Composable RowScope.() -> Unit = {},
@@ -287,55 +297,124 @@ fun PillarHeader(
             DropdownMenu(menu, onDismissRequest = { menu = false }) {
                 DropdownMenuItem({ Text(tx(R.string.shell_host_library)) }, onClick = { menu = false; onHostLibrary() })
                 DropdownMenuItem({ Text(tx(R.string.keys)) }, onClick = { menu = false; onKeys() })
-                DropdownMenuItem({ Text(tx(R.string.settings)) }, onClick = { menu = false; onSettings() })
             }
         }
     }
 }
 
 /**
- * 底部导航：终端 / 远控 / 文件，当前项用强调色高亮。图标用 Canvas 现画（不引图标库，D10 体积）。
- * [counts]：每页正在进行的会话数，> 0 时在文字后面带一个小数字。
+ * 一级页的外框：窄屏 = 页面在上、[PillarBar] 在底；宽屏（≥ 600dp，含手机横屏，和会话标签同一个断点）= 左栏 + 页面。
+ * 两种排法里 [content] 是同一个调用点，只是摆的位置不同：旋转屏幕时页面里记着的状态不丢。
  */
 @Composable
-fun PillarBar(current: Pillar, onSelect: (Pillar) -> Unit, counts: Map<Pillar, Int> = emptyMap()) {
-    val scheme = MaterialTheme.colorScheme
-    Column(Modifier.fillMaxWidth().background(scheme.surface)) {
-        Box(Modifier.fillMaxWidth().height(1.dp).background(scheme.outline.copy(alpha = 0.35f)))
-        Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp), horizontalArrangement = Arrangement.SpaceEvenly) {
-            for (p in Pillar.entries) {
-                val on = p == current
-                val color = if (on) scheme.primary else scheme.onSurfaceVariant
-                val label = pillarLabel(p)
-                Column(
-                    Modifier
-                        .weight(1f)
-                        .heightIn(min = 56.dp)
-                        .clip(RoundedCornerShape(Ui.RadiusLarge))
-                        .selectable(selected = on, role = Role.Tab) { onSelect(p) }
-                        .padding(vertical = 6.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.Center,
-                ) {
-                    Box(
-                        Modifier
-                            .clip(RoundedCornerShape(Ui.RadiusSmall))
-                            .background(if (on) scheme.primary.copy(alpha = 0.14f) else Color.Transparent)
-                            .padding(horizontal = 14.dp, vertical = 3.dp),
-                    ) {
-                        PillarIcon(p, color, Modifier.size(20.dp).clearAndSetSemantics { })
-                    }
-                    val n = counts[p] ?: 0
-                    Text(
-                        if (n > 0) "$label · $n" else label,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = color,
-                        maxLines = 1,
-                        modifier = Modifier.padding(top = 2.dp),
-                    )
+fun PillarFrame(
+    current: Pillar,
+    onSelect: (Pillar) -> Unit,
+    counts: Map<Pillar, Int>,
+    modifier: Modifier = Modifier,
+    content: @Composable () -> Unit,
+) {
+    BoxWithConstraints(modifier) {
+        val rail = TabMetrics.useRail(maxWidth.value.toInt())
+        Layout({
+            Box { content() }
+            PillarBar(current, onSelect, counts, rail)
+        }) { measurables, constraints ->
+            val w = constraints.maxWidth
+            val h = constraints.maxHeight
+            val nav = measurables[1].measure(Constraints(maxWidth = w, maxHeight = h))
+            val page = measurables[0].measure(if (rail) Constraints.fixed(w - nav.width, h) else Constraints.fixed(w, h - nav.height))
+            layout(w, h) {
+                if (rail) {
+                    nav.place(0, 0)
+                    page.place(nav.width, 0)
+                } else {
+                    page.place(0, 0)
+                    nav.place(0, page.height)
                 }
             }
         }
+    }
+}
+
+/**
+ * 一级导航：终端 / 远控 / 文件 / 设置。窄屏是底栏（四项等分）；[rail] = 宽屏的左栏（四项竖排）。
+ * 选中项只用低对比底色（图标后面一块淡强调色）+ 2dp 强调色指示条（底栏在上沿、左栏在左沿），不用高饱和填充。
+ * 图标用 Canvas 现画（不引图标库，D10 体积）。[counts]：每页正在进行的会话数，> 0 时在文字后面带一个小数字。
+ */
+@Composable
+fun PillarBar(current: Pillar, onSelect: (Pillar) -> Unit, counts: Map<Pillar, Int> = emptyMap(), rail: Boolean = false) {
+    val scheme = MaterialTheme.colorScheme
+    val line = scheme.outline.copy(alpha = 0.35f)
+    if (rail) {
+        Row(Modifier.fillMaxHeight().background(scheme.surface)) {
+            Column(Modifier.width(PillarRailWidth).verticalScroll(rememberScrollState()).padding(vertical = 8.dp).selectableGroup()) {
+                for (p in Pillar.entries) PillarItem(p, p == current, counts[p] ?: 0, true, Modifier.fillMaxWidth(), onSelect)
+            }
+            Box(Modifier.width(1.dp).fillMaxHeight().background(line))
+        }
+    } else {
+        Column(Modifier.fillMaxWidth().background(scheme.surface)) {
+            Box(Modifier.fillMaxWidth().height(1.dp).background(line))
+            Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp).selectableGroup()) {
+                for (p in Pillar.entries) PillarItem(p, p == current, counts[p] ?: 0, false, Modifier.weight(1f), onSelect)
+            }
+        }
+    }
+}
+
+/** 左栏的宽度：放得下「Terminal · 12」这样带计数的一行字。 */
+private val PillarRailWidth = 88.dp
+
+/**
+ * 一级导航里的一项：图标在上、单行文字在下；点击区至少 56dp 高（> 48dp）。
+ * 读屏念「已选中，设置，标签，第 4 个，共 4 个」；有进行中的会话时是「终端，2 个会话运行中」，不念「·」。
+ */
+@Composable
+private fun PillarItem(p: Pillar, on: Boolean, count: Int, rail: Boolean, modifier: Modifier, onSelect: (Pillar) -> Unit) {
+    val scheme = MaterialTheme.colorScheme
+    val accent = scheme.primary
+    val color = if (on) accent else scheme.onSurfaceVariant
+    val label = pillarLabel(p)
+    Column(
+        modifier
+            .heightIn(min = 56.dp)
+            .clip(RoundedCornerShape(Ui.RadiusLarge))
+            .selectable(selected = on, role = Role.Tab) { onSelect(p) }
+            .semantics { contentDescription = if (count > 0) label + ", " + tx(R.string.notif_sessions, count) else label }
+            .drawBehind {
+                if (on) {
+                    val t = 2.dp.toPx()
+                    if (rail) {
+                        val inset = 14.dp.toPx()
+                        drawLine(accent, Offset(t / 2, inset), Offset(t / 2, size.height - inset), t, StrokeCap.Round)
+                    } else {
+                        val half = 24.dp.toPx()
+                        drawLine(accent, Offset(size.width / 2 - half, t / 2), Offset(size.width / 2 + half, t / 2), t, StrokeCap.Round)
+                    }
+                }
+            }
+            .padding(vertical = 6.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.Center,
+    ) {
+        Box(
+            Modifier
+                .clip(RoundedCornerShape(Ui.RadiusSmall))
+                .background(if (on) accent.copy(alpha = 0.14f) else Color.Transparent)
+                .padding(horizontal = 14.dp, vertical = 3.dp),
+        ) {
+            PillarIcon(p, color, Modifier.size(20.dp).clearAndSetSemantics { })
+        }
+        Text(
+            if (count > 0) "$label · $count" else label,
+            style = MaterialTheme.typography.bodySmall,
+            color = color,
+            maxLines = 1,
+            softWrap = false,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.padding(top = 2.dp, start = 2.dp, end = 2.dp).clearAndSetSemantics { },
+        )
     }
 }
 
@@ -343,9 +422,10 @@ fun pillarLabel(p: Pillar): String = when (p) {
     Pillar.Terminal -> tx(R.string.pillar_terminal)
     Pillar.Remote -> tx(R.string.pillar_remote)
     Pillar.Files -> tx(R.string.pillar_files)
+    Pillar.Settings -> tx(R.string.settings)
 }
 
-/** 三个底栏图标：终端（提示符 >_）、远控（显示器）、文件（文件夹）。20dp 画布，线宽 1.6dp。 */
+/** 四个底栏图标：终端（提示符 >_）、远控（显示器）、文件（文件夹）、设置（齿轮）。20dp 画布，线宽 1.6dp，单色线性。 */
 @Composable
 private fun PillarIcon(p: Pillar, color: Color, modifier: Modifier) {
     Canvas(modifier) {
@@ -355,8 +435,32 @@ private fun PillarIcon(p: Pillar, color: Color, modifier: Modifier) {
             Pillar.Terminal -> terminalIcon(color, u, stroke)
             Pillar.Remote -> remoteIcon(color, u, stroke)
             Pillar.Files -> filesIcon(color, u, stroke)
+            Pillar.Settings -> settingsIcon(color, u, stroke)
         }
     }
+}
+
+/** 齿轮：六个齿的轮廓（齿顶半径 8.3、齿根 6.2）+ 中心孔，和另外三个图标同一线宽、同一圆角接头。 */
+internal fun DrawScope.settingsIcon(c: Color, u: Float, stroke: Stroke) {
+    val gear = Path()
+    for (i in 0 until 24) {
+        // 每个齿 4 个点：齿顶两角（±12°）、齿根两角（21° / 39°）
+        val k = i % 4
+        val deg = (i / 4) * 60 + when (k) {
+            0 -> -12
+            1 -> 12
+            2 -> 21
+            else -> 39
+        }
+        val a = Math.toRadians(deg.toDouble())
+        val r = (if (k < 2) 8.3f else 6.2f) * u
+        val x = 10f * u + r * sin(a).toFloat()
+        val y = 10f * u - r * cos(a).toFloat()
+        if (i == 0) gear.moveTo(x, y) else gear.lineTo(x, y)
+    }
+    gear.close()
+    drawPath(gear, c, style = stroke)
+    drawCircle(c, 2.5f * u, Offset(10f * u, 10f * u), style = stroke)
 }
 
 internal fun DrawScope.terminalIcon(c: Color, u: Float, stroke: Stroke) {

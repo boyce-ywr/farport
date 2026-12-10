@@ -37,6 +37,22 @@ class SettingsCatalogTest {
         assertEquals("枚举里的每一项都画出来了", SettingItem.entries.toSet(), shown.toSet())
     }
 
+    @Test fun `提升为一级页之后，六个分区里的项目与顺序原样不动`() {
+        // 设置从「⋯」菜单挪到底栏（进入方式变了、内容不变）：这张表是挪之前（v1.5.1）的清单，
+        // 名字就是设置页 LazyColumn 的 key
+        val before = listOf(
+            "Appearance" to listOf("Theme", "Language"),
+            "Terminal" to listOf("Font", "FontSize", "Scrollback", "LocalShell", "OpenMode"),
+            "Remote" to listOf("RdpQuality", "AutoQuality", "FrameRate", "PointerMode", "Landscape", "RdpComponent"),
+            "Network" to listOf("Proxy", "JumpHosts", "Permissions"),
+            "Backup" to listOf("ExportHosts", "Logs", "ClearCredentials", "ResetSettings"),
+            "Lab" to listOf("StatsOverlay"),
+        )
+        assertEquals(before, SettingsCatalog.sections.map { (s, items) -> s.name to items.map { it.name } })
+        assertEquals(listOf("About", "Licenses"), SettingsCatalog.footer.map { it.name })
+        assertEquals(6, SettingsCatalog.sections.size)
+    }
+
     @Test fun `分区归属`() {
         fun of(s: SettingsSection) = SettingsCatalog.sections.first { it.first == s }.second
         assertEquals(listOf(SettingItem.Theme, SettingItem.Language), of(SettingsSection.Appearance))
