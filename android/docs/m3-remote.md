@@ -77,6 +77,10 @@
 - `Framebuffer` 是一块 `0xFFRRGGBB` 的 `IntArray`；解码每画一个矩形记一个脏矩形（超过 64 个合并为外接矩形），一条 FramebufferUpdate 处理完后一次性交给监听方
 - `VncRemote` 在解码线程上把脏矩形 `Bitmap.setPixels` 进一张 ARGB_8888 位图，再 `postInvalidateOnAnimation`；画布（自定义 View）只 `drawBitmap`，不经过 Compose 重组
 - 每处理完一次更新立即发下一个增量请求；每 2 秒插一个 1×1 非增量请求测往返延迟（EWMA）；同时统计每秒更新次数与下行 KB/s，显示在状态条
+- 请求节奏由 `UpdatePacer` 决定（`fix/vnc-update-pipeline`）：owner 真机反馈「点链接后画面不动、滑一下才发现早变了」。推断 macOS 屏幕共享只在**收到请求那一刻**有变化才回、没变化的增量请求不挂起
+  （**未在真 Mac 上确认**），这种服务端下只靠「收到更新再要下一帧」会停住（点链接后画面不动，直到 1×1 探测把流水线带起来，约 1.5–2.5 s）。现在：有输入就补请求（在途的旧请求最多再等
+  1.5 倍回答耗时，100–250 ms）；在途请求过了心跳没回音就补发，心跳在没变化时 250 → 500 → 750 ms，有输入 / 有变化回到 250 ms；空更新之后也按心跳再要。
+  请求只由发送线程发，解码线程不再 sleep。测试：`UpdatePacerTest`（状态机）、`UpdatePipelineTest` + `FakeArdServer`（「只在收到请求时才回」与「挂起合并」两种服务端）
 
 ### 断线重连
 
