@@ -280,4 +280,5 @@
     <string name="fm_fav_selected">☆ Favorite</string>
     <string name="fm_unfav_selected">★ Unfavorite</string>
     <string name="fm_connecting_to">Connecting to %1$s…</string>
+    <string name="fm_edit_host">Edit host</string>
 </resources>

@@ -37,10 +37,9 @@ import androidx.compose.ui.unit.dp
 import com.ywr.farport.R
 import com.ywr.farport.core.base.tx
 import com.ywr.farport.data.Favorite
-import com.ywr.farport.data.FavoriteValidity
 import com.ywr.farport.data.HostProfile
-import com.ywr.farport.core.files.FileListing
-import com.ywr.farport.feature.files.FavoriteHooks
+import com.ywr.farport.core.files.PosixPath
+import com.ywr.farport.feature.files.LocationHooks
 import com.ywr.farport.data.HostViews
 import com.ywr.farport.feature.files.FileTab
 import com.ywr.farport.feature.files.FilesScreen
@@ -73,6 +72,15 @@ object FileLocations {
         f.hostId == Favorite.LOCAL -> LOCAL
         f.hostId.startsWith("tree:") -> f.hostId
         else -> "sftp:" + f.hostId
+    }
+
+    /** 点一个收藏要去哪：位置 [key]、进哪个目录 [dir]；文件收藏另带要预览的 [file]（目录收藏为 null）。 */
+    class FavoriteTarget(val key: String, val dir: String, val file: String?)
+
+    fun favoriteTarget(f: Favorite): FavoriteTarget {
+        val key = ofFavorite(f)
+        if (f.kind == Favorite.Kind.Dir) return FavoriteTarget(key, f.path, null)
+        return FavoriteTarget(key, PosixPath.parent(f.path) ?: PosixPath.ROOT, f.path)
     }
 
     /** 反过来：位置 → 收藏里记的 hostId。 */
@@ -109,7 +117,8 @@ fun FilesPage(
     onTreePicked: (Uri) -> Unit,
     onExit: () -> Unit,
     actions: ShellActions,
-    favorites: FilesFavorites,
+    favorites: FavoritesModel,
+    location: LocationHooks,
 ) {
     val sftpHosts = HostViews.sftp(hosts)
     val active = workspace.active
@@ -130,33 +139,11 @@ fun FilesPage(
                 addLabel = tx(R.string.grant_a_folder), onAdd = onGrantFolder,
             )
         }
-        // 收藏条（设计稿 A）：在本机与各主机之上；还没有收藏时是一行可关掉的引导
-        if (favorites.items.isNotEmpty()) {
-            val preview = workspace.previews.lastOrNull()
-            val views = favorites.items.map { f ->
-                val key = FileLocations.ofFavorite(f)
-                val t = tabFor(key)
-                val here = active != null && t === active
-                FavoriteView(
-                    fav = f,
-                    hostLabel = favorites.hostLabel(f),
-                    validity = favorites.validity(f),
-                    active = here && if (f.kind == Favorite.Kind.Dir) {
-                        FileListing.keyOf(if (active.loading) active.target else active.path) == f.path && active.error == null
-                    } else {
-                        preview != null && preview.backend === active.backend && FileListing.keyOf(preview.entry.path) == f.path
-                    },
-                    busy = t != null && t.connectStep != null,
-                )
-            }
-            FavoriteStrip(views, favorites.actions)
-        } else if (!favorites.hintDismissed) {
-            FavoriteHint(
-                canAdd = !showPermission && active != null && active.error == null && favorites.hooks.supports(active),
-                onAdd = { active?.let { favorites.addHere(it) } },
-                onDismiss = favorites.onDismissHint,
-            )
-        }
+        // 收藏栏（设计稿 A′：单行 chip）：在本机与各主机之上；还没有收藏时是一行可关掉的引导
+        FavoritesBar(
+            favorites, workspace,
+            canAdd = !showPermission && active != null && active.error == null && favorites.supports(active),
+        )
         Row(
             Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = Ui.PagePadding - 2.dp),
             verticalAlignment = Alignment.CenterVertically,
@@ -188,24 +175,27 @@ fun FilesPage(
                 onAddLocation = onGrantFolder,
                 showTabStrip = false,
                 modifier = Modifier.weight(1f),
-                favorites = favorites.hooks,
+                favorites = favorites,
+                location = location,
             )
         }
     }
 }
 
-/** 文件页收藏条要的数据与回调（由 App 层拼好：收藏要和主机库、授权目录对照）。 */
-class FilesFavorites(
-    val items: List<Favorite>,
-    val hintDismissed: Boolean,
-    val hostLabel: (Favorite) -> String,
-    val validity: (Favorite) -> FavoriteValidity,
-    val actions: FavoriteStripActions,
-    val hooks: FavoriteHooks,
-    /** 空态里的「收藏当前目录」。 */
-    val addHere: (FileTab) -> Unit,
-    val onDismissHint: () -> Unit,
-)
+/** 主机编辑保存后，开着的文件标签怎么办。 */
+object LocationRecovery {
+    /**
+     * 主机 [old] 改成 [saved] 并保存后：要按新配置重开的那个文件标签的 backend id（在 [openBackendIds] 里找）；不用重开为 null。
+     * 连接配置变了，旧标签手里的连接已作废，必须重开；[fromFailure]（从这台主机的「连不上」页点「编辑主机」进来）时
+     * 即使没改什么也重连一次——用户保存回来，期待的就是「再连一次」。
+     */
+    fun reopenAfterSave(old: HostProfile?, saved: HostProfile, openBackendIds: Collection<String>, fromFailure: Boolean): String? {
+        if (old == null || old.id != saved.id) return null
+        val id = FileLocations.backendId(FileLocations.sftp(old), listOf(old)) ?: return null
+        if (id !in openBackendIds) return null
+        return if (fromFailure || !old.sameConnection(saved)) id else null
+    }
+}
 
 /**
  * 位置标签：名字 + 状态点（开着：绿 / 连接中：琥珀 / 出错：红；没开：不画点）。长按已开的位置 → 「关闭」。

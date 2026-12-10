@@ -42,6 +42,7 @@ import androidx.compose.ui.unit.dp
 import com.ywr.farport.R
 import com.ywr.farport.core.base.tx
 import com.ywr.farport.feature.files.FilesScreen
+import com.ywr.farport.feature.files.LocationHooks
 import com.ywr.farport.feature.files.FilesWorkspace
 import com.ywr.farport.ui.TextAction
 
@@ -50,7 +51,15 @@ import com.ywr.farport.ui.TextAction
  * 系统返回键先在文件里逐级返回，到根了再收起抽屉（`FilesScreen` 的返回处理 → [onClose]）。
  */
 @Composable
-fun BoxScope.FilesDrawer(open: Boolean, title: String, workspace: FilesWorkspace?, onClose: () -> Unit) {
+fun BoxScope.FilesDrawer(
+    open: Boolean,
+    title: String,
+    workspace: FilesWorkspace?,
+    onClose: () -> Unit,
+    /** 与文件页同一份收藏（同一组件）；点收藏在抽屉里就地跳转。 */
+    favorites: FavoritesModel? = null,
+    location: LocationHooks? = null,
+) {
     // 终端的输入法开着时先收起来：抽屉要的是整块下半屏
     val view = LocalView.current
     LaunchedEffect(open) {
@@ -93,12 +102,18 @@ fun BoxScope.FilesDrawer(open: Boolean, title: String, workspace: FilesWorkspace
                 TextAction(tx(R.string.shell_collapse), onClick = onClose)
             }
             if (workspace != null) {
+                if (favorites != null) {
+                    val active = workspace.active
+                    FavoritesBar(favorites, workspace, canAdd = active != null && active.error == null && favorites.supports(active), inDrawer = true)
+                }
                 FilesScreen(
                     workspace = workspace,
                     onBack = onClose,
                     onAddLocation = {},
                     showTabStrip = false,
                     modifier = Modifier.weight(1f),
+                    favorites = favorites,
+                    location = location,
                 )
             }
         }

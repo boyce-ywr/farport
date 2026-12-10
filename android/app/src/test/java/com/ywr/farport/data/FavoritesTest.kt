@@ -175,4 +175,64 @@ class FavoritesTest {
         assertEquals(Favorites.MAX_LABEL, list[0].label?.length)
         assertEquals("/", fav("r", path = "/").displayName)
     }
+
+    // ── 收藏条：chip 截断与数量上限 ──
+
+    @Test fun `chip 名称按码点截断，超长末位换省略号，不切断表情`() {
+        assertEquals("deploy", Favorites.clip("deploy", Favorites.CHIP_NAME_MAX))
+        assertEquals("刚好十二个字刚好十二个字", Favorites.clip("刚好十二个字刚好十二个字", 12))
+        assertEquals("这是一个特别特别长的收…", Favorites.clip("这是一个特别特别长的收藏名称", 12))
+        assertEquals(12, Favorites.clip("x".repeat(40), 12).length)
+        assertEquals("deploy-sc…", Favorites.clip("deploy-scripts", Favorites.CHIP_NAME_MAX))
+        val emoji = "😀😀😀😀😀"
+        val clipped = Favorites.clip(emoji, 3)
+        assertEquals("😀😀…", clipped)
+        assertEquals(3, clipped.codePointCount(0, clipped.length))
+        assertEquals("主机徽标同一规则", "build-s…", Favorites.clip("build-server-01", Favorites.CHIP_HOST_MAX))
+    }
+
+    @Test fun `收藏条最多摆 3 个，按顺序取前 3`() {
+        val list = (0 until 7).map { fav("f$it", order = 6 - it) }
+        val strip = Favorites.stripItems(list)
+        assertEquals(Favorites.STRIP_MAX, strip.size)
+        assertEquals(listOf("f6", "f5", "f4"), strip.map { it.id })
+        assertEquals(2, Favorites.stripItems(list.take(2)).size)
+        assertTrue(Favorites.stripItems(emptyList()).isEmpty())
+    }
+
+    // ── 拖动排序 ──
+
+    @Test fun `拖动排序：往后拖、往前拖、越界贴边，其余相对顺序不变`() {
+        val list = Favorites.tidy(listOf(fav("a", order = 0), fav("b", order = 1), fav("c", order = 2), fav("d", order = 3)))
+        assertEquals(listOf("b", "c", "a", "d"), Favorites.move(list, "a", 2).map { it.id })
+        assertEquals(listOf("d", "a", "b", "c"), Favorites.move(list, "d", 0).map { it.id })
+        assertEquals(listOf("b", "c", "d", "a"), Favorites.move(list, "a", 99).map { it.id })
+        assertEquals(listOf("c", "a", "b", "d"), Favorites.move(list, "c", -5).map { it.id })
+        assertEquals(list, Favorites.move(list, "b", 1))
+        assertEquals(list, Favorites.move(list, "nope", 0))
+        assertEquals(listOf(0, 1, 2, 3), Favorites.move(list, "a", 2).map { it.order })
+    }
+
+    @Test fun `拖动排序松手即落盘，重开顺序还在`() {
+        val file = tmp.root.resolve("favorites.json")
+        val repo = FavoriteRepository(file)
+        listOf("/a", "/b", "/c").forEach { repo.add("h1", it, Favorite.Kind.Dir) }
+        repo.move(repo.items[0].id, 2)
+        assertEquals(listOf("/b", "/c", "/a"), FavoriteRepository(file).items.map { it.path })
+        repo.moveToFront(repo.items[2].id)
+        assertEquals(listOf("/a", "/b", "/c"), FavoriteRepository(file).items.map { it.path })
+    }
+
+    // ── 导入合并 ──
+
+    @Test fun `导入合并：已有的（同位置同路径）不动，新的追加在后，id 撞了换新的`() {
+        val local = Favorites.tidy(listOf(fav("a", path = "/x", label = "本机名字", order = 0), fav("b", path = "/y", order = 1)))
+        val incoming = listOf(fav("z", path = "/x/", label = "备份里的名字"), fav("b", path = "/new"), fav("c", host = "h2", path = "/x"))
+        val merged = Favorites.merge(local, incoming)
+        assertEquals(listOf("/x", "/y", "/new", "/x"), merged.map { it.path })
+        assertEquals("本机名字", merged[0].label)
+        assertEquals(4, merged.map { it.id }.toSet().size)
+        assertEquals(listOf(0, 1, 2, 3), merged.map { it.order })
+        assertEquals(merged, Favorites.merge(merged, incoming))
+    }
 }

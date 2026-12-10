@@ -118,8 +118,9 @@ fun SettingsScreen(
     var hostsNotice by remember { mutableStateOf<Pair<String, Boolean>?>(null) }
     val exportHosts = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/json")) { uri: Uri? ->
         if (uri == null) return@rememberLauncherForActivityResult
-        val json = app.hosts.exportJson()
+        val json = com.ywr.farport.data.ConnectionsBackup.encode(app.hosts.hosts.toList(), app.favorites.items.toList())
         val count = app.hosts.hosts.size
+        val favCount = app.favorites.items.size
         scope.launch {
             val result = withContext(Dispatchers.IO) {
                 runCatching {
@@ -127,9 +128,28 @@ fun SettingsScreen(
                 }
             }
             hostsNotice = result.fold(
-                onSuccess = { tx(R.string.export_hosts_done, count) to false },
+                onSuccess = { tx(R.string.export_hosts_done, count, favCount) to false },
                 onFailure = { tx(R.string.export_hosts_failed, it.message ?: it.javaClass.simpleName) to true },
             )
+        }
+    }
+
+    // 导入连接配置：v2（连接 + 收藏）或旧版只有连接的 v1；按 id 覆盖 / 追加主机，收藏去重后追加
+    val importHosts = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri: Uri? ->
+        if (uri == null) return@rememberLauncherForActivityResult
+        scope.launch {
+            val c = withContext(Dispatchers.IO) {
+                runCatching {
+                    (context.contentResolver.openInputStream(uri) ?: error(tx(R.string.can_t_open_the_selected_file))).use { it.readBytes() }
+                }.mapCatching { com.ywr.farport.data.ConnectionsBackup.decode(it.decodeToString()) }
+            }.getOrElse {
+                hostsNotice = tx(R.string.import_hosts_failed, it.message?.takeIf { _ -> it is IllegalStateException || it is java.io.IOException } ?: tx(R.string.import_hosts_bad_file)) to true
+                return@launch
+            }
+            val n = app.hosts.importHosts(c.hosts)
+            val f = app.favorites.merge(c.favorites)
+            WpLog.event("app", "connections.import", "version" to c.version, "hosts" to n, "favorites" to f)
+            hostsNotice = tx(R.string.import_hosts_done, n, f) to false
         }
     }
 
@@ -374,9 +394,15 @@ fun SettingsScreen(
             SettingItem.JumpHosts -> LinkCard(tx(R.string.settings_jump_hosts), tx(R.string.settings_jump_hosts_detail), onHostLibrary)
             SettingItem.Permissions -> LinkCard(tx(R.string.settings_permissions), tx(R.string.settings_permissions_detail), onPermissions)
             SettingItem.ExportHosts -> SettingBlock(tx(R.string.export_hosts_title), tx(R.string.export_hosts_detail)) {
-                TextAction(tx(R.string.export_hosts), emphasized = true) {
-                    runCatching { exportHosts.launch("waypoint-hosts.json") }
-                        .onFailure { hostsNotice = tx(R.string.export_hosts_failed, it.message ?: it.javaClass.simpleName) to true }
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    TextAction(tx(R.string.export_hosts), emphasized = true) {
+                        runCatching { exportHosts.launch("farport-connections.json") }
+                            .onFailure { hostsNotice = tx(R.string.export_hosts_failed, it.message ?: it.javaClass.simpleName) to true }
+                    }
+                    TextAction(tx(R.string.import_hosts)) {
+                        runCatching { importHosts.launch(arrayOf("application/json", "text/plain", "application/octet-stream")) }
+                            .onFailure { hostsNotice = tx(R.string.import_hosts_failed, it.message ?: it.javaClass.simpleName) to true }
+                    }
                 }
                 hostsNotice?.let { (text, isError) ->
                     Text(text, style = MaterialTheme.typography.bodySmall, color = if (isError) scheme.error else scheme.primary)

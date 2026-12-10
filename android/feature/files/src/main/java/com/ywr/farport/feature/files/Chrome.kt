@@ -105,6 +105,9 @@ internal fun CenterMessage(
     art: FilesArt? = null,
     /** 连接 / 读取中：标题下方一条不定进度条。 */
     progress: Boolean = false,
+    /** 第二个动作（如连不上时的「编辑主机」），排在 [action] 右边。 */
+    secondary: String? = null,
+    onSecondary: () -> Unit = {},
     onAction: () -> Unit = {},
 ) {
     Box(modifier.fillMaxSize().padding(24.dp), contentAlignment = Alignment.Center) {
@@ -132,7 +135,14 @@ internal fun CenterMessage(
                     trackColor = MaterialTheme.colorScheme.outline,
                 )
             }
-            if (action != null) ChromeAction(action, Modifier.padding(top = 8.dp), emphasized = true, onClick = onAction)
+            if (secondary != null) {
+                androidx.compose.foundation.layout.Row(Modifier.padding(top = 8.dp)) {
+                    if (action != null) ChromeAction(action, emphasized = true, onClick = onAction)
+                    ChromeAction(secondary, emphasized = true, onClick = onSecondary)
+                }
+            } else if (action != null) {
+                ChromeAction(action, Modifier.padding(top = 8.dp), emphasized = true, onClick = onAction)
+            }
         }
     }
 }

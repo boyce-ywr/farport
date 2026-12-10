@@ -244,6 +244,17 @@ class HostRepository(context: Context) {
         save()
     }
 
+    /** 导入备份：按 id 覆盖已有的、追加没有的，存一次。返回导入了几台。 */
+    fun importHosts(list: List<HostProfile>): Int {
+        if (list.isEmpty()) return 0
+        for (h in list) {
+            val i = hosts.indexOfFirst { it.id == h.id }
+            if (i >= 0) hosts[i] = h else hosts += h
+        }
+        save()
+        return list.size
+    }
+
     /**
      * v1.3.0 的「点这台主机时进入 tmux / herdr」（记在 `mux.tsv`）迁成主机的 [HostProfile.openMode]：只迁还是「跟随全局」的
      * SSH 主机（用户已经在编辑页里选过的不覆盖）。返回迁了几台。

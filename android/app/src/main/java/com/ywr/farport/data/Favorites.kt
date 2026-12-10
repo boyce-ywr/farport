@@ -54,6 +54,26 @@ object Favorites {
     /** 自定义名称的最大长度。 */
     const val MAX_LABEL = 64
 
+    /** 收藏条上最多直接摆几个（其余进「全部收藏」面板）。 */
+    const val STRIP_MAX = 3
+
+    /** 收藏条 chip 上名称最多几个字（按码点算，超出截断加 `…`）。 */
+    const val CHIP_NAME_MAX = 10
+
+    /** chip 上主机徽标最多几个字。 */
+    const val CHIP_HOST_MAX = 8
+
+    /** 截到 [max] 个码点，超出的话最后一位换成 `…`（总长仍是 [max]）。不切断代理对。 */
+    fun clip(text: String, max: Int): String {
+        val n = text.codePointCount(0, text.length)
+        if (n <= max || max < 1) return text
+        val end = text.offsetByCodePoints(0, max - 1)
+        return text.substring(0, end).trimEnd() + "…"
+    }
+
+    /** 收藏条直接摆出来的那几个（按顺序取前 [max] 个）。 */
+    fun stripItems(items: List<Favorite>, max: Int = STRIP_MAX): List<Favorite> = tidy(items).take(max)
+
     fun normalizePath(path: String): String = FileListing.keyOf(path.trim().ifEmpty { "/" })
 
     fun keyOf(hostId: String, path: String): String = hostId + "\u0000" + normalizePath(path)
@@ -123,6 +143,25 @@ object Favorites {
         return tidy(listOf(target.copy(order = -1)) + list.filter { it.id != id })
     }
 
+    /** 拖动排序：把 [id] 挪到第 [toIndex] 位（越界就贴边），其余相对顺序不变。 */
+    fun move(items: List<Favorite>, id: String, toIndex: Int): List<Favorite> {
+        val list = tidy(items).toMutableList()
+        val from = list.indexOfFirst { it.id == id }
+        if (from < 0) return list
+        val f = list.removeAt(from)
+        list.add(toIndex.coerceIn(0, list.size), f)
+        return tidy(list.mapIndexed { i, x -> x.copy(order = i) })
+    }
+
+    /** 导入：[incoming] 里本地还没有的（同位置同路径算有）追加在后面，已有的不动（名字、顺序以本机为准）。 */
+    fun merge(existing: List<Favorite>, incoming: List<Favorite>): List<Favorite> {
+        val base = tidy(existing)
+        val keys = base.mapTo(HashSet()) { it.key }
+        val ids = base.mapTo(HashSet()) { it.id }
+        val extra = tidy(incoming).filter { keys.add(it.key) }.map { if (ids.add(it.id)) it else it.copy(id = UUID.randomUUID().toString()) }
+        return tidy(base + extra.mapIndexed { i, f -> f.copy(order = base.size + i) })
+    }
+
     /**
      * 失效判定：[hostIds] 是当前主机库里所有可开 SFTP 的主机 id；[treeKeys] 是还有授权的目录（`tree:<uri>`）。
      */
@@ -143,6 +182,13 @@ object Favorites {
      * 字段缺失取默认值；`path` / `hostId` 缺失的条目丢掉。读出来要规范化 / 去重 / 重排，或者是旧格式时 [Snapshot.needsRewrite]。
      * 整体不是 JSON 抛异常（调用方当坏文件处理）。
      */
+    /** 备份文件里的 `favorites` 段（与 favorites.json 同一格式，或直接是条目数组）。 */
+    fun decodeSection(section: Any?): List<Favorite> = when (section) {
+        is JSONObject -> decode(section.toString()).items
+        is JSONArray -> decode(section.toString()).items
+        else -> emptyList()
+    }
+
     fun decode(text: String): Snapshot {
         val trimmed = text.trim()
         val (arr, version, hint) = if (trimmed.startsWith("[")) {
@@ -229,6 +275,15 @@ class FavoriteRepository(private val file: File) {
     fun rename(id: String, label: String?) = replace(Favorites.rename(items, id, label))
 
     fun moveToFront(id: String) = replace(Favorites.moveToFront(items, id))
+
+    fun move(id: String, toIndex: Int) = replace(Favorites.move(items, id, toIndex))
+
+    /** 导入备份里的收藏，返回新增了几条。 */
+    fun merge(incoming: List<Favorite>): Int {
+        val before = items.size
+        replace(Favorites.merge(items, incoming))
+        return items.size - before
+    }
 
     fun dismissHint() {
         hintDismissed = true

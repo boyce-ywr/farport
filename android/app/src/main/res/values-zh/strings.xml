@@ -366,7 +366,7 @@
     <string name="wol_connect">连接</string>
     <string name="wol_dismiss">收起</string>
     <string name="export_hosts">导出连接配置（不含密码）…</string>
-    <string name="export_hosts_done">已导出 %1$d 条连接</string>
+    <string name="export_hosts_done">已导出 %1$d 条连接、%2$d 个收藏</string>
     <string name="export_hosts_failed">导出失败：%1$s</string>
     <string name="wol_via_local">本机广播 → %1$s:%2$d</string>
     <string name="wol_via_relay">经 %1$s（%2$s）→ %3$s:%4$d</string>
@@ -376,7 +376,7 @@
     <string name="wol_err_config">配置不对</string>
     <string name="settings_backup">备份</string>
     <string name="export_hosts_title">连接配置</string>
-    <string name="export_hosts_detail">把全部已保存的连接（含远程开机设置）导出为 JSON，与 hosts.json 同格式；不含任何密码 / 私钥。</string>
+    <string name="export_hosts_detail">把已保存的连接（含远程开机设置）和文件收藏导出为 JSON，或从这样的文件导入（旧版导出也能导入）。不含任何密码 / 私钥。</string>
     <string name="pillar_terminal">终端</string>
     <string name="pillar_remote">远控</string>
     <string name="pillar_files">文件</string>
@@ -578,12 +578,10 @@
     <string name="fav_tree_revoked">授权已失效</string>
     <string name="fav_menu_rename">重命名</string>
     <string name="fav_menu_to_front">移到最前</string>
-    <string name="fav_menu_copy_path">复制路径</string>
     <string name="fav_menu_remove">删除收藏</string>
     <string name="fav_a11y_dir">收藏 %1$s，%2$s 的目录 %3$s</string>
     <string name="fav_a11y_file">收藏 %1$s，%2$s 的文件 %3$s</string>
     <string name="fav_a11y_menu">收藏选项</string>
-    <string name="fav_a11y_open">打开</string>
     <string name="fav_hint">收藏常去的目录，一键直达</string>
     <string name="fav_hint_add">收藏当前目录</string>
     <string name="fav_hint_dismiss">关闭收藏引导</string>
@@ -593,7 +591,6 @@
     <string name="fav_gone_text">「%1$s」所在的主机已不在主机库里，这条收藏打不开了。</string>
     <string name="fav_tree_gone_title">授权目录已失效，移除收藏？</string>
     <string name="fav_tree_gone_text">「%1$s」所在的授权目录已被撤销。重新授权该目录后可以再收藏。</string>
-    <string name="fav_keep">保留</string>
     <string name="fav_remove">移除收藏</string>
     <string name="fav_missing_dir_title">目录不在了</string>
     <string name="fav_missing_file_title">文件不在了</string>
@@ -603,6 +600,14 @@
     <string name="fav_added">已收藏「%1$s」· 长按收藏可改名</string>
     <string name="fav_added_n">已收藏 %1$d 项</string>
     <string name="fav_removed">已取消收藏</string>
-    <string name="fav_path_copied">路径已复制</string>
     <string name="fav_open_failed">打不开：%1$s</string>
+    <string name="fav_all">全部收藏 (%1$d)</string>
+    <string name="fav_drag_hint">长按拖动排序</string>
+    <string name="fav_all_title">全部收藏 · %1$d</string>
+    <string name="fav_a11y_move_up">上移</string>
+    <string name="fav_a11y_move_down">下移</string>
+    <string name="import_hosts">导入连接配置…</string>
+    <string name="import_hosts_done">已导入 %1$d 条连接、%2$d 个收藏</string>
+    <string name="import_hosts_failed">导入失败：%1$s</string>
+    <string name="import_hosts_bad_file">这不是 Farport 的连接配置文件。</string>
 </resources>
