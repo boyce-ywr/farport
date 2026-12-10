@@ -130,12 +130,12 @@ fun favoriteViews(favorites: FavoritesModel, workspace: FilesWorkspace): List<Fa
     val preview = workspace.previews.lastOrNull()
     return favorites.items.map { f ->
         val t = favorites.tabFor(f)
-        val here = active != null && t === active
         FavoriteView(
             fav = f,
             hostLabel = favorites.hostLabel(f),
             validity = favorites.validity(f),
-            active = here && active != null && if (f.kind == Favorite.Kind.Dir) {
+            // active 只在这里判一次空，后面整段都靠它；不能省：没开任何位置时 t 与 active 同为 null，t === active 也成立
+            active = active != null && t === active && if (f.kind == Favorite.Kind.Dir) {
                 FileListing.keyOf(if (active.loading) active.target else active.path) == f.path && active.error == null
             } else {
                 preview != null && preview.backend === active.backend && FileListing.keyOf(preview.entry.path) == f.path
