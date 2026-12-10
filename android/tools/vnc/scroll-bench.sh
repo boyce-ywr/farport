@@ -24,7 +24,7 @@
 #
 # --live 的参数（环境变量）：
 #       BEFORE_REF=<ref> AFTER_REF=<ref> SWIPES=20 FARPORT_BENCH_DEVICE=127.0.0.1:5585 FARPORT_BENCH_CONTAINER=farport-redroid-6 \
-#       BEFORE_SWIPES=<修复前次数，默认同 SWIPES> POINTER_SWIPES=10 APK_DIR=<包目录> \
+#       BEFORE_SWIPES=<修复前次数，默认同 SWIPES> FIT_SWIPES= ZOOM_SWIPES= OFF_SWIPES=<各模式单独的次数> POINTER_SWIPES=10 APK_DIR=<包目录> \
 #       OUT=<输出目录> PROBE=1 VARIANTS="after before" BEFORE_MODES="fit" AFTER_MODES="fit zoom off" tools/vnc/scroll-bench.sh --live
 #   默认 before=8e3ef64（预测滚动合入前）、after=HEAD，先跑 after（重要的先跑）；VARIANTS 可只跑其中一个（续跑）；模式：fit = 适应，zoom = 两指张开放大约 1.7 倍，
 #   off = 关掉预测滚动（回归对照，应与修复前同样的数）。
@@ -231,8 +231,8 @@ measure() {
         sleep 2
     done ) &
     local poller=$!
-    log "$tag：两指快速滑 $SW 次"
-    docker exec "$CT" /data/local/tmp/mtswipe 2 "$SW" 1000 300 400 250 2200 x >"$OUT/$tag.mt2.txt" 2>&1
+    log "$tag：两指快速滑 $MSW 次"
+    docker exec "$CT" /data/local/tmp/mtswipe 2 "$MSW" 1000 300 400 250 2200 x >"$OUT/$tag.mt2.txt" 2>&1
     log "$tag：两指慢速滑 400 px（2 秒，不触发惯性）量滚动量，滑到一半截一张"
     sleep 1
     $ADB exec-out screencap -p >"$WORK/$tag-s0.png"
@@ -273,6 +273,10 @@ for v in ${VARIANTS:-after before}; do
         # fit = 适应（画面正好占满屏高）；zoom = 两指张开放大约 1.7 倍（上下有屏外余量）；off = 关掉预测滚动（回归对照）
         tag=$v
         [ "$mode" != fit ] && tag=$v-$mode
+        # 每种模式可单独指定次数：FIT_SWIPES / ZOOM_SWIPES / OFF_SWIPES（只对 after 生效），没给就用 SW
+        n=$(echo "$mode" | tr '[:lower:]' '[:upper:]')_SWIPES
+        MSW=$SW
+        [ $v = after ] && [ -n "${!n:-}" ] && MSW=${!n}
         write_config "$([ "$mode" = off ] && echo false || echo true)"
         connect
         if [ "$mode" = zoom ]; then
