@@ -4,7 +4,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Test
 
-/** 返回栈与屏幕编码（D17）：二级页回到进来的地方，一级页交给系统退出；切语言 recreate 后屏幕原样恢复。 */
+/** 返回栈与屏幕编码（D17）：二级页回到进来的地方，功能页交给系统退出；切语言 recreate 后屏幕原样恢复。 */
 class NavTest {
     private val id = "6f1c2a1e-0d4b-4b6a-9a51-3e2f8f0c1d22"
 
@@ -34,11 +34,17 @@ class NavTest {
         assertEquals(listOf(Screen.Keys(edit), edit, Screen.HostLibrary, Screen.Main), path)
     }
 
-    @Test fun `设置下面的页回设置`() {
-        assertEquals(Screen.Settings, Nav.back(Screen.Licenses))
-        assertEquals(Screen.Settings, Nav.back(Screen.Permissions(firstRun = false)))
+    @Test fun `设置下面的页回一级页（那时一级页还停在设置）`() {
+        // 设置是一级页：从它进去的二级页返回到 Main，当前是哪一页由 ShellUiState 单独记着，不会变
+        assertEquals(Screen.Main, Nav.back(Screen.Licenses))
+        assertEquals(Screen.Main, Nav.back(Screen.Permissions(firstRun = false)))
         assertEquals(Screen.Main, Nav.back(Screen.Permissions(firstRun = true)))
-        assertEquals(Screen.Main, Nav.back(Screen.Settings))
+        val shell = ShellUiState(pillar = Pillar.Remote)
+        shell.pillar = Pillar.Settings
+        var screen: Screen = Screen.Licenses
+        screen = Nav.back(screen) ?: Screen.Main
+        assertEquals(Screen.Main, screen)
+        assertEquals(Pillar.Settings, shell.pillar)
     }
 
     @Test fun `编码解码往返（含嵌套的返回目标）`() {
@@ -52,7 +58,6 @@ class NavTest {
             Screen.EditHost(id, returnTo = Screen.HostLibrary, protocol = "Ssh"),
             Screen.Keys(),
             Screen.Keys(Screen.EditHost(id, returnTo = Screen.HostLibrary)),
-            Screen.Settings,
             Screen.Licenses,
             Screen.Permissions(true),
             Screen.Permissions(false),
@@ -67,5 +72,12 @@ class NavTest {
         assertEquals(Pillar.Terminal, Nav.decodePillar(null))
         assertEquals(Pillar.Terminal, Nav.decodePillar("Garbage"))
         assertEquals(Pillar.Files, Nav.decodePillar("Files"))
+        assertEquals(Pillar.Settings, Nav.decodePillar("Settings"))
+    }
+
+    @Test fun `旧版存下的设置屏回落到一级页`() {
+        // 设置还是二级页时存的是 "settings"；现在没有这一屏了
+        assertEquals(Screen.Main, Nav.decode("settings"))
+        assertEquals(Screen.Keys(Screen.Main), Nav.decode("keys:settings"))
     }
 }

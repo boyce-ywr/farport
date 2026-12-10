@@ -380,7 +380,7 @@
     <string name="pillar_terminal">Terminal</string>
     <string name="pillar_remote">Remote</string>
     <string name="pillar_files">Files</string>
-    <string name="shell_more">More: host library, keys, settings</string>
+    <string name="shell_more">More: host library, keys</string>
     <string name="shell_host_library">Host library</string>
     <string name="shell_add_host">Add host</string>
     <string name="shell_add_ssh_host">Add SSH host</string>

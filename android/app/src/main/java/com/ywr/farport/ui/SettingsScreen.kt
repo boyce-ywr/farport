@@ -64,6 +64,7 @@ import com.ywr.farport.ui.shell.openModeLabel
 import com.ywr.farport.ui.settings.SettingsCatalog
 import com.ywr.farport.ui.settings.SettingsSection
 import com.ywr.farport.ui.shell.ConfirmDialog
+import com.ywr.farport.ui.shell.PillarHeader
 import com.ywr.farport.ui.theme.MonoFamily
 import com.ywr.farport.ui.theme.loadFontFile
 import kotlinx.coroutines.Dispatchers
@@ -72,7 +73,8 @@ import kotlinx.coroutines.withContext
 import java.io.File
 
 /**
- * 设置页（M4，D17 重排）。改了立刻生效、立刻落盘，没有「保存」按钮。
+ * 设置页（M4，D17 重排）：底栏的第四个一级页，页头和另外三页一样（标题 + 「⋯」里的主机库 / 密钥），没有返回箭头。
+ * 改了立刻生效、立刻落盘，没有「保存」按钮。
  * 按 [SettingsCatalog] 分六区画：外观 / 终端 / 远控 / 网络与跳板 / 备份 / 实验室，每区 ≤ 6 项；页脚是版本与开源清单。
  * 危险操作（清除全部凭据、恢复默认设置）各自二次确认。
  *
@@ -81,14 +83,15 @@ import java.io.File
 @Composable
 fun SettingsScreen(
     app: FarportApp,
-    onBack: () -> Unit,
+    /** 页头「⋯」里的密钥库（主机库是 [onHostLibrary]）。 */
+    onKeys: () -> Unit,
     onPermissions: () -> Unit,
     onLicenses: () -> Unit,
     onRdpComponent: () -> Unit,
     onLanguageChanged: () -> Unit,
-    /** 「网络与跳板」里的跳板说明 → 主机库（跳板 / 隧道按主机配置）。 */
+    /** 页头「⋯」里的主机库；「网络与跳板」里的跳板说明也去这里（跳板 / 隧道按主机配置）。 */
     onHostLibrary: () -> Unit,
-    /** 滚动位置由调用方持有：进「权限」「开源清单」再回来，还停在原来的地方。 */
+    /** 滚动位置由调用方持有：切到别的一级页、进「权限」「开源清单」再回来，还停在原来的地方。 */
     listState: LazyListState = rememberLazyListState(),
 ) {
     val settings = app.settings
@@ -478,7 +481,7 @@ fun SettingsScreen(
     }
 
     LazyColumn(Modifier.fillMaxSize().padding(horizontal = 16.dp), state = listState) {
-        item(key = "top") { TopBar(tx(R.string.settings), onBack) }
+        item(key = "top") { PillarHeader(tx(R.string.settings), onHostLibrary = onHostLibrary, onKeys = onKeys) }
         for ((section, list) in SettingsCatalog.sections) {
             item(key = "s:" + section.name) { SectionTitle(sectionTitle(section)) }
             items(list, key = { it.name }) { Item(it) }

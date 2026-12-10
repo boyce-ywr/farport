@@ -380,7 +380,7 @@
     <string name="pillar_terminal">终端</string>
     <string name="pillar_remote">远控</string>
     <string name="pillar_files">文件</string>
-    <string name="shell_more">更多：主机库、密钥、设置</string>
+    <string name="shell_more">更多：主机库、密钥</string>
     <string name="shell_host_library">主机库</string>
     <string name="shell_add_host">添加主机</string>
     <string name="shell_add_ssh_host">添加 SSH 主机</string>
