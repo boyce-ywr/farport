@@ -58,6 +58,7 @@ import com.ywr.farport.data.ThemeMode
 import com.ywr.farport.feature.remote.PointerMode
 import com.ywr.farport.feature.remote.PredictiveScroll
 import com.ywr.farport.feature.remote.ScrollSpeed
+import com.ywr.farport.feature.terminal.steppedFontSp
 import com.ywr.farport.ui.settings.SettingItem
 import com.ywr.farport.core.mux.OpenMode
 import com.ywr.farport.ui.shell.openModeLabel
@@ -250,7 +251,7 @@ fun SettingsScreen(
             SettingItem.FontSize -> SettingBlock(tx(R.string.settings_font_size)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     TextAction("A−", description = tx(R.string.a11y_font_smaller), enabled = settings.fontSizeSp > Settings.MIN_FONT_SP) {
-                        settings.fontSizeSp -= 1f
+                        settings.fontSizeSp = steppedFontSp(settings.fontSizeSp, -1)
                     }
                     Text(
                         tx(R.string.font_size_value, settings.fontSizeSp.toInt()),
@@ -259,7 +260,7 @@ fun SettingsScreen(
                         color = scheme.onSurface,
                     )
                     TextAction("A+", description = tx(R.string.a11y_font_larger), enabled = settings.fontSizeSp < Settings.MAX_FONT_SP) {
-                        settings.fontSizeSp += 1f
+                        settings.fontSizeSp = steppedFontSp(settings.fontSizeSp, 1)
                     }
                 }
             }

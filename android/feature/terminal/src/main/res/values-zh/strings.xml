@@ -39,4 +39,7 @@
     <string name="term_view_output">看输出</string>
     <string name="term_files">文件</string>
     <string name="term_a11y_files">浏览这台主机的文件</string>
+    <string name="term_font_size">%1$s sp</string>
+    <string name="term_font_size_min">%1$s sp · 最小</string>
+    <string name="term_font_size_max">%1$s sp · 最大</string>
 </resources>
