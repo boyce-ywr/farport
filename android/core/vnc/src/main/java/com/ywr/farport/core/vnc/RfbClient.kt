@@ -110,6 +110,18 @@ class RfbClient(
     /** 两次增量请求之间至少隔多久（帧率上限：30 fps = 33 ms；0 = 不限）。 */
     @Volatile var minFrameIntervalMs = 0L
 
+    /**
+     * 请求节奏（见 [UpdatePacer]）：收到更新立刻要下一帧；有输入、或在途请求太久没回音（服务端没变化就不回）时补发；
+     * 静止时保持低频心跳，远端自己的变化也能要回来。[pacer]、[fullPending]、探测状态都只在 [lock] 里改。
+     * 请求只由发送线程发（[pump]），别的线程改完状态后 [wake] 它。
+     */
+    private val pacer = UpdatePacer()
+    private val lock = Any()
+    private var fullPending = false
+
+    /** 换档前发的同步探测（排在所有增量请求之后）：它的回答之前，旧请求的回答都已经到了。 */
+    private var syncProbe = false
+
     /** 后台：每秒只要一次画面（保持连接、看门狗不误报），省电省流量。 */
     @Volatile var paused = false
 
@@ -134,7 +146,6 @@ class RfbClient(
     @Volatile var lastInputLatencyMs: Int? = null
         private set
     @Volatile private var inputAt = 0L
-    private var lastRequestAt = 0L
     private var firstUpdateSeen = false
     @Volatile var latencyMs: Int? = null
         private set
@@ -190,7 +201,7 @@ class RfbClient(
         send(RfbMessages.setPixelFormat(fmt))
         send(RfbMessages.setEncodings(encodingsFor(quality)))
         send(RfbMessages.updateRequest(false, 0, 0, w, h))
-        lastRequestAt = System.nanoTime()
+        pacer.onSent(nowMs())
         flushQueue()
         return info
     }
@@ -381,6 +392,7 @@ class RfbClient(
         var resized = false
         val fb = framebuffer
         var changed = false
+        var dirtyRects: List<Rect> = emptyList()
         synchronized(fb.lock) {
             for (i in 0 until n) {
                 val x = input.readU16()
@@ -419,6 +431,7 @@ class RfbClient(
             }
             if (resized) listener.onResize(fb)
             val dirty = fb.takeDirty()
+            dirtyRects = dirty
             if (dirty.isNotEmpty()) {
                 changed = true
                 listener.onUpdate(fb, dirty)
@@ -427,7 +440,7 @@ class RfbClient(
         // 统计
         statUpdates++
         statBytes += input.bytesRead - bytesBefore
-        var now = System.nanoTime()
+        val now = System.nanoTime()
         val costMs = (now - receivedAt) / 1e6f
         decodeMs = if (decodeMs == 0f) costMs else decodeMs * 0.8f + costMs * 0.2f
         val ia = inputAt
@@ -451,42 +464,71 @@ class RfbClient(
             statBytes = 0
             statWindowStart = now
         }
-        // 帧率上限 / 后台：离上一次请求不到间隔就先等（没有未完成的请求时服务端不会再发画面，等待期间不丢东西）
-        val interval = if (paused) 1000L else minFrameIntervalMs
-        val wait = interval - (now - lastRequestAt) / 1_000_000
-        if (wait > 0) {
-            try {
-                Thread.sleep(wait)
-            } catch (_: InterruptedException) {
-                close()
-                return
-            }
-            now = System.nanoTime()
-        }
-        // 在线换档：此刻没有未完成的请求（探测也回来了），改像素格式与编码不会和在途的画面错位
-        val q = pendingQuality
-        var full = false
-        if (q != null && probeSentAt == 0L) {
-            pendingQuality = null
-            if (q != quality) {
-                val newFmt = formatFor(q)
-                if (newFmt != formatFor(quality)) {
-                    send(RfbMessages.setPixelFormat(newFmt))
-                    decoders.format = newFmt
-                    full = true
+        // 只是 1×1 探测的回答：不算回答了在途的增量请求（有的服务端把两者分开回答，增量那个的回答可能还在后面）。
+        // 合并回答的服务端（TigerVNC）若因此把增量请求「用掉」了，最迟一个心跳后补发。
+        val probeOnly = probe != 0L && !resized && dirtyRects.all { it == PROBE_RECT }
+        synchronized(lock) {
+            // 补发过的请求可能还有回答在路上（旧像素格式），这时不换档，等下一次干净的回答（或同步探测的回答）
+            val clean = pacer.unanswered <= 1 || (probeOnly && syncProbe)
+            syncProbe = false
+            if (!probeOnly) pacer.onUpdate(nowMs(), changed || resized)
+            // 在线换档：此刻没有未完成的请求（探测也回来了），改像素格式与编码不会和在途的画面错位
+            val q = pendingQuality
+            if (q != null && clean && probeSentAt == 0L) {
+                pendingQuality = null
+                if (q != quality) {
+                    val newFmt = formatFor(q)
+                    if (newFmt != formatFor(quality)) {
+                        send(RfbMessages.setPixelFormat(newFmt))
+                        decoders.format = newFmt
+                        fullPending = true
+                    }
+                    send(RfbMessages.setEncodings(encodingsFor(q)))
+                    quality = q
                 }
-                send(RfbMessages.setEncodings(encodingsFor(q)))
-                quality = q
             }
         }
-        // 下一帧：增量请求整屏（服务端有变化才回）；每 2 秒插一个 1×1 的非增量请求测往返延迟
-        if (!full && probeSentAt == 0L && now - lastProbe > 2_000_000_000L) {
-            lastProbe = now
-            probeSentAt = System.nanoTime()
-            send(RfbMessages.updateRequest(false, 0, 0, 1, 1))
+        wake()
+    }
+
+    /**
+     * 发送线程：该要画面就发请求，返回下一次该检查的等待毫秒数。
+     * 下一帧是增量请求整屏（服务端有变化才回）；每 2 秒顺带一个 1×1 的非增量请求测往返延迟。
+     */
+    private fun pump(): Long {
+        if (closed.get() || !::framebuffer.isInitialized) return IDLE_POLL_MS
+        synchronized(lock) {
+            val t = nowMs()
+            val full = fullPending
+            val wait = if (full) 0L else pacer.waitMs(t, minFrameIntervalMs, paused)
+            if (wait > 0) return wait
+            val now = System.nanoTime()
+            if (pacer.inFlight && pendingQuality != null) {
+                // 等着换档：不补发增量请求（它的回答可能晚到），改用探测拿一个干净的同步点
+                if (probeSentAt == 0L) {
+                    lastProbe = now
+                    probeSentAt = now
+                    syncProbe = true
+                    send(RfbMessages.updateRequest(false, 0, 0, 1, 1))
+                }
+                return PROBE_WAIT_MS
+            }
+            if (!full && probeSentAt == 0L && now - lastProbe > 2_000_000_000L) {
+                lastProbe = now
+                probeSentAt = now
+                send(RfbMessages.updateRequest(false, 0, 0, 1, 1))
+            }
+            val fb = framebuffer
+            send(RfbMessages.updateRequest(!full, 0, 0, fb.width, fb.height))
+            fullPending = false
+            pacer.onSent(t)
+            return pacer.waitMs(t, minFrameIntervalMs, paused).coerceAtLeast(1)
         }
-        send(RfbMessages.updateRequest(!full, 0, 0, fb.width, fb.height))
-        lastRequestAt = now
+    }
+
+    /** 让发送线程马上重新算一次该不该发请求。 */
+    private fun wake() {
+        if (!closed.get()) sendQueue.offer(WAKE)
     }
 
     /**
@@ -494,17 +536,21 @@ class RfbClient(
      * 静止画面下增量请求不会有回音，靠它测 RTT、让看门狗知道链路还活着。任何线程都能调。
      */
     fun probe() {
-        if (closed.get() || !::framebuffer.isInitialized || probeSentAt != 0L) return
-        val now = System.nanoTime()
-        if (now - lastMessageAt < 1_500_000_000L) return
-        lastProbe = now
-        probeSentAt = now
-        send(RfbMessages.updateRequest(false, 0, 0, 1, 1))
+        if (closed.get() || !::framebuffer.isInitialized) return
+        synchronized(lock) {
+            if (probeSentAt != 0L) return
+            val now = System.nanoTime()
+            if (now - lastMessageAt < 1_500_000_000L) return
+            lastProbe = now
+            probeSentAt = now
+            send(RfbMessages.updateRequest(false, 0, 0, 1, 1))
+        }
     }
 
     /** 在线换档：在下一次请求画面之前生效（不重连）。 */
     fun setQuality(q: RfbQuality) {
         pendingQuality = q
+        wake()
     }
 
     private var lastProbe = 0L
@@ -529,12 +575,15 @@ class RfbClient(
         if (sender != null) return
         sender = Thread({
             try {
+                var wait = 0L
                 while (!closed.get()) {
-                    val first = sendQueue.poll(500, TimeUnit.MILLISECONDS) ?: continue
-                    output.write(first)
-                    // 把已经排着的一起写出去，再 flush 一次
-                    while (true) output.write(sendQueue.poll() ?: break)
-                    output.flush()
+                    // 有东西要发、被叫醒、或到了该要画面的时候
+                    val first = sendQueue.poll(wait.coerceIn(1, IDLE_POLL_MS), TimeUnit.MILLISECONDS)
+                    var wrote = first != null && write(first)
+                    wait = pump()
+                    // 把已经排着的（含刚排进去的请求）一起写出去，再 flush 一次
+                    while (true) wrote = write(sendQueue.poll() ?: break) || wrote
+                    if (wrote) output.flush()
                 }
             } catch (_: IOException) {
                 close()
@@ -543,9 +592,23 @@ class RfbClient(
         }, "rfb-send").apply { isDaemon = true; start() }
     }
 
+    private fun write(b: ByteArray): Boolean {
+        if (b.isEmpty()) return false
+        output.write(b)
+        return true
+    }
+
     private fun flushQueue() {
-        while (true) output.write(sendQueue.poll() ?: break)
+        while (true) write(sendQueue.poll() ?: break)
         output.flush()
+    }
+
+    /** 输入：记下时间（发送线程据此补发请求），和报文一起在锁里排队，保证请求排在输入之后。 */
+    private fun sendInput(bytes: ByteArray) {
+        synchronized(lock) {
+            pacer.onInput(nowMs())
+            send(bytes)
+        }
     }
 
     private fun send(bytes: ByteArray) {
@@ -558,7 +621,7 @@ class RfbClient(
         if (buttons and 0x7 != lastButtons and 0x7 && buttons and 0x7 != 0) inputAt = System.nanoTime()
         lastButtons = buttons
         val fb = framebuffer
-        send(RfbMessages.pointer(x.coerceIn(0, fb.width - 1), y.coerceIn(0, fb.height - 1), buttons))
+        sendInput(RfbMessages.pointer(x.coerceIn(0, fb.width - 1), y.coerceIn(0, fb.height - 1), buttons))
     }
 
     @Volatile private var lastButtons = 0
@@ -571,12 +634,12 @@ class RfbClient(
         if (!::framebuffer.isInitialized || count <= 0) return
         lastButtons = 0
         val fb = framebuffer
-        send(RfbMessages.wheel(x.coerceIn(0, fb.width - 1), y.coerceIn(0, fb.height - 1), bit, count))
+        sendInput(RfbMessages.wheel(x.coerceIn(0, fb.width - 1), y.coerceIn(0, fb.height - 1), bit, count))
     }
 
     fun key(keysym: Int, down: Boolean) {
         if (down && !Keysym.isModifier(keysym)) inputAt = System.nanoTime()
-        send(RfbMessages.key(if (appleServer) appleKeysym(keysym) else keysym, down))
+        sendInput(RfbMessages.key(if (appleServer) appleKeysym(keysym) else keysym, down))
     }
 
     /** 握手完成且对方是 macOS 屏幕共享（见 [RfbServerInfo.apple]）。 */
@@ -597,7 +660,10 @@ class RfbClient(
     fun refresh() {
         if (!::framebuffer.isInitialized) return
         val fb = framebuffer
-        send(RfbMessages.updateRequest(false, 0, 0, fb.width, fb.height))
+        synchronized(lock) {
+            send(RfbMessages.updateRequest(false, 0, 0, fb.width, fb.height))
+            pacer.onSent(nowMs())
+        }
     }
 
     override fun close() {
@@ -608,6 +674,13 @@ class RfbClient(
     }
 
     companion object {
+        private val WAKE = ByteArray(0)
+        private val PROBE_RECT = Rect(0, 0, 1, 1)
+        private const val IDLE_POLL_MS = 500L
+        private const val PROBE_WAIT_MS = 50L
+
+        private fun nowMs() = System.nanoTime() / 1_000_000
+
         /** 安全类型的选择顺序：免认证 > ARD（配了用户名）> VeNCrypt（有能用的子类型）> VNC 密码 > Tight > ARD（没配用户名，现场问）。 */
         fun chooseSecurity(offered: List<Int>, hasUsername: Boolean): Int? {
             val order = buildList {
