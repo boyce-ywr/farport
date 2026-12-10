@@ -67,6 +67,9 @@ sealed class ActiveSession(val id: String, val hostId: String?) {
             internal set
         val input = TerminalInput(controller)
         val viewState = TerminalViewState()
+
+        /** 回形针 / 粘贴图片的上传（经这个会话那条 SSH 连接的 SFTP）。 */
+        val uploads = TerminalUploads()
         override val displayName: String get() = controller.session.displayName
     }
 

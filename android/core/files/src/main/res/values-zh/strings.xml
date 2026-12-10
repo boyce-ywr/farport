@@ -52,4 +52,13 @@
     <string name="files_fmt_time_this_year" translatable="false">MM-dd HH:mm</string>
     <string name="files_fmt_time_other_year" translatable="false">yyyy-MM-dd</string>
     <string name="files_fmt_time_full" translatable="false">yyyy-MM-dd HH:mm:ss</string>
+    <string name="files_upload_bad_dir">上传目录写法不对：%1$s</string>
+    <string name="files_upload_not_a_dir">%1$s 已存在，但不是文件夹</string>
+    <string name="files_upload_verify_failed">%1$s 校验没通过：远端 %2$s，应为 %3$s。没有插入路径。</string>
+    <string name="files_upload_cancelled">已取消上传，没有插入路径。</string>
+    <string name="files_upload_no_permission">没有 SFTP 写权限（%1$s）。可以在 设置 → 终端 里换个上传目录。</string>
+    <string name="files_upload_disconnected">上传途中连接断开：%1$s</string>
+    <string name="files_upload_failed">上传失败：%1$s</string>
+    <string name="files_upload_busy">这个会话正在上传，等它传完再试。</string>
+    <string name="files_upload_not_connected">会话没有连上。先重连，再点重试。</string>
 </resources>

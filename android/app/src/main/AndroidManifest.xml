@@ -54,6 +54,17 @@
             </intent-filter>
         </activity>
 
+        <!-- 终端附件「拍照」：相机应用把照片写进 cache/attach，再经 SFTP 传到远端（只暴露这一个目录，不导出） -->
+        <provider
+            android:name="androidx.core.content.FileProvider"
+            android:authorities="${applicationId}.attach"
+            android:exported="false"
+            android:grantUriPermissions="true">
+            <meta-data
+                android:name="android.support.FILE_PROVIDER_PATHS"
+                android:resource="@xml/attach_paths" />
+        </provider>
+
         <service
             android:name=".session.SessionService"
             android:exported="false"

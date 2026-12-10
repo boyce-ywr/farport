@@ -34,6 +34,10 @@ dependencies {
 
     testImplementation(project(":testing"))
     testImplementation("junit:junit:4.13.2")
+    // android.jar 里的 org.json 只是桩：快捷键盘配置的 JSON 读写要一个真的实现
+    testImplementation("org.json:json:20240303")
+    // TerminalController 在 Main 调度器上收集会话状态：单测里换成测试调度器
+    testImplementation("org.jetbrains.kotlinx:kotlinx-coroutines-test:1.10.2")
     androidTestImplementation("androidx.test:runner:1.6.2")
     androidTestImplementation("androidx.test.ext:junit:1.2.1")
 }

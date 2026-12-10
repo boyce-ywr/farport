@@ -107,6 +107,11 @@ import com.ywr.farport.ui.shell.FilesDrawer
 import com.ywr.farport.ui.shell.FilesPage
 import com.ywr.farport.ui.shell.HostLibraryScreen
 import com.ywr.farport.ui.shell.Nav
+import com.ywr.farport.ui.settings.KeyBarScreen
+import com.ywr.farport.ui.AttachSources
+import com.ywr.farport.ui.UploadOverlay
+import com.ywr.farport.ui.rememberAttachPicker
+import com.ywr.farport.session.UploadBatch
 import com.ywr.farport.ui.shell.Pillar
 import com.ywr.farport.ui.shell.PillarFrame
 import com.ywr.farport.ui.shell.RemotePage
@@ -823,6 +828,7 @@ private fun FarportRoot(app: FarportApp, onRecreate: () -> Unit) {
                     onRdpComponent = { dialog = RootDialog.RdpComponent },
                     onLanguageChanged = onRecreate,
                     onHostLibrary = actions.hostLibrary,
+                    onKeyBar = { screen = Screen.KeyBar },
                     listState = shell.list(Pillar.Settings),
                 )
             }
@@ -846,6 +852,7 @@ private fun FarportRoot(app: FarportApp, onRecreate: () -> Unit) {
             HostLibraryScreen(hosts = hosts, usage = app.usage, actions = actions, onBack = { screen = Screen.Main })
         }
         Screen.Licenses -> Box(inset) { LicensesScreen(onBack = { screen = Screen.Main }) }
+        Screen.KeyBar -> Box(inset) { KeyBarScreen(app.settings, onBack = { screen = Screen.Main }) }
         is Screen.Permissions -> Box(inset) {
             OnboardingScreen(firstRun = s.firstRun, onDone = { if (s.firstRun) finishOnboarding() else screen = Screen.Main })
         }
@@ -931,6 +938,21 @@ private fun FarportRoot(app: FarportApp, onRecreate: () -> Unit) {
                         }
                         val tabItems = sessionTabItems(sessions.sessions, app.hosts::get)
                         val me = tabItems.firstOrNull { it.id == active.id }
+                        // 附件：只有 SSH 会话（含 tmux / herdr）有远端可传；走这台主机那条共享连接上的 SFTP，插入到这个终端
+                        val sshHost = host?.takeIf { it.protocol == Protocol.Ssh }
+                        val uploads = active.uploads
+                        val upload: (UploadBatch) -> Unit = { batch ->
+                            if (sshHost != null) {
+                                uploads.start(
+                                    batch,
+                                    backend = { sessions.openSftp(sshHost) },
+                                    connected = { active.controller.session.state.value == SessionState.Connected },
+                                    dir = { app.settings.uploadDir },
+                                    insert = active.input::paste,
+                                )
+                            }
+                        }
+                        val attach = rememberAttachPicker(upload) { msg -> Toast.makeText(context, msg, Toast.LENGTH_SHORT).show() }
                         SessionFrame(tabItems, activeId = active.id, actions = tabActions, modifier = inset) { body ->
                             TerminalScreen(
                                 controller = active.controller,
@@ -941,6 +963,10 @@ private fun FarportRoot(app: FarportApp, onRecreate: () -> Unit) {
                                 fontFamily = MonoFamily,
                                 fontSizeSp = app.settings.fontSizeSp,
                                 onFontSize = { app.settings.fontSizeSp = it },
+                                keyBar = app.settings.keyBar,
+                                onAttach = attach.takeIf { sshHost != null },
+                                onPasteImage = if (sshHost != null) { uri -> upload(AttachSources.clipboard(context, uri)) } else null,
+                                overlay = { UploadOverlay(uploads) },
                                 onEditConnection = editHost,
                                 disconnectedArt = { Illustration(Art.Disconnected, size = 88.dp) },
                                 onBack = { if (!drawerBack()) screen = Screen.Main },

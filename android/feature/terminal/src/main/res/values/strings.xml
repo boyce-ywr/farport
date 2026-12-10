@@ -42,4 +42,20 @@
     <string name="term_font_size">%1$s sp</string>
     <string name="term_font_size_min">%1$s sp · smallest</string>
     <string name="term_font_size_max">%1$s sp · largest</string>
+    <string name="term_a11y_enter">Enter</string>
+    <string name="term_a11y_backspace">Backspace</string>
+    <string name="term_a11y_custom_key">Custom key %1$s</string>
+    <string name="term_a11y_labeled_key">%1$s (%2$s)</string>
+    <string name="term_a11y_attach">Attach files: upload to this host and insert the paths</string>
+    <string name="term_attach_files">Files</string>
+    <string name="term_attach_camera">Take photo</string>
+    <string name="term_attach_gallery">Photos</string>
+    <string name="term_preset_default">Default</string>
+    <string name="term_preset_haven">Haven style</string>
+    <string name="term_preset_tmux">tmux style</string>
+    <string name="term_preset_minimal">Minimal</string>
+    <string name="term_keys_import_bad">Not a key bar configuration file</string>
+    <string name="term_keys_text_empty">Text is empty</string>
+    <string name="term_keys_text_too_long">Text is longer than %1$d characters</string>
+    <string name="term_keys_text_bad_escape">Invalid escape at character %1$d</string>
 </resources>

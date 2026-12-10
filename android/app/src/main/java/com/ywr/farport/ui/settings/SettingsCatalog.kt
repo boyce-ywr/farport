@@ -1,10 +1,10 @@
 package com.ywr.farport.ui.settings
 
 /**
- * 设置页的目录（D17）：六个分区、每区 ≤ 6 项，顺序就是页面上的顺序。界面按这张表逐项画（`when` 穷举，漏画编译不过），
+ * 设置页的目录（D17）：七个分区（2026-12 owner 要求在「终端」后加「快捷键盘」）、每区 ≤ 6 项，顺序就是页面上的顺序。界面按这张表逐项画（`when` 穷举，漏画编译不过），
  * 单测拿它对照 v1 的设置项清单，保证重排时一项都没丢。
  */
-enum class SettingsSection { Appearance, Terminal, Remote, Network, Backup, Lab }
+enum class SettingsSection { Appearance, Terminal, KeyBar, Remote, Network, Backup, Lab }
 
 enum class SettingItem(val section: SettingsSection?) {
     // 外观
@@ -17,6 +17,11 @@ enum class SettingItem(val section: SettingsSection?) {
     Scrollback(SettingsSection.Terminal),
     LocalShell(SettingsSection.Terminal),
     OpenMode(SettingsSection.Terminal),
+    UploadDir(SettingsSection.Terminal),
+
+    // 快捷键盘
+    KeyRows(SettingsSection.KeyBar),
+    KeyLayout(SettingsSection.KeyBar),
 
     // 远控
     RdpQuality(SettingsSection.Remote),

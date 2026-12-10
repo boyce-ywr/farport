@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 终端附件：只把拍照的临时文件目录（cache/attach）交给相机应用写入 -->
+<paths>
+    <cache-path name="attach" path="attach/" />
+</paths>
