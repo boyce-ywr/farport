@@ -7,6 +7,7 @@ import com.ywr.farport.core.ssh.SshAuth
 import com.ywr.farport.core.ssh.SshConnection
 import com.ywr.farport.core.ssh.SshInteraction
 import com.ywr.farport.core.ssh.SshTarget
+import com.ywr.farport.testing.DeadPort
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -108,9 +109,10 @@ class WolRigTest {
             }
             // 等待开机时经中继探测：开着的端口 true，关着的 false
             ServerSocket(0).use { open ->
-                val closed = ServerSocket(0).use { it.localPort }
-                assertTrue(conn.probeTcp("127.0.0.1", open.localPort))
-                assertTrue(!conn.probeTcp("127.0.0.1", closed))
+                DeadPort().use { closed ->
+                    assertTrue(conn.probeTcp("127.0.0.1", open.localPort))
+                    assertTrue(!conn.probeTcp("127.0.0.1", closed.port))
+                }
             }
         } finally {
             lease.close()

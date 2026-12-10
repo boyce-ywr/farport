@@ -2,6 +2,7 @@ package com.ywr.farport.core.ssh
 
 import com.ywr.farport.core.session.SessionState
 import com.ywr.farport.core.session.ShellOutput
+import com.ywr.farport.testing.DeadPort
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
@@ -237,7 +238,7 @@ class SshConnectionTest {
         val srv = TestSshServer().also { servers += it }
         val open = java.net.ServerSocket(0, 5, java.net.InetAddress.getLoopbackAddress())
         closers += { open.close() }
-        val closedPort = java.net.ServerSocket(0).use { it.localPort }
+        val closedPort = DeadPort().also { d -> closers += { d.close() } }.port
         val auths = AtomicInteger()
         val conn = connection(srv, auths = auths)
         // 没有别人用这条连接时：每次探测临时连一下、用完就断

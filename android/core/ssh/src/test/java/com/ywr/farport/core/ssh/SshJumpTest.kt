@@ -2,6 +2,7 @@ package com.ywr.farport.core.ssh
 
 import com.ywr.farport.core.session.SessionState
 import com.ywr.farport.core.session.ShellOutput
+import com.ywr.farport.testing.DeadPort
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
@@ -91,6 +92,9 @@ class SshJumpTest {
         throw AssertionError()
     }
 
+    /** 回环上一个没人听的端口；占着不放直到用例结束，见 [DeadPort]。 */
+    private fun deadPort(): Int = DeadPort().also { d -> closers += { d.close() } }.port
+
     /** 本机起一个「内网服务」：读 5 个字节、倒序写回。 */
     private fun echoService(): ServerSocket {
         val ss = ServerSocket(0, 5, InetAddress.getLoopbackAddress())
@@ -146,7 +150,7 @@ class SshJumpTest {
         ct.openTunnel("127.0.0.1", echo.localPort).use { tunnel -> assertEquals("olleh", roundTrip(tunnel.localPort)) }
 
         // 远程开机的端口探测
-        val closedPort = ServerSocket(0).use { it.localPort }
+        val closedPort = deadPort()
         assertTrue(ct.probeTcp("127.0.0.1", echo.localPort))
         assertFalse(ct.probeTcp("127.0.0.1", closedPort))
 
@@ -222,7 +226,7 @@ class SshJumpTest {
         }
         // 3) 最后一台跳板够不着目标（目标端口没人听）
         run {
-            val dead = ServerSocket(0).use { it.localPort }
+            val dead = deadPort()
             val ui = RecordingInteraction()
             val ct = hop(t, "T", ui, jump = hop(b, "B", ui, jump = hop(a, "A", ui)), port = dead)
             val e = expectConnectFailure { ct.acquire() }
@@ -239,7 +243,7 @@ class SshJumpTest {
         }
         // 5) 第一台跳板连不上（端口没人听）
         run {
-            val dead = ServerSocket(0).use { it.localPort }
+            val dead = deadPort()
             val ui = RecordingInteraction()
             val ct = hop(t, "T", ui, jump = hop(a, "A", ui, port = dead))
             val e = expectConnectFailure { ct.acquire() }
