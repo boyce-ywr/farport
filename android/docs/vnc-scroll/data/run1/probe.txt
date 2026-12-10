@@ -1,0 +1,19 @@
+    [scroll] info w=1920 h=1080 quality=Low rtt=274 at=600,600 kick=move
+    [scroll] notch n=1 btn=4 px=-1 first_ms=259 updates=1
+    [scroll] notch n=1 btn=5 px=1 first_ms=219 updates=1
+    [scroll] notch n=4 btn=4 px=-4 first_ms=245 updates=1
+    [scroll] notch n=4 btn=5 px=4 first_ms=162 updates=1
+    [scroll] notch n=16 btn=4 px=-16 first_ms=236 updates=1
+    [scroll] notch n=16 btn=5 px=16 first_ms=233 updates=1
+    [scroll] notch n=64 btn=4 px=-64 first_ms=256 updates=1
+    [scroll] notch n=64 btn=5 px=64 first_ms=472 updates=1
+    [scroll] stream rep=0 btn=4 rate=60 per=8 dur=400 notches=200 px=-200 first_ms=312 lag_p50=390 lag_p90=617 end_ms=534 updates=3 gaps_ms=179/443 recv_ms=4 kBps=260
+    [scroll] stream rep=1 btn=5 rate=60 per=8 dur=400 notches=200 px=200 first_ms=294 lag_p50=348 lag_p90=418 end_ms=331 updates=3 gaps_ms=174/263 recv_ms=5 kBps=506
+    [scroll] stream rep=2 btn=4 rate=60 per=8 dur=400 notches=200 px=-200 first_ms=288 lag_p50=343 lag_p90=792 end_ms=725 updates=3 gaps_ms=205/632 recv_ms=14 kBps=775
+    [scroll] stream rep=3 btn=5 rate=60 per=8 dur=400 notches=200 px=200 first_ms=198 lag_p50=275 lag_p90=379 end_ms=667 updates=4 gaps_ms=160/220/488 recv_ms=7 kBps=902
+    [scroll] stream rep=4 btn=4 rate=60 per=8 dur=400 notches=200 px=-200 first_ms=262 lag_p50=317 lag_p90=398 end_ms=251 updates=3 gaps_ms=236/153 recv_ms=1 kBps=494
+    [scroll] stream rep=5 btn=5 rate=60 per=8 dur=400 notches=200 px=200 first_ms=283 lag_p50=377 lag_p90=451 end_ms=351 updates=3 gaps_ms=244/224 recv_ms=2 kBps=463
+    [scroll] stream rep=6 btn=4 rate=60 per=8 dur=400 notches=200 px=-200 first_ms=241 lag_p50=302 lag_p90=375 end_ms=760 updates=4 gaps_ms=184/210/525 recv_ms=31 kBps=579
+    [scroll] stream rep=7 btn=5 rate=60 per=8 dur=400 notches=200 px=200 first_ms=254 lag_p50=316 lag_p90=421 end_ms=387 updates=3 gaps_ms=262/271 recv_ms=2 kBps=595
+    [scroll] stream rep=8 btn=4 rate=60 per=8 dur=400 notches=200 px=-200 first_ms=262 lag_p50=406 lag_p90=844 end_ms=744 updates=3 gaps_ms=244/638 recv_ms=19 kBps=545
+    [scroll] stream rep=9 btn=5 rate=60 per=8 dur=400 notches=200 px=200 first_ms=273 lag_p50=270 lag_p90=337 end_ms=203 updates=3 gaps_ms=180/151 recv_ms=2 kBps=447

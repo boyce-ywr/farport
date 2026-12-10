@@ -101,6 +101,68 @@ class PointerTest {
         assertEquals(0, w.add(-10f))
     }
 
+    /** macOS（一格 = 1 远端像素）：同样的手指位移 → 屏幕上同样的滚动量，与缩放无关；修复前 32 dp 一格只滚 1 像素。 */
+    @Test
+    fun appleWheelFollowsFinger() {
+        val density = 2.625f
+        for (scale in listOf(0.5f, 0.88f, 1f, 2f)) {
+            val step = Gestures.wheelStepPx(1f, scale, density)
+            val w = WheelAccumulator()
+            var notches = 0
+            repeat(40) { notches += w.add(10f, step) } // 手指向下 400 屏幕像素，分 40 次
+            val onScreen = notches * 1f * scale // 远端滚 notches 像素，画到屏幕上乘缩放
+            assertEquals("scale=$scale", 400f, onScreen, scale + 0.01f)
+        }
+        // 位移加倍，格数加倍（成正比）
+        val step = Gestures.wheelStepPx(1f, 0.88f, density)
+        val a = WheelAccumulator().add(300f, step)
+        val b = WheelAccumulator().add(600f, step)
+        assertEquals(a * 2f, b.toFloat(), 1f)
+        // 不知道一格多少像素的服务端：沿用 32 dp 一格
+        assertEquals(32f * density, Gestures.wheelStepPx(null, 0.88f, density), 1e-4f)
+        assertEquals(12, WheelAccumulator().add(400f * density, Gestures.wheelStepPx(null, 1f, density)))
+        // 缩得极小也有下限
+        assertEquals(Gestures.MIN_STEP_PX, Gestures.wheelStepPx(1f, 0.01f, density), 1e-6f)
+    }
+
+    @Test
+    fun wheelPacerCapsBatchRate() {
+        val p = WheelPacer(minIntervalMs = 17, maxPerBatch = 100)
+        assertNull(p.take(0))
+        p.add(5, 0)
+        assertEquals(5 to 0, p.take(1000)) // 第一批立即发
+        p.add(3, 0)
+        assertEquals(16L, p.waitMs(1001))
+        assertNull(p.take(1001)) // 不到 17 ms：攒着
+        p.add(4, -2)
+        assertEquals(7 to -2, p.take(1017)) // 到点一起发
+        // 一秒里每毫秒都来一格：最多 60 批，一格不丢
+        var batches = 0
+        var total = 0
+        for (t in 2000L until 3000L) {
+            p.add(1, 0)
+            p.take(t)?.let { batches++; total += it.first }
+        }
+        p.take(4000)?.let { total += it.first }
+        assertTrue("batches=$batches", batches <= 60)
+        assertEquals(1000, total)
+        // 单批上限：多的留到下一批
+        p.add(250, 0)
+        assertEquals(100 to 0, p.take(5000))
+        assertTrue(p.pending)
+        p.clear()
+        assertFalse(p.pending)
+    }
+
+    @Test
+    fun mouseWheelOnApplePixelServer() {
+        assertEquals(1, Gestures.mouseWheelNotches(1f, null))
+        assertEquals(-1, Gestures.mouseWheelNotches(-0.2f, null))
+        assertEquals(40, Gestures.mouseWheelNotches(1f, 1f))
+        assertEquals(-80, Gestures.mouseWheelNotches(-2f, 1f))
+        assertEquals(0, Gestures.mouseWheelNotches(0f, 1f))
+    }
+
     @Test
     fun inertiaDecaysAndStops() {
         val s = ScrollInertia(timeConstantMs = 300f, stopPxPerMs = 0.05f, minStartPxPerMs = 0.3f)

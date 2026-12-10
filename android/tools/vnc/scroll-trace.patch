@@ -1,0 +1,152 @@
+diff --git a/android/core/vnc/src/main/java/com/ywr/farport/core/vnc/RfbClient.kt b/android/core/vnc/src/main/java/com/ywr/farport/core/vnc/RfbClient.kt
+index 632ea32..6b7fa2a 100644
+--- a/android/core/vnc/src/main/java/com/ywr/farport/core/vnc/RfbClient.kt
++++ b/android/core/vnc/src/main/java/com/ywr/farport/core/vnc/RfbClient.kt
+@@ -378,6 +378,7 @@ class RfbClient(
+             probeSentAt = 0L
+         }
+         val bytesBefore = input.bytesRead
++        val traceRead0 = input.traceReadNanos // FPTRACE
+         var resized = false
+         val fb = framebuffer
+         var changed = false
+@@ -419,6 +420,8 @@ class RfbClient(
+             }
+             if (resized) listener.onResize(fb)
+             val dirty = fb.takeDirty()
++            val tArea = dirty.sumOf { it.area } // FPTRACE
++            if (tArea * 10 >= fb.width.toLong() * fb.height) println("FPTRACE fbu recv=$receivedAt dec=${System.nanoTime()} area=$tArea bytes=${input.bytesRead - bytesBefore} wait=${input.traceReadNanos - traceRead0}") // FPTRACE
+             if (dirty.isNotEmpty()) {
+                 changed = true
+                 listener.onUpdate(fb, dirty)
+@@ -535,6 +538,8 @@ class RfbClient(
+                     // 把已经排着的一起写出去，再 flush 一次
+                     while (true) output.write(sendQueue.poll() ?: break)
+                     output.flush()
++                    val wq = traceWheelAt // FPTRACE
++                    if (wq != 0L) { traceWheelAt = 0L; println("FPTRACE sent q=$wq w=${System.nanoTime()}") } // FPTRACE
+                 }
+             } catch (_: IOException) {
+                 close()
+@@ -548,7 +553,10 @@ class RfbClient(
+         output.flush()
+     }
+ 
++    @Volatile private var traceWheelAt = 0L // FPTRACE
++
+     private fun send(bytes: ByteArray) {
++        if (bytes.size >= 2 && bytes[0].toInt() == 5 && bytes[1].toInt() and 0x78 != 0 && traceWheelAt == 0L) traceWheelAt = System.nanoTime() // FPTRACE
+         if (!closed.get()) sendQueue.offer(bytes)
+     }
+ 
+diff --git a/android/core/vnc/src/main/java/com/ywr/farport/core/vnc/RfbIo.kt b/android/core/vnc/src/main/java/com/ywr/farport/core/vnc/RfbIo.kt
+index 5da4824..aaa52aa 100644
+--- a/android/core/vnc/src/main/java/com/ywr/farport/core/vnc/RfbIo.kt
++++ b/android/core/vnc/src/main/java/com/ywr/farport/core/vnc/RfbIo.kt
+@@ -17,10 +17,13 @@ class RfbInput(private val stream: InputStream, size: Int = 64 * 1024) {
+ 
+     var bytesRead = 0L
+         private set
++    var traceReadNanos = 0L // FPTRACE
+ 
+     private fun fill(): Boolean {
+         if (pos < lim) return true
++        val t0 = System.nanoTime() // FPTRACE
+         val n = stream.read(buf, 0, buf.size)
++        traceReadNanos += System.nanoTime() - t0 // FPTRACE
+         if (n <= 0) return false
+         pos = 0
+         lim = n
+@@ -36,7 +39,9 @@ class RfbInput(private val stream: InputStream, size: Int = 64 * 1024) {
+         lim -= pos
+         pos = 0
+         while (lim < n) {
++            val t0 = System.nanoTime() // FPTRACE
+             val r = stream.read(buf, lim, buf.size - lim)
++            traceReadNanos += System.nanoTime() - t0 // FPTRACE
+             if (r <= 0) throw EOFException(tx(R.string.vnc_the_connection_was_closed_by_the))
+             lim += r
+             bytesRead += r
+diff --git a/android/feature/remote/src/main/java/com/ywr/farport/feature/remote/RemoteCanvasView.kt b/android/feature/remote/src/main/java/com/ywr/farport/feature/remote/RemoteCanvasView.kt
+index 2e9700d..4c9124e 100644
+--- a/android/feature/remote/src/main/java/com/ywr/farport/feature/remote/RemoteCanvasView.kt
++++ b/android/feature/remote/src/main/java/com/ywr/farport/feature/remote/RemoteCanvasView.kt
+@@ -150,6 +150,11 @@ class RemoteCanvasView(context: Context) : View(context) {
+         }
+         draw0(canvas)
+         lastDrawMs = (now() - t0) / 1e6f
++        val ts = desktop?.frame?.traceSeq ?: 0 // FPTRACE
++        if (ts != traceDrawnSeq || pointerX != tracePx || pointerY != tracePy) { // FPTRACE
++            println("FPTRACE draw t=${System.nanoTime()} seq=$ts ptr=$pointerX,$pointerY") // FPTRACE
++            traceDrawnSeq = ts; tracePx = pointerX; tracePy = pointerY // FPTRACE
++        } // FPTRACE
+     }
+ 
+     private fun draw0(canvas: Canvas) {
+@@ -237,6 +242,7 @@ class RemoteCanvasView(context: Context) : View(context) {
+ 
+     private fun wheelAt(sx: Float, sy: Float, notches: Int, horizontal: Boolean = false) {
+         if (notches == 0) return
++        println("FPTRACE wheel ev=$traceEv now=${System.nanoTime()} n=$notches h=$horizontal") // FPTRACE
+         val d = desktop ?: return
+         if (pointerMode == PointerMode.Trackpad) d.wheel(cursor.ix, cursor.iy, notches, horizontal)
+         else {
+@@ -247,6 +253,7 @@ class RemoteCanvasView(context: Context) : View(context) {
+ 
+     /** 触摸板：相对移动指针。 */
+     private fun moveCursorBy(dx: Float, dy: Float, dtMs: Float) {
++        println("FPTRACE ptr ev=$traceEv now=${System.nanoTime()}") // FPTRACE
+         val (cx, cy) = TrackpadMath.delta(dx, dy, dtMs, density, viewport.scale)
+         cursor.moveBy(cx, cy)
+         if (viewport.scale * viewport.contentW > viewport.viewW + 1 || viewport.scale * viewport.contentH > viewport.viewH + 1) {
+@@ -321,8 +328,16 @@ class RemoteCanvasView(context: Context) : View(context) {
+         }
+     }).apply { isQuickScaleEnabled = false }
+ 
++    private var traceDrawnSeq = 0 // FPTRACE
++    private var tracePx = -1 // FPTRACE
++    private var tracePy = -1 // FPTRACE
++    private var traceEv = 0L // FPTRACE
++    private var traceStarted = false // FPTRACE
++
+     @SuppressLint("ClickableViewAccessibility")
+     override fun onTouchEvent(e: MotionEvent): Boolean {
++        traceEv = e.eventTime * 1_000_000L // FPTRACE
++        if (e.actionMasked == MotionEvent.ACTION_POINTER_DOWN) traceStarted = false // FPTRACE
+         if (e.isFromSource(InputDevice.SOURCE_MOUSE)) return mouse(e)
+         scaleDetector.onTouchEvent(e)
+         when (e.actionMasked) {
+@@ -467,6 +482,7 @@ class RemoteCanvasView(context: Context) : View(context) {
+             }
+         }
+         if (zooming) return
++        if (!traceStarted) { traceStarted = true; println("FPTRACE gstart ev=$traceEv now=${System.nanoTime()} fy=$fy") } // FPTRACE
+         // 直接触摸且画面放大了：先平移；平移不动（到边 / 画面放得下）的竖直分量当滚轮
+         var restY = dy
+         var restX = dx
+diff --git a/android/feature/remote/src/main/java/com/ywr/farport/feature/remote/RemoteDesktop.kt b/android/feature/remote/src/main/java/com/ywr/farport/feature/remote/RemoteDesktop.kt
+index 3680289..d13525b 100644
+--- a/android/feature/remote/src/main/java/com/ywr/farport/feature/remote/RemoteDesktop.kt
++++ b/android/feature/remote/src/main/java/com/ywr/farport/feature/remote/RemoteDesktop.kt
+@@ -82,6 +82,8 @@ class RemoteFrame {
+ 
+     @Volatile var onInvalidate: (() -> Unit)? = null
+ 
++    @Volatile var traceSeq = 0 // FPTRACE
++
+     /** 画布记的出帧 / 丢帧统计（自适应与统计浮层用）。 */
+     val stats = FrameStats()
+ 
+diff --git a/android/feature/remote/src/main/java/com/ywr/farport/feature/remote/VncRemote.kt b/android/feature/remote/src/main/java/com/ywr/farport/feature/remote/VncRemote.kt
+index 83738c4..30c26ce 100644
+--- a/android/feature/remote/src/main/java/com/ywr/farport/feature/remote/VncRemote.kt
++++ b/android/feature/remote/src/main/java/com/ywr/farport/feature/remote/VncRemote.kt
+@@ -163,6 +163,8 @@ class VncRemote(
+                 return
+             }
+             for (r in dirty) b.setPixels(fb.pixels, r.y * fb.width + r.x, fb.width, r.x, r.y, r.w, r.h)
++            val area = dirty.sumOf { it.area } // FPTRACE
++            if (area * 10 >= fb.width.toLong() * fb.height) println("FPTRACE upd seq=${++frame.traceSeq} t=${System.nanoTime()} area=$area") // FPTRACE
+             frame.invalidate()
+         }
+ 

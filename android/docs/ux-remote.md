@@ -163,7 +163,9 @@ RDP 拿不到协议层 RTT，用「输入 → 下一次画面更新」近似（�
 - **加速曲线**（`TrackpadMath`）：手指速度 ≤ 0.15 dp/ms 时 1 倍（精确点小目标），≥ 1.6 dp/ms 时 2.8 倍，中间线性；
   再除以视口缩放，让「手指走多远、指针在屏幕上就走多远」（适应模式下远端走得更多）。位移用浮点累积，慢速不丢小数
 - **滚动惯性**（`ScrollInertia`）：速度按 e^(-t/325 ms) 衰减，起始速度 < 0.3 px/ms 不启动，> 8 px/ms 截断；手指速度取最后 80 ms 的点（`VelocityTracker2`）。
-  滚轮一格 = 32 dp，余数累积、反向时清零（`WheelAccumulator`）
+  滚轮步长（`Gestures.wheelStepPx`）：远端一格滚多少像素已知时按视口缩放折算，**内容跟着手指走**——macOS 屏幕共享一格 = 1 像素，
+  手指移动 d 屏幕像素就发 d / 缩放 格；其它服务端（按行滚，一格几十像素）一格 = 32 dp。余数累积、反向时清零（`WheelAccumulator`）；
+  格数先攒、最多 60 批/秒发，一批是一次网络写（`WheelPacer`）。为什么、测了什么见 `docs/vnc-scroll/README.md`
 - 捏合与滑动先判定再动作：两指间距变化 > 1.5 倍触摸阈值且大于焦点位移 = 缩放，否则焦点位移过阈值 = 滚动；判定之前什么都不发
 - 新连接 / 远端改分辨率时把远端指针挪到我们画的位置（两边一致，第一下点击不会点歪）
 
@@ -172,7 +174,7 @@ RDP 拿不到协议层 RTT，用「输入 → 下一次画面更新」近似（�
 - **软键盘**与终端页共用同一套 IME 逻辑：`:core:session` 的 `KeyImeConnection` / `ImeKeySink`（可见密码类型、无联想；组字上屏才发；编辑区空了发退格；动作键 = 回车）
 - 软键盘弹出时上方自动出现**两行实体键**：Esc Tab Ctrl Alt Shift Win ← ↑ ↓ → Home End PgUp PgDn Del Ins / F1–F12 Ctrl+Alt+Del PrtSc Menu。
   Ctrl / Alt / Shift / Win 是**粘滞**的（点一下作用于下一个键，高亮显示）。没开软键盘时也能从「更多 → 扩展键行」打开（外接键盘时用）
-- **外接键盘**：每个键（含左右修饰键、Win / Cmd = Super）原样转发；**外接鼠标**：真实左 / 中 / 右键、悬停移动、纵横滚轮（小数轴值至少 1 格）
+- **外接键盘**：每个键（含左右修饰键、Win / Cmd = Super）原样转发；**外接鼠标**：真实左 / 中 / 右键、悬停移动、纵横滚轮（小数轴值至少 1 格；macOS 上一个刻度放大成 40 像素）
 - 「更多」里有 **发送 Ctrl+Alt+Del** 与 **Win / ⌘**
 
 截图：[vnc-keyboard-dark](ux-shots/vnc-keyboard-dark.png)、[keyrow-sticky-ctrl-dark](ux-shots/keyrow-sticky-ctrl-dark.png)（粘滞 Ctrl + c → 远端 xterm 收到 ^C）
