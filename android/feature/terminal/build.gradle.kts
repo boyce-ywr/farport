@@ -7,7 +7,10 @@ android {
     namespace = "com.ywr.farport.feature.terminal"
     compileSdk = 37
     buildToolsVersion = "36.0.0"
-    defaultConfig { minSdk = 26 }
+    defaultConfig {
+        minSdk = 26
+        testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+    }
     buildFeatures { compose = true }
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
@@ -35,4 +38,6 @@ dependencies {
     testImplementation("org.json:json:20240303")
     // TerminalController 在 Main 调度器上收集会话状态：单测里换成测试调度器
     testImplementation("org.jetbrains.kotlinx:kotlinx-coroutines-test:1.10.2")
+    androidTestImplementation("androidx.test:runner:1.6.2")
+    androidTestImplementation("androidx.test.ext:junit:1.2.1")
 }
