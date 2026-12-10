@@ -10,7 +10,7 @@
 #
 # 用法：tools/vnc/scroll-bench.sh                     # 默认 before=origin/main，after=HEAD
 #       BEFORE_REF=<ref> AFTER_REF=<ref> SWIPES=20 FARPORT_BENCH_DEVICE=127.0.0.1:5585 FARPORT_BENCH_CONTAINER=farport-redroid-6 \
-#       OUT=<输出目录> PROBE=1 tools/vnc/scroll-bench.sh
+#       OUT=<输出目录> PROBE=1 VARIANTS="before after" tools/vnc/scroll-bench.sh   # VARIANTS 可只跑其中一个（续跑）
 #
 # 每个版本：临时 git worktree → 打上 scroll-trace.patch（只在这个临时目录里，不进仓库）→ assembleRelease → debug 钥匙签名 →
 # 装机、speed 编译 → 写主机配置、关自动画质（固定「低」）→ 连上 → uinput 两指滑 SWIPES 次（400 px / 250 ms）+ 慢速滑一次量滚动量
@@ -100,11 +100,16 @@ connect() {
 }
 
 measure() {
-    local tag=$1 layer
-    layer=$($ADB shell dumpsys SurfaceFlinger --list | grep -o "$PKG/$PKG.MainActivity#[0-9]*" | tail -1)
+    local tag=$1
     $ADB logcat -c
     : >"$OUT/$tag.sf.txt"
-    ( while :; do $ADB shell dumpsys SurfaceFlinger --latency "\"$layer\"" >>"$OUT/$tag.sf.txt" 2>/dev/null; sleep 2; done ) &
+    # 每 2 秒取一次各候选图层最近 128 帧的上屏时间（只有真正出帧的那个图层有数据；不同时刻的输出去重后合并）
+    ( while :; do
+        for layer in $($ADB shell dumpsys SurfaceFlinger --list | grep -o "$PKG/$PKG.MainActivity#[0-9]*"); do
+            $ADB shell dumpsys SurfaceFlinger --latency "\"$layer\"" >>"$OUT/$tag.sf.txt" 2>/dev/null
+        done
+        sleep 2
+    done ) &
     local poller=$!
     log "$tag：两指快速滑 $SWIPES 次"
     docker exec "$CT" /data/local/tmp/mtswipe 2 "$SWIPES" 1000 300 400 250 2200 x >"$OUT/$tag.mt2.txt" 2>&1
@@ -123,11 +128,11 @@ measure() {
     local moved
     moved=$($PY "$HERE/scroll_trace.py" shift "$WORK/$tag-s0.png" "$WORK/$tag-s1.png" --box 330,120,1300,1060)
     moved=${moved#-}
-    printf '{"scroll_check": {"finger_px": 400, "moved_px": %s, "ratio": %s}}' "$moved" "$(echo "$moved / 400" | bc -l)" >"$OUT/$tag.json"
+    printf '{"scroll_check": {"finger_px": 400, "moved_px": %s, "ratio": %s}}' "$moved" "$(awk -v m="$moved" 'BEGIN{printf "%.3f", m/400}')" >"$OUT/$tag.json"
     $PY "$HERE/scroll_trace.py" trace "$OUT/$tag.log" --sf "$OUT/$tag.sf.txt" --mt "$OUT/$tag.mt2.txt" --json "$OUT/$tag.json" --keep | tee "$OUT/$tag.txt"
 }
 
-for v in before after; do
+for v in ${VARIANTS:-before after}; do
     ref=$BEFORE_REF
     [ $v = after ] && ref=$AFTER_REF
     log "== $v ($ref) =="

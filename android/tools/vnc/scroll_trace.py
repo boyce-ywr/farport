@@ -90,6 +90,8 @@ def trace(path, sf=None, mt=None, mt_dur_ms=250):
     def present_after(t):
         return first(present, lambda p: p >= t)
 
+    if starts:  # 只算 mtswipe 那一组快速滑动（慢速量滚动量的那两次不算）
+        swipes = [s for s in swipes if any(st - 50_000_000 <= s['g0'] <= st + (mt_dur_ms + 150) * 1_000_000 for st in starts)]
     rows = []
     for i, s in enumerate(swipes):
         if not s['wheels']:
@@ -100,11 +102,11 @@ def trace(path, sf=None, mt=None, mt_dur_ms=250):
         u = first(upds, lambda x: f is not None and x[1] >= f['dec'])
         d = first(draws, lambda x: u is not None and x[1] >= u[0])
         r = {'notches': sum(abs(n) for _, _, n in s['wheels'])}
-        # 手指在屏上那段时间发出的格数（不含松手后的惯性）：mtswipe 的起点 + 时长 + 一帧输入批处理
+        # 手指在屏上那段时间发出的格数（不含松手后的惯性）：mtswipe 的起点 + 时长 + 输入批处理与发送节流的余量
         if starts:
             st = first(starts[::-1], lambda x: x <= s['g0'] + 50_000_000)
             if st is not None:
-                r['finger_notches'] = sum(abs(n) for e, _, n in s['wheels'] if e <= st + (mt_dur_ms + 80) * 1_000_000)
+                r['finger_notches'] = sum(abs(n) for _, now, n in s['wheels'] if now <= st + (mt_dur_ms + 80) * 1_000_000)
         if w and f and d:
             r.update(A=(w[1] - e0) / 1e6, B=(f['recv'] - w[1]) / 1e6, C=(d[0] - f['recv']) / 1e6,
                      C_wait=f.get('wait', 0) / 1e6, C_decode=(f['dec'] - f['recv'] - f.get('wait', 0)) / 1e6,
@@ -222,7 +224,7 @@ def main():
     if a[0] == 'trace':
         t = trace(a[1], opt('--sf'), opt('--mt'), int(opt('--mt-dur') or 250))
         if opt('--json'):
-            old = json.load(open(opt('--json'))) if opt('--keep') else {}
+            old = json.load(open(opt('--json'))) if '--keep' in a else {}
             old.update(t)
             json.dump(old, open(opt('--json'), 'w'), ensure_ascii=False, indent=1)
         print_trace(t)
