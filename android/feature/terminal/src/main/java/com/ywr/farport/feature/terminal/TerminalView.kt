@@ -338,6 +338,7 @@ fun TerminalView(
             }
             .drawBehind {
                 // 读 version：输出变化只触发重绘，不触发重组
+                // drawBehind 自己不裁剪；renderer.draw 把这一帧裁在 (0, 0)–size 里，卷到非整行时顶上半行不会画到状态条上
                 controller.version
                 val sp = state.scrollPx
                 val sel = state.selection

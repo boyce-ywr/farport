@@ -7,7 +7,10 @@ android {
     namespace = "com.ywr.farport.feature.terminal"
     compileSdk = 37
     buildToolsVersion = "36.0.0"
-    defaultConfig { minSdk = 26 }
+    defaultConfig {
+        minSdk = 26
+        testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+    }
     buildFeatures { compose = true }
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
@@ -31,4 +34,6 @@ dependencies {
 
     testImplementation(project(":testing"))
     testImplementation("junit:junit:4.13.2")
+    androidTestImplementation("androidx.test:runner:1.6.2")
+    androidTestImplementation("androidx.test.ext:junit:1.2.1")
 }

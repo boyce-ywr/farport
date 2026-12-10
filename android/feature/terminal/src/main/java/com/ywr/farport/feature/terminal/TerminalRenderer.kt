@@ -28,6 +28,17 @@ data class Selection(val startCol: Int, val startRow: Int, val endCol: Int, val 
 }
 
 /**
+ * 一帧要画的首行（外部行号）：行 r 占 `[r * cellHeight + scrollPx, 再往下 cellHeight)`，取与内容区 `[0, height)` 有交集的最上一行。
+ * 卷到非整行时它的顶在内容区上方（y < 0）——这半行要显示，所以照画，越界的部分由 [TerminalRenderer.draw] 的裁剪切掉。
+ */
+internal fun firstVisibleRow(scrollPx: Float, cellHeight: Float, transcriptRows: Int): Int =
+    maxOf(floor(-scrollPx / cellHeight).toInt(), -transcriptRows)
+
+/** 一帧要画的末行：与内容区有交集的最下一行（顶正好落在 `height` 上的那一行整行在内容区外，不算）。 */
+internal fun lastVisibleRow(scrollPx: Float, height: Int, cellHeight: Float, rows: Int): Int =
+    minOf(ceil((height - scrollPx) / cellHeight).toInt() - 1, rows - 1)
+
+/**
  * 把 [TerminalEmulator] 的屏幕/scrollback 画到 Android [Canvas] 上。
  *
  * 每帧只遍历可见行；同一行里样式相同、字宽相同的连续单元格合并成一次 `drawText`，
@@ -57,6 +68,9 @@ class TerminalRenderer(typeface: Typeface, textSizePx: Float) {
     }
 
     /**
+     * 只画在内容区 `(0, 0)–(width, height)` 里：卷到非整行时首行的上半截、末行的下半截落在内容区外，
+     * 这里裁掉（调用方的 Compose 节点默认不裁剪，不裁的话上半截会盖到终端上方的状态条上）；内容区里的那半行照常显示。
+     *
      * @param scrollPx 从底部往上卷了多少像素（0 = 贴底）。外部行 r 画在 `y = r * cellHeight + scrollPx`。
      */
     fun draw(
@@ -69,14 +83,15 @@ class TerminalRenderer(typeface: Typeface, textSizePx: Float) {
         selection: Selection?,
         showCursor: Boolean,
     ) {
+        canvas.save()
+        canvas.clipRect(0f, 0f, width.toFloat(), height.toFloat())
         fillPaint.color = palette.background
         canvas.drawRect(0f, 0f, width.toFloat(), height.toFloat(), fillPaint)
 
         val screen = emulator.screen
-        val rows = emulator.rows
         val columns = emulator.columns
-        val firstRow = maxOf(floor(-scrollPx / cellHeight).toInt(), -screen.activeTranscriptRows)
-        val lastRow = minOf(ceil((height - scrollPx) / cellHeight).toInt(), rows - 1)
+        val firstRow = firstVisibleRow(scrollPx, cellHeight, screen.activeTranscriptRows)
+        val lastRow = lastVisibleRow(scrollPx, height, cellHeight, emulator.rows)
         val colors = emulator.mColors.mCurrentColors
         val reverseVideo = emulator.isReverseVideo
 
@@ -92,6 +107,7 @@ class TerminalRenderer(typeface: Typeface, textSizePx: Float) {
                 if (cursorVisible && r == cursorRow) cursorCol else -1, cursorStyle,
             )
         }
+        canvas.restore()
     }
 
     private fun drawRow(
