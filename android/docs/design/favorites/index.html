@@ -1,0 +1,323 @@
+<!doctype html>
+<html lang="zh">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Farport · 文件收藏（A / B / C 三版）</title>
+<style>
+/* 颜色全部取自 app/src/main/java/com/ywr/farport/ui/theme/Theme.kt（WpDark / WpLight + ChromeDark / ChromeLight + FilesDark / FilesLight）。 */
+.dark {
+  --background:#0A0C0F; --surface:#12161B; --onSurface:#E6EDF3; --surfaceVariant:#181D24; --onSurfaceVariant:#8B98A5;
+  --outline:#1E252D; --primary:#E0964A; --onPrimary:#1A1206; --error:#E5484D; --ok:#3FB950; --busy:#E0964A;
+  --inverse:#E6EDF3; --onInverse:#12161B; --scrim:rgba(0,0,0,.55); --code:#58A6FF; --doc:#B1BAC4; --menu:#1C2229;
+}
+.light {
+  --background:#F6F4F0; --surface:#FFFFFF; --onSurface:#1C1A17; --surfaceVariant:#EFEBE4; --onSurfaceVariant:#7C736A;
+  --outline:#E3DED6; --primary:#B4552D; --onPrimary:#FFFFFF; --error:#B3261E; --ok:#1A7F37; --busy:#B4552D;
+  --inverse:#1C1A17; --onInverse:#F6F4F0; --scrim:rgba(28,26,23,.40); --code:#0969DA; --doc:#6E7781; --menu:#FFFFFF;
+}
+* { box-sizing:border-box; }
+body { margin:0; font:14px/1.5 "Noto Sans CJK SC","PingFang SC","WenQuanYi Zen Hei","Microsoft YaHei",sans-serif; background:#d9d6d0; color:#1c1a17; }
+body.pdark { background:#1d2125; color:#e6edf3; }
+.mono { font-family:"JetBrains Mono","DejaVu Sans Mono",monospace; }
+header.page { padding:22px 32px 4px; max-width:1560px; }
+header.page h1 { margin:0 0 6px; font-size:22px; }
+header.page p { margin:3px 0; max-width:1100px; }
+.toggle { margin:10px 0 0; display:flex; gap:8px; }
+.toggle a { font-size:13px; padding:4px 12px; border-radius:8px; border:1px solid #888; color:inherit; text-decoration:none; }
+section.v { padding:10px 32px 26px; max-width:1560px; }
+section.v h2 { margin:14px 0 2px; font-size:18px; }
+section.v .pitch { margin:0 0 12px; max-width:1100px; font-size:13.5px; }
+.rec { display:inline-block; padding:1px 8px; border-radius:8px; background:#B4552D; color:#fff; font-size:12px; margin-left:8px; vertical-align:2px; }
+.frames { display:flex; gap:20px; flex-wrap:wrap; align-items:flex-start; }
+.cap { font-size:12px; margin:8px 2px 0; opacity:.85; width:340px; }
+
+/* ── 手机：340dp 宽（1dp = 1px），按 Compose 的 token 画 ── */
+.phone { width:340px; height:600px; border-radius:20px; overflow:hidden; position:relative; background:var(--background); color:var(--onSurface);
+  box-shadow:0 0 0 7px #111, 0 8px 26px rgba(0,0,0,.35); display:flex; flex-direction:column; font-size:13.5px; line-height:20px; }
+.sys { height:22px; flex:none; display:flex; justify-content:space-between; align-items:center; padding:0 14px; font-size:11px; color:var(--onSurfaceVariant); }
+.ph { display:flex; align-items:center; padding:6px 6px 0 20px; flex:none; }
+.ph .title { flex:1; font-size:15px; color:var(--onSurface); }
+.ta { min-width:44px; height:44px; display:flex; align-items:center; justify-content:center; color:var(--onSurface); font-size:15px; }
+.ta.p { color:var(--primary); }
+.row { display:flex; align-items:center; flex:none; overflow:hidden; white-space:nowrap; }
+.locs { padding:0 14px; gap:4px; height:48px; }
+.chip { display:inline-flex; align-items:center; padding:6px 12px; border-radius:8px; background:var(--surface); color:var(--onSurface); flex:none; }
+.chip.on { background:color-mix(in srgb, var(--primary) 14%, transparent); color:var(--primary); }
+.chip .dot { width:8px; height:8px; border-radius:4px; margin-right:6px; }
+.dot.ok { background:var(--ok); } .dot.busy { background:var(--busy); } .dot.err { background:var(--error); }
+
+/* 收藏卡（A / C）：两行，44dp 视觉高、48dp 可点 */
+.favs { padding:2px 14px 0; gap:6px; height:50px; }
+.fav { display:inline-flex; align-items:center; height:44px; padding:0 10px 0 9px; border-radius:8px; background:var(--surface); border:1px solid var(--outline); flex:none; max-width:220px; }
+.fav .s { color:var(--primary); font-size:13px; width:14px; margin-right:7px; text-align:center; }
+.fav .tx { min-width:0; display:flex; flex-direction:column; }
+.fav .t { font-size:13.5px; line-height:18px; overflow:hidden; text-overflow:ellipsis; }
+.fav .m { font:11px/15px "JetBrains Mono","DejaVu Sans Mono",monospace; color:var(--onSurfaceVariant); overflow:hidden; text-overflow:ellipsis; }
+.fav .k { margin-left:8px; color:var(--onSurfaceVariant); display:flex; }
+.fav.on { background:color-mix(in srgb, var(--primary) 14%, transparent); border-color:transparent; }
+.fav.on .t { color:var(--primary); }
+.fav.dead { opacity:.45; } .fav.dead .s { color:var(--onSurfaceVariant); } .fav.dead .t { text-decoration:line-through; }
+.fav.busy .s { color:var(--busy); }
+.sep { width:1px; height:28px; background:var(--outline); flex:none; margin:0 6px; }
+
+.crumbs { background:var(--surface); padding:0 4px 0 8px; height:48px; }
+.crumbs .c { padding:0 6px; color:var(--primary); font-family:"JetBrains Mono","DejaVu Sans Mono",monospace; }
+.crumbs .c.last { color:var(--onSurface); }
+.crumbs .sl { color:var(--onSurfaceVariant); font-family:monospace; }
+.crumbs .sp { flex:1; }
+.star { min-width:44px; height:44px; display:flex; align-items:center; justify-content:center; font-size:18px; color:var(--onSurfaceVariant); border-radius:8px; }
+.star.on { color:var(--primary); }
+.star.ring { box-shadow:inset 0 0 0 2px var(--primary); }
+.acts { background:var(--surface); height:44px; padding:0 4px; }
+.acts span { padding:0 9px; } .acts .p { color:var(--primary); }
+.hr { height:1px; background:var(--outline); flex:none; }
+.list { flex:1; overflow:hidden; position:relative; }
+.fr { display:flex; align-items:center; height:52px; padding:0 12px; }
+.fr.sel { background:color-mix(in srgb, var(--primary) 16%, transparent); }
+.ic { width:26px; height:26px; flex:none; display:flex; align-items:center; justify-content:center; margin-right:10px; }
+.fr .tx { flex:1; min-width:0; } .fr .n { white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+.fr .m { font:11px/16px "JetBrains Mono","DejaVu Sans Mono",monospace; color:var(--onSurfaceVariant); }
+.fr .ck { width:18px; height:18px; border-radius:9px; border:1.5px solid var(--onSurfaceVariant); }
+.fr.sel .ck { background:var(--primary); border:none; color:var(--onPrimary); font-size:11px; text-align:center; line-height:18px; }
+.status { background:var(--surface); padding:5px 12px; font-size:11.5px; color:var(--onSurfaceVariant); display:flex; flex:none; }
+.status .r { margin-left:auto; font-family:monospace; }
+.pillar { height:56px; flex:none; display:flex; background:var(--surface); border-top:1px solid var(--outline); }
+.pillar div { flex:1; display:flex; flex-direction:column; align-items:center; justify-content:center; font-size:11.5px; color:var(--onSurfaceVariant); }
+.pillar div.on { color:var(--primary); }
+.pillar i { width:20px; height:14px; border:1.6px solid currentColor; border-radius:3px; margin-bottom:3px; }
+.selbar { background:var(--surface); flex:none; }
+.selbar .row { height:46px; padding:0 4px; }
+.selbar .cnt { flex:1; color:var(--primary); padding-left:4px; }
+.selbar .b { padding:0 9px; } .selbar .b.p { color:var(--primary); }
+.selbar .fv { color:var(--primary); padding:0 10px; height:34px; display:flex; align-items:center; border-radius:8px; background:color-mix(in srgb, var(--primary) 14%, transparent); margin-right:4px; }
+.center { position:absolute; inset:0; display:flex; flex-direction:column; align-items:center; justify-content:center; text-align:center; padding:0 30px; }
+.center .h { font-size:15px; margin-bottom:4px; } .center .d { font-size:11.5px; line-height:16px; color:var(--onSurfaceVariant); }
+.center .d.mono { font-family:monospace; }
+.center .err { color:var(--error); }
+.bar { width:150px; height:2px; background:var(--outline); margin:14px 0 6px; overflow:hidden; } .bar i { display:block; width:45%; height:2px; background:var(--primary); margin-left:20%; }
+.center .btn { margin-top:12px; color:var(--primary); padding:10px 14px; }
+.scrim { position:absolute; inset:0; background:var(--scrim); }
+.dlg { position:absolute; left:24px; right:24px; top:180px; background:var(--menu); border-radius:16px; padding:20px 20px 8px; box-shadow:0 10px 30px rgba(0,0,0,.35); }
+.dlg .h { font-size:16px; margin-bottom:8px; } .dlg .d { font-size:13px; color:var(--onSurfaceVariant); line-height:19px; }
+.dlg .d b { color:var(--onSurface); font-weight:normal; font-family:monospace; font-size:12px; }
+.dlg .bs { display:flex; justify-content:flex-end; gap:2px; margin-top:12px; flex-wrap:wrap; }
+.dlg .bs span { padding:12px 10px; color:var(--primary); } .dlg .bs .x { color:var(--error); } .dlg .bs .g { color:var(--onSurfaceVariant); }
+.field { margin-top:8px; border-bottom:2px solid var(--primary); padding:6px 0; color:var(--onSurface); }
+.hint { font-size:11.5px; color:var(--onSurfaceVariant); margin-top:4px; }
+.menu { position:absolute; background:var(--menu); border-radius:8px; box-shadow:0 6px 20px rgba(0,0,0,.35); padding:6px 0; min-width:160px; }
+.menu div { padding:0 16px; height:44px; display:flex; align-items:center; }
+.menu .x { color:var(--error); } .menu .hd { height:auto; padding:6px 16px 6px; font-size:11.5px; color:var(--onSurfaceVariant); font-family:monospace; border-bottom:1px solid var(--outline); margin-bottom:4px; }
+.toast { position:absolute; left:16px; right:16px; bottom:70px; background:var(--inverse); color:var(--onInverse); border-radius:10px; padding:10px 14px; font-size:13px; display:flex; }
+.toast span:last-child { margin-left:auto; color:var(--primary); padding-left:10px; }
+.empty { margin:2px 14px 2px; height:44px; border-radius:12px; background:var(--surface); display:flex; align-items:center; padding:0 0 0 12px; font-size:11.5px; color:var(--onSurfaceVariant); flex:none; }
+.empty .s { color:var(--onSurfaceVariant); font-size:14px; margin-right:8px; }
+.empty .a { color:var(--primary); font-size:13.5px; padding:0 10px; margin-left:auto; white-space:nowrap; }
+.empty { white-space:nowrap; }
+.empty .x { padding:0 12px 0 4px; }
+.sheet { position:absolute; left:0; right:0; bottom:0; background:var(--surface); border-radius:16px 16px 0 0; padding:6px 0 10px; }
+.sheet .grab { width:32px; height:4px; border-radius:2px; background:var(--outline); margin:4px auto 6px; }
+.sheet .st { display:flex; align-items:center; padding:2px 6px 2px 20px; } .sheet .st .t { flex:1; font-size:15px; }
+.sheet .gt { font-size:11.5px; color:var(--onSurfaceVariant); padding:10px 20px 4px; }
+.srow { display:flex; align-items:center; min-height:56px; padding:0 8px 0 20px; }
+.srow .s { color:var(--primary); width:16px; margin-right:12px; text-align:center; }
+.srow .tx { flex:1; min-width:0; } .srow .t { white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+.srow .m { font:11px/15px "JetBrains Mono","DejaVu Sans Mono",monospace; color:var(--onSurfaceVariant); }
+.srow .k { color:var(--onSurfaceVariant); display:flex; margin:0 6px; } .srow .h { color:var(--onSurfaceVariant); width:40px; text-align:center; font-size:16px; }
+.srow.on { background:var(--surfaceVariant); box-shadow:inset 3px 0 0 var(--primary); }
+.srow.dead { opacity:.45; }
+.badge { font-size:10.5px; padding:0 6px; border-radius:6px; background:var(--surfaceVariant); color:var(--onSurfaceVariant); margin-left:6px; }
+.anno { position:absolute; border:1.5px dashed #e0964a; border-radius:10px; pointer-events:none; }
+.anno b { position:absolute; top:-10px; right:-8px; background:#e0964a; color:#1a1206; font-size:11px; border-radius:10px; padding:0 6px; line-height:18px; font-weight:normal; }
+</style>
+</head>
+<body>
+<header class="page">
+  <h1 id="h1"></h1>
+  <p id="intro"></p>
+  <div class="toggle" id="toggle"></div>
+</header>
+<section class="v" id="final">
+  <h2>最终采用：A′「chip 收藏条」（PR #18 第二轮）</h2>
+  <p class="pitch">owner 审稿后把 A 的两行卡片收成单行紧凑 chip：<code>★ 名称 [主机]</code>，最多 3 个、放不下的整个不摆，末尾固定「全部收藏 (N)」打开面板（拖动排序）。左：卡片版（初版）；右：chip 版（靶机实测）。规格见 favorites-spec.md「收藏条（A′）」。</p>
+  <img src="mock/compare-card-vs-chip.png" alt="卡片版与 chip 版对比" style="max-width:1140px;width:100%;border-radius:12px">
+</section>
+<div id="root"></div>
+<script>
+const Q = new URLSearchParams(location.search);
+const THEME = Q.get('theme') || 'dark';
+const LANG = Q.get('lang') || 'zh';
+const ONLY = Q.get('v'); // 只画某一版（导出用）
+if (THEME === 'dark') document.body.classList.add('pdark');
+document.documentElement.lang = LANG;
+
+const S = {
+  zh: {
+    h1: 'Farport · 文件收藏 — 三版方案', files: '文件', device: '本机', up: '上级', search: '搜索', sort: '名称↑', nw: '新建', upload: '上传', refresh: '刷新', more: '更多',
+    term: '终端', remote: '远控', items: n => `${n} 项`, free: '剩余 41.2 GB / 64 GB',
+    deploy: '部署脚本', photos: '照片备份', oldlab: '旧实验', hostGone: '主机已删除', favorites: '收藏',
+    sel1: '已选 1 项', selall: '全选', copy: '复制', move: '移动', del: '删除', zip: '压缩', dl: '下载', fav: '☆ 收藏',
+    rename: '重命名', toFront: '移到最前', remove: '删除收藏', open: '打开', copyPath: '复制路径',
+    toastAdd: '已收藏「deploy」· 长按收藏可改名', toastAct: '',
+    connecting: '正在连接 nas…', step: '认证 ywr@nas（第 1 跳）', willOpen: '连上后直接进入', cancel: '取消',
+    connFail: '连不上 nas', connFailD: 'Connection refused · 192.168.1.20:22', retry: '重试', editHost: '编辑主机',
+    goneT: '该主机已删除，移除收藏？', goneD: n => `「${n}」所在的主机已不在主机库里，这条收藏打不开了。`, keep: '保留', removeFav: '移除收藏',
+    missT: '目录不在了', missD: (h, p) => `${h} 上的 <b>${p}</b> 已不存在，可能被移动或删除。`, openParent: '打开上级目录',
+    missFT: '文件不在了', openDir: '打开所在目录',
+    renameT: '重命名收藏', renameHint: '留空 = 用目录名', ok: '保存',
+    emptyA: '收藏常去的目录，一键直达', emptyAct: '收藏当前目录',
+    panelFav: '收藏 · 4', place: '位置', locals: '本机与授权目录', hosts: '主机', manage: '编辑',
+    emptyB: '还没有收藏。在路径栏点 ☆，把当前目录收进来。',
+    emptyC: '收藏',
+    a: 'A「收藏条」', b: 'B「位置面板」', c: 'C「同行前置」',
+    pa: '位置栏上方加一条收藏卡片带（两行：星标 + 名称 / 主机 · 路径尾部，右侧目录 / 文件小图标）。<b>一次点按直达</b>，不挤主机标签；没有收藏时只占一条 44dp 的内联引导，可关掉。长按卡片出「重命名 / 移到最前 / 删除收藏」。',
+    pb: '位置栏第一格是「★ 收藏」，点开底部面板：收藏（可拖动排序）→ 本机与授权目录 → 主机。信息最完整、管理最顺手，但每次跳转要<b>两次点按</b>，「一键」打了折扣。',
+    pc: '收藏卡片直接排在现有位置栏最前面，竖线隔开后才是本机与主机。不多占一行，但收藏一多，主机就被挤出屏幕，<b>切主机反而要先横滑</b>。',
+    intro: '三版共用：路径栏右侧的 ☆/★ 收藏当前目录；长按文件进入多选后选择栏首位出现「☆ 收藏」；目录收藏 → 进入该主机的该目录（未连接时就地显示连接进度、自动连）；文件收藏 → 直接打开预览；主机被删 / 路径不在给可操作的失效态。颜色、字号、圆角全部取自 Theme.kt 的现有 token。',
+    f1: '① 主视图：当前目录已收藏，路径栏 ★ 实心；收藏卡高亮', f2: '② 长按收藏卡：重命名 / 移到最前 / 删除收藏', f3: '③ 长按文件进入多选，选择栏首位「☆ 收藏」',
+    f4: '④ 点「照片备份」：nas 未连接 → 就地连接进度，路径栏已是目标目录', f4b: '④′ 连接失败：原因 + 重试 / 编辑主机，不白屏', f5: '⑤ 失效：主机已删除（卡片置灰、划线）',
+    f6: '⑥ 失效：目录不在了 → 打开上级目录 / 移除收藏', f7: '⑦ 空态：一句引导 + 一个示例动作（可关）', f8: '⑧ 重命名', f9: '⑨ 收藏成功的提示',
+    fb1: '① 位置栏首格「★ 收藏 4」', fb2: '② 面板：收藏在最上，≡ 拖动排序；当前目录行左侧竖条',
+  },
+  en: {
+    h1: 'Farport · File favorites — three options', files: 'Files', device: 'This device', up: 'Up', search: 'Search', sort: 'Name↑', nw: 'New', upload: 'Upload', refresh: 'Refresh', more: 'More',
+    term: 'Terminal', remote: 'Remote', items: n => `${n} items`, free: '41.2 GB free of 64 GB',
+    deploy: 'Deploy scripts', photos: 'Photo backup', oldlab: 'Old lab', hostGone: 'Host deleted', favorites: 'Favorites',
+    sel1: '1 selected', selall: 'Select all', copy: 'Copy', move: 'Move', del: 'Delete', zip: 'Zip', dl: 'Download', fav: '☆ Favorite',
+    rename: 'Rename', toFront: 'Move to top', remove: 'Remove favorite', open: 'Open', copyPath: 'Copy path',
+    toastAdd: 'Added “deploy” to favorites · long-press it to rename', toastAct: '',
+    connecting: 'Connecting to nas…', step: 'Authenticating ywr@nas (hop 1)', willOpen: 'Opens right here once connected', cancel: 'Cancel',
+    connFail: 'Can’t reach nas', connFailD: 'Connection refused · 192.168.1.20:22', retry: 'Retry', editHost: 'Edit host',
+    goneT: 'This host was deleted. Remove the favorite?', goneD: n => `The host behind “${n}” is no longer in your host library, so this favorite can’t open.`, keep: 'Keep', removeFav: 'Remove',
+    missT: 'Folder is gone', missD: (h, p) => `<b>${p}</b> on ${h} no longer exists — it may have been moved or deleted.`, openParent: 'Open parent folder',
+    missFT: 'File is gone', openDir: 'Open its folder',
+    renameT: 'Rename favorite', renameHint: 'Leave empty to use the folder name', ok: 'Save',
+    emptyA: 'Jump to folders you use often', emptyAct: 'Add this folder',
+    panelFav: 'Favorites · 4', place: 'Locations', locals: 'Device & granted folders', hosts: 'Hosts', manage: 'Edit',
+    emptyB: 'No favorites yet. Tap ☆ in the path bar to add the current folder.',
+    emptyC: 'Favorites',
+    a: 'A “Favorites strip”', b: 'B “Location sheet”', c: 'C “Same row, first”',
+    pa: 'A strip of favorite cards above the location bar (two lines: star + name / host · path tail, dir/file glyph on the right). <b>One tap to jump</b>, hosts are never pushed off-screen; when empty it is a single 44dp inline hint you can dismiss. Long-press a card for Rename / Move to top / Remove.',
+    pb: 'The first location chip is “★ Favorites”; it opens a bottom sheet: favorites (drag to reorder) → device & granted folders → hosts. Richest info and management, but every jump takes <b>two taps</b>.',
+    pc: 'Favorite cards sit at the front of the existing location bar, then a divider, then device and hosts. No extra row, but with several favorites the hosts scroll off-screen, so <b>switching hosts needs a swipe first</b>.',
+    intro: 'Shared by all three: ☆/★ at the right of the path bar favorites the current folder; long-press a file to select it and “☆ Favorite” appears first in the selection bar; a folder favorite opens that folder on that host (connects automatically with inline progress); a file favorite opens straight into preview; deleted hosts and missing paths get actionable states. Colors, type sizes and radii come from the existing Theme.kt tokens.',
+    f1: '① Main: current folder is a favorite — ★ filled, card highlighted', f2: '② Long-press a card: Rename / Move to top / Remove', f3: '③ Long-press a file → selection bar starts with “☆ Favorite”',
+    f4: '④ Tap “Photo backup”: nas is offline → inline progress, path bar already shows the target', f4b: '④′ Connection failed: reason + Retry / Edit host — never blank', f5: '⑤ Stale: host deleted (card dimmed, struck through)',
+    f6: '⑥ Stale: folder is gone → Open parent / Remove', f7: '⑦ Empty: one line + one example action (dismissible)', f8: '⑧ Rename', f9: '⑨ Added toast',
+    fb1: '① First chip “★ Favorites 4”', fb2: '② Sheet: favorites on top, ≡ to reorder; current folder has a side bar',
+  },
+}[LANG];
+
+const svgFolder = (c, s = 12) => `<svg width="${s}" height="${s}" viewBox="0 0 12 12"><path d="M1 2.5h3.5l1.2 1.3H11v6.2H1z" fill="none" stroke="${c}" stroke-width="1.3" stroke-linejoin="round"/></svg>`;
+const svgFile = (c, s = 12) => `<svg width="${s}" height="${s}" viewBox="0 0 12 12"><path d="M2.5 1h4.5l2.5 2.5V11h-7z M7 1v2.5h2.5" fill="none" stroke="${c}" stroke-width="1.3" stroke-linejoin="round"/></svg>`;
+const bigFolder = `<svg width="24" height="20" viewBox="0 0 24 20"><path d="M1 3h8l2 2.5h12V19H1z" fill="var(--primary)" opacity=".9"/></svg>`;
+const bigFile = (c) => `<svg width="20" height="24" viewBox="0 0 20 24"><path d="M2 1h10l6 6v16H2z" fill="none" stroke="${c}" stroke-width="1.8"/><path d="M12 1v6h6" fill="none" stroke="${c}" stroke-width="1.8"/></svg>`;
+
+const FAVS = [
+  { t: S.deploy, m: 'prod-web · …/srv/deploy', k: 'd' },
+  { t: 'nginx.conf', m: 'prod-web · …/etc/nginx', k: 'f' },
+  { t: S.photos, m: 'nas · …/photos/2026', k: 'd' },
+  { t: 'Download', m: S.device + ' · …/0/Download', k: 'd' },
+  { t: S.oldlab, m: S.hostGone, k: 'd', dead: true },
+];
+
+function favCard(f, cls = '') {
+  return `<div class="fav ${cls} ${f.dead ? 'dead' : ''}"><span class="s">★</span><div class="tx"><span class="t">${f.t}</span><span class="m">${f.m}</span></div><span class="k">${f.k === 'd' ? svgFolder('currentColor') : svgFile('currentColor')}</span></div>`;
+}
+const sys = () => `<div class="sys"><span>9:41</span><span>▴ ▮ 86%</span></div>`;
+const header = () => `<div class="ph"><span class="title">${S.files}</span><span class="ta p">+</span><span class="ta">⋯</span></div>`;
+const locRow = (sel = 'prod-web', status = {}) => {
+  const items = [[S.device, 'local'], ['prod-web', 'prod-web'], ['nas', 'nas'], ['build-01', 'build-01']];
+  return `<div class="row locs">${items.map(([l, k]) => `<span class="chip ${sel === k ? 'on' : ''}">${status[k] ? `<span class="dot ${status[k]}"></span>` : ''}${l}</span>`).join('')}</div>`;
+};
+const crumbs = (parts, starred, ring) => {
+  const segs = ['/'].concat(parts);
+  const html = segs.map((s, i) => `${i > 1 ? '<span class="sl">/</span>' : ''}<span class="c ${i === segs.length - 1 ? 'last' : ''}">${s}</span>`).join('');
+  return `<div class="row crumbs">${html}<span class="sp"></span><span class="star ${starred ? 'on' : ''} ${ring ? 'ring' : ''}">${starred ? '★' : '☆'}</span><span class="ta">${S.up}</span></div>`;
+};
+const acts = () => `<div class="row acts"><span>${S.search}</span><span>${S.sort}</span><span>${S.nw}</span><span>${S.upload}</span><span>${S.refresh}</span><span>${S.more}</span></div><div class="hr"></div>`;
+const DEPLOY = [
+  ['d', 'hooks', '12-08 07:15  ·  rwxr-xr-x'], ['d', 'releases', '12-10 09:02  ·  rwxr-xr-x'], ['f', 'deploy.sh', '4.2 KB  ·  12-09 22:40  ·  rwxr-xr-x'],
+  ['f', 'rollback.sh', '1.9 KB  ·  12-01 18:11  ·  rwxr-xr-x'], ['f', 'env.prod', '612 B  ·  11-28 10:30  ·  rw-------'], ['f', 'README.md', '3.1 KB  ·  11-20 08:05  ·  rw-r--r--'],
+  ['f', 'versions.json', '880 B  ·  12-10 09:02  ·  rw-r--r--'],
+];
+const list = (rows, selIdx = -1, selecting = false) => `<div class="list">${rows.map(([k, n, m], i) => `<div class="fr ${i === selIdx ? 'sel' : ''}"><span class="ic">${k === 'd' ? bigFolder : bigFile(n.endsWith('.sh') ? 'var(--code)' : 'var(--doc)')}</span><div class="tx"><div class="n">${n}</div><div class="m">${m}</div></div>${selecting ? `<span class="ck">${i === selIdx ? '✓' : ''}</span>` : ''}</div>`).join('')}</div>`;
+const status = n => `<div class="status"><span>${S.items(n)}</span><span class="r">${S.free}</span></div>`;
+const pillar = () => `<div class="pillar"><div><i></i>${S.term}</div><div><i></i>${S.remote}</div><div class="on"><i></i>${S.files}</div></div>`;
+const phone = (inner, overlay = '') => `<div class="phone ${THEME}">${sys()}${inner}${overlay}</div>`;
+const center = (h, d, extra = '') => `<div class="list"><div class="center">${h}${d}${extra}</div></div>`;
+
+// —— 每一版的「位置栏」 ——
+function bar(v, opts = {}) {
+  const on = opts.on ?? 0, busy = opts.busy, empty = opts.empty, sel = opts.sel ?? 'prod-web';
+  const st = opts.status || { 'prod-web': 'ok' };
+  if (v === 'A') {
+    const strip = empty
+      ? `<div class="empty"><span class="s">☆</span>${S.emptyA}<span class="a">${S.emptyAct}</span><span class="x">✕</span></div>`
+      : `<div class="row favs">${FAVS.map((f, i) => favCard(f, (i === on ? 'on' : '') + (i === busy ? ' busy' : ''))).join('')}</div>`;
+    return strip + locRow(sel, st);
+  }
+  if (v === 'B') {
+    const items = [[S.device, 'local'], ['prod-web', 'prod-web'], ['nas', 'nas'], ['build-01', 'build-01']];
+    return `<div class="row locs"><span class="chip" style="color:var(--primary);box-shadow:inset 0 0 0 1px var(--primary)">★&nbsp;${empty ? S.favorites : S.favorites + ' 4'}&nbsp;▾</span>${items.map(([l, k]) => `<span class="chip ${sel === k ? 'on' : ''}">${st[k] ? `<span class="dot ${st[k]}"></span>` : ''}${l}</span>`).join('')}</div>`;
+  }
+  // C
+  const favs = empty
+    ? `<span class="chip" style="color:var(--onSurfaceVariant);border:1px dashed var(--outline);background:transparent">☆&nbsp;${S.emptyC}</span>`
+    : FAVS.slice(0, 3).map((f, i) => favCard(f, (i === on ? 'on' : '') + (i === busy ? ' busy' : ''))).join('');
+  return `<div class="row favs" style="height:52px">${favs}<span class="sep"></span>${[[S.device, 'local'], ['prod-web', 'prod-web'], ['nas', 'nas']].map(([l, k]) => `<span class="chip ${sel === k ? 'on' : ''}">${st[k] ? `<span class="dot ${st[k]}"></span>` : ''}${l}</span>`).join('')}</div>`;
+}
+
+const dlg = (h, d, bs) => `<div class="scrim"></div><div class="dlg"><div class="h">${h}</div><div class="d">${d}</div><div class="bs">${bs}</div></div>`;
+
+function frames(v) {
+  const F = [];
+  const deployCrumbs = crumbs(['srv', 'deploy'], true);
+  const main = (barOpts, body, cr = deployCrumbs) => header() + bar(v, barOpts) + cr + acts() + body;
+  // ① 主视图
+  F.push([S.f1, phone(main({}, list(DEPLOY) + status(7) + pillar()), v === 'A' ? `<div class="anno" style="left:10px;top:76px;width:322px;height:52px"><b>${S.favorites}</b></div><div class="anno" style="left:248px;top:175px;width:48px;height:48px"><b>★</b></div>` : '')]);
+  if (v === 'B') {
+    // B 的面板
+    const rows = FAVS.map((f, i) => `<div class="srow ${i === 0 ? 'on' : ''} ${f.dead ? 'dead' : ''}"><span class="s">★</span><div class="tx"><div class="t">${f.t}</div><div class="m">${f.m}</div></div><span class="k">${f.k === 'd' ? svgFolder('currentColor', 14) : svgFile('currentColor', 14)}</span><span class="h">≡</span></div>`).join('');
+    const sheet = `<div class="scrim"></div><div class="sheet"><div class="grab"></div><div class="st"><span class="t">${S.place}</span><span class="ta p">${S.manage}</span></div><div class="gt">${S.panelFav}</div>${rows}<div class="gt">${S.locals}</div><div class="srow"><span class="s" style="color:var(--onSurfaceVariant)">▣</span><div class="tx"><div class="t">${S.device}</div></div></div><div class="gt">${S.hosts}</div><div class="srow"><span class="s"><span class="dot ok" style="display:inline-block;width:8px;height:8px;border-radius:4px"></span></span><div class="tx"><div class="t">prod-web</div><div class="m">deploy@10.0.3.21</div></div></div></div>`;
+    F.push([S.fb2, phone(main({}, list(DEPLOY) + status(7) + pillar()), sheet)]);
+  }
+  // ② 长按收藏卡
+  const menuPos = v === 'B' ? 'left:150px;top:250px' : 'left:20px;top:122px';
+  const menu = `<div class="menu" style="${menuPos}"><div class="hd">prod-web · /srv/deploy</div><div>${S.rename}</div><div>${S.toFront}</div><div>${S.copyPath}</div><div class="x">${S.remove}</div></div>`;
+  F.push([S.f2, phone(main({}, list(DEPLOY) + status(7) + pillar()), menu)]);
+  // ③ 长按文件 → 选择栏「☆ 收藏」
+  const selbar = `<div class="selbar"><div class="row"><span class="ta">✕</span><span class="cnt">${S.sel1}</span><span class="fv">${S.fav}</span><span class="ta">${S.selall}</span></div><div class="row" style="height:44px"><span class="b">${S.copy}</span><span class="b">${S.move}</span><span class="b">${S.del}</span><span class="b">${S.zip}</span><span class="b p">${S.dl}</span><span class="b">${S.more}</span></div></div><div class="hr"></div>`;
+  F.push([S.f3, phone(header() + bar(v, {}) + selbar + list(DEPLOY, 2, true) + status(7) + pillar())]);
+  // ④ 连接中
+  const conn = center(`<div class="h">${S.connecting}</div>`, `<div class="d">${S.step}</div><div class="bar"><i></i></div><div class="d">${S.willOpen}</div>`, `<span class="btn">${S.cancel}</span>`);
+  F.push([S.f4, phone(header() + bar(v, { on: 2, busy: 2, sel: 'nas', status: { 'prod-web': 'ok', nas: 'busy' } }) + crumbs(['photos', '2026'], true) + acts() + conn + status(0) + pillar())]);
+  // ④′ 失败
+  const fail = center(`<div class="h err">${S.connFail}</div>`, `<div class="d mono">${S.connFailD}</div>`, `<div style="display:flex;gap:4px"><span class="btn">${S.retry}</span><span class="btn">${S.editHost}</span></div>`);
+  F.push([S.f4b, phone(header() + bar(v, { on: 2, sel: 'nas', status: { 'prod-web': 'ok', nas: 'err' } }) + crumbs(['photos', '2026'], true) + acts() + fail + status(0) + pillar())]);
+  // ⑤ 主机已删除
+  F.push([S.f5, phone(main({ on: -1 }, list(DEPLOY) + status(7) + pillar()), dlg(S.goneT, S.goneD(S.oldlab), `<span class="g">${S.keep}</span><span class="x">${S.removeFav}</span>`))]);
+  // ⑥ 目录不在了
+  F.push([S.f6, phone(main({ on: 0 }, list([]) + status(0) + pillar()), dlg(S.missT, S.missD('prod-web', '/srv/deploy'), `<span class="x">${S.removeFav}</span><span>${S.openParent}</span>`))]);
+  // ⑦ 空态
+  F.push([S.f7, phone(header() + bar(v, { empty: true }) + crumbs(['srv', 'deploy'], false, v !== 'A') + acts() + list(DEPLOY) + status(7) + pillar(),
+    v === 'B' ? `<div class="toast" style="bottom:72px"><span>${S.emptyB}</span></div>` : '')]);
+  if (v === 'A') {
+    F.push([S.f8, phone(main({}, list(DEPLOY) + status(7) + pillar()), dlg(S.renameT, `<div class="field">${S.deploy}</div><div class="hint">${S.renameHint}</div><div class="hint mono">prod-web · /srv/deploy</div>`, `<span class="g">${S.cancel}</span><span>${S.ok}</span>`))]);
+    F.push([S.f9, phone(main({}, list(DEPLOY) + status(7) + pillar()), `<div class="toast"><span>${S.toastAdd}</span><span>${S.toastAct}</span></div>`)]);
+  }
+  return F;
+}
+
+document.getElementById('h1').textContent = S.h1 + `  ·  ${THEME === 'dark' ? (LANG === 'zh' ? '深色' : 'Dark') : (LANG === 'zh' ? '浅色' : 'Light')} · ${LANG === 'zh' ? '中文' : 'English'}`;
+document.getElementById('intro').textContent = S.intro;
+document.getElementById('toggle').innerHTML = [['dark', 'zh'], ['light', 'zh'], ['dark', 'en'], ['light', 'en']]
+  .map(([t, l]) => `<a href="?theme=${t}&lang=${l}${ONLY ? '&v=' + ONLY : ''}">${t} · ${l}</a>`).join('');
+const root = document.getElementById('root');
+for (const [v, name, pitch] of [['A', S.a, S.pa], ['B', S.b, S.pb], ['C', S.c, S.pc]]) {
+  if (ONLY && ONLY !== v) continue;
+  root.insertAdjacentHTML('beforeend', `<section class="v"><h2>${name}${v === 'A' ? `<span class="rec">${LANG === 'zh' ? '推荐' : 'Recommended'}</span>` : ''}</h2><p class="pitch">${pitch}</p><div class="frames">${frames(v).map(([cap, html]) => `<div>${html}<div class="cap">${cap}</div></div>`).join('')}</div></section>`);
+}
+</script>
+</body>
+</html>

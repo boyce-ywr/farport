@@ -33,6 +33,10 @@ class FarportApp : Application() {
         private set
     lateinit var usage: HostUsage
         private set
+
+    /** 文件收藏（`favorites.json`）。 */
+    lateinit var favorites: com.ywr.farport.data.FavoriteRepository
+        private set
     lateinit var keys: KeyRepository
         private set
     lateinit var settings: Settings
@@ -100,6 +104,7 @@ class FarportApp : Application() {
         creds = androidCredentialStore(this).also { it.protectNewSecrets = settings.biometricLock }
         hosts = HostRepository(this)
         usage = HostUsage(this)
+        favorites = com.ywr.farport.data.FavoriteRepository(this)
         keys = KeyRepository(this)
         gate = BiometricGate(this)
         sessions = SessionManager(this, creds, settings, keys, UiInteraction(RemoteTrust(this)), gate).also { it.hostLookup = hosts::get; it.allHosts = { hosts.hosts.toList() } }

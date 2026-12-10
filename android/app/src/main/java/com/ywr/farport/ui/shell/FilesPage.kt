@@ -36,7 +36,10 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import com.ywr.farport.R
 import com.ywr.farport.core.base.tx
+import com.ywr.farport.data.Favorite
 import com.ywr.farport.data.HostProfile
+import com.ywr.farport.core.files.PosixPath
+import com.ywr.farport.feature.files.LocationHooks
 import com.ywr.farport.data.HostViews
 import com.ywr.farport.feature.files.FileTab
 import com.ywr.farport.feature.files.FilesScreen
@@ -62,6 +65,29 @@ object FileLocations {
         key.startsWith("tree:") -> "saf:" + key.removePrefix("tree:")
         key.startsWith("sftp:") -> hosts.firstOrNull { it.id == key.removePrefix("sftp:") }?.let { "sftp:${it.username}@${it.host}:${it.port}" }
         else -> null
+    }
+
+    /** 收藏所在的位置（收藏的 hostId：本机 `local`、授权目录 `tree:<uri>`、其余是主机 id）。 */
+    fun ofFavorite(f: Favorite): String = when {
+        f.hostId == Favorite.LOCAL -> LOCAL
+        f.hostId.startsWith("tree:") -> f.hostId
+        else -> "sftp:" + f.hostId
+    }
+
+    /** 点一个收藏要去哪：位置 [key]、进哪个目录 [dir]；文件收藏另带要预览的 [file]（目录收藏为 null）。 */
+    class FavoriteTarget(val key: String, val dir: String, val file: String?)
+
+    fun favoriteTarget(f: Favorite): FavoriteTarget {
+        val key = ofFavorite(f)
+        if (f.kind == Favorite.Kind.Dir) return FavoriteTarget(key, f.path, null)
+        return FavoriteTarget(key, PosixPath.parent(f.path) ?: PosixPath.ROOT, f.path)
+    }
+
+    /** 反过来：位置 → 收藏里记的 hostId。 */
+    fun favoriteHostId(key: String): String = when {
+        key == LOCAL -> Favorite.LOCAL
+        key.startsWith("tree:") -> key
+        else -> key.removePrefix("sftp:")
     }
 
     /** 反过来：工作区当前标签对应哪个位置（没有对应的已保存主机 / 目录时为 null）。 */
@@ -91,6 +117,8 @@ fun FilesPage(
     onTreePicked: (Uri) -> Unit,
     onExit: () -> Unit,
     actions: ShellActions,
+    favorites: FavoritesModel,
+    location: LocationHooks,
 ) {
     val sftpHosts = HostViews.sftp(hosts)
     val active = workspace.active
@@ -101,6 +129,7 @@ fun FilesPage(
         active?.let { FileLocations.keyOf(it.backend.id, hosts, trees) } ?: state.filesLocation.ifEmpty { FileLocations.LOCAL }
     }
     fun tabFor(key: String): FileTab? = FileLocations.backendId(key, hosts)?.let { id -> workspace.tabs.firstOrNull { it.backend.id == id } }
+    val showPermission = selected == FileLocations.LOCAL && !hasStorage
 
     Column(Modifier.fillMaxSize()) {
         Column(Modifier.padding(horizontal = Ui.PagePadding)) {
@@ -110,6 +139,11 @@ fun FilesPage(
                 addLabel = tx(R.string.grant_a_folder), onAdd = onGrantFolder,
             )
         }
+        // 收藏栏（设计稿 A′：单行 chip）：在本机与各主机之上；还没有收藏时是一行可关掉的引导
+        FavoritesBar(
+            favorites, workspace,
+            canAdd = !showPermission && active != null && active.error == null && favorites.supports(active),
+        )
         Row(
             Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = Ui.PagePadding - 2.dp),
             verticalAlignment = Alignment.CenterVertically,
@@ -124,7 +158,6 @@ fun FilesPage(
                 LocationChip(h.name.ifBlank { h.host }, selected == key, tabFor(key), { onSelect(key) }, onCloseLocation)
             }
         }
-        val showPermission = selected == FileLocations.LOCAL && !hasStorage
         when {
             showPermission -> Column(
                 Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = Ui.PagePadding, vertical = 8.dp),
@@ -142,8 +175,25 @@ fun FilesPage(
                 onAddLocation = onGrantFolder,
                 showTabStrip = false,
                 modifier = Modifier.weight(1f),
+                favorites = favorites,
+                location = location,
             )
         }
+    }
+}
+
+/** 主机编辑保存后，开着的文件标签怎么办。 */
+object LocationRecovery {
+    /**
+     * 主机 [old] 改成 [saved] 并保存后：要按新配置重开的那个文件标签的 backend id（在 [openBackendIds] 里找）；不用重开为 null。
+     * 连接配置变了，旧标签手里的连接已作废，必须重开；[fromFailure]（从这台主机的「连不上」页点「编辑主机」进来）时
+     * 即使没改什么也重连一次——用户保存回来，期待的就是「再连一次」。
+     */
+    fun reopenAfterSave(old: HostProfile?, saved: HostProfile, openBackendIds: Collection<String>, fromFailure: Boolean): String? {
+        if (old == null || old.id != saved.id) return null
+        val id = FileLocations.backendId(FileLocations.sftp(old), listOf(old)) ?: return null
+        if (id !in openBackendIds) return null
+        return if (fromFailure || !old.sameConnection(saved)) id else null
     }
 }
 
@@ -180,7 +230,8 @@ private fun LocationChip(label: String, selected: Boolean, tab: FileTab?, onClic
                 if (tab != null) {
                     StatusDot(
                         when {
-                            tab.error != null -> chrome.error
+                            // 「目录不在了」不是连接问题：连接本身是好的
+                            tab.error != null && !tab.missing -> chrome.error
                             tab.connectStep != null || tab.loading -> chrome.busy
                             else -> chrome.ok
                         },

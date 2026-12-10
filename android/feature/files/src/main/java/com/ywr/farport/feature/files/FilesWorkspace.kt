@@ -297,6 +297,10 @@ class FileTab internal constructor(val backend: FileBackend, private val workspa
 
     var path by mutableStateOf(PosixPath.ROOT)
         private set
+
+    /** 正在去（或已经在）的目录：读目录期间就是目标目录，面包屑与收藏高亮据此立刻跟上，不等连接完成。 */
+    var target by mutableStateOf(PosixPath.ROOT)
+        private set
     var entries by mutableStateOf<List<FileEntry>>(emptyList())
         private set
 
@@ -306,6 +310,10 @@ class FileTab internal constructor(val backend: FileBackend, private val workspa
     var loading by mutableStateOf(true)
         private set
     var error by mutableStateOf<String?>(null)
+        private set
+
+    /** 最近一次 [error] 是「这个目录不存在」（收藏跳转据此给「打开上级目录 / 移除收藏」）。 */
+    var missing by mutableStateOf(false)
         private set
 
     /** SFTP 连接过程中的阶段文案。 */
@@ -407,6 +415,8 @@ class FileTab internal constructor(val backend: FileBackend, private val workspa
         val startNs = SystemClock.elapsedRealtimeNanos()
         loading = true
         error = null
+        missing = false
+        this.target = target
         loadJob = scope.launch {
             try {
                 var listMs = 0L
@@ -446,6 +456,7 @@ class FileTab internal constructor(val backend: FileBackend, private val workspa
                 entries = emptyList()
                 connectStep = null
                 error = e.message ?: e.javaClass.simpleName
+                missing = e is com.ywr.farport.core.files.FileBackendException.NotFound
                 loading = false
             }
         }

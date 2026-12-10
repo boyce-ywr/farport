@@ -128,6 +128,20 @@ import com.ywr.farport.ui.theme.FarportTheme
 import com.ywr.farport.ui.theme.MonoFamily
 import com.ywr.farport.ui.theme.WpTheme
 import kotlinx.coroutines.Dispatchers
+import com.ywr.farport.core.files.FileBackendException
+import com.ywr.farport.core.files.FileEntry
+import com.ywr.farport.core.files.FileListing
+import com.ywr.farport.core.files.FileType
+import com.ywr.farport.core.files.PosixPath
+import com.ywr.farport.data.Favorite
+import com.ywr.farport.data.FavoriteValidity
+import com.ywr.farport.data.Favorites
+import com.ywr.farport.data.HostViews
+import com.ywr.farport.feature.files.LocationHooks
+import com.ywr.farport.ui.shell.LocationRecovery
+import com.ywr.farport.ui.shell.FavoriteDialog
+import com.ywr.farport.ui.shell.FavoriteDialogs
+import com.ywr.farport.ui.shell.FavoritesModel
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
@@ -223,6 +237,11 @@ private fun FarportRoot(app: FarportApp, onRecreate: () -> Unit) {
     // 会话里的文件抽屉：开着时是哪个位置（FileLocations 的 key）；null = 收起
     var drawer by rememberSaveable { mutableStateOf<String?>(null) }
     var dialog by remember { mutableStateOf<RootDialog?>(null) }
+    var favDialog by remember { mutableStateOf<FavoriteDialog?>(null) }
+    // 刚点过的目录收藏：等它的标签读完目录，若「目录不在了」就给出路
+    var pendingFavorite by remember { mutableStateOf<Favorite?>(null) }
+    // 从文件页「连不上」点「编辑主机」进去的是哪台：保存回来就按新配置重连
+    var hostEditFromFailure by remember { mutableStateOf<String?>(null) }
     val closeGuard = remember { CloseGuard() }
     // 「全部会话」面板开着没有
     var allSessions by remember { mutableStateOf(false) }
@@ -295,7 +314,7 @@ private fun FarportRoot(app: FarportApp, onRecreate: () -> Unit) {
      * 让文件工作区的当前标签切到 [key] 这个位置：已经开着就切过去，没开就开（SFTP 复用这台主机的共享 SSH 连接，
      * 没连上时用已保存的凭据自动连）。本机没有存储权限时什么也不开（文件页就地给授权引导）。成功返回 true。
      */
-    fun showLocation(key: String): Boolean {
+    fun showLocation(key: String, path: String? = null): Boolean {
         filesOpened = true
         val ws = app.files
         FileLocations.backendId(key, hosts)?.let { id ->
@@ -303,6 +322,7 @@ private fun FarportRoot(app: FarportApp, onRecreate: () -> Unit) {
             if (i >= 0) {
                 ws.activeIndex = i
                 shell.filesLocation = key
+                path?.let(ws.tabs[i]::navigate)
                 return true
             }
         }
@@ -311,13 +331,13 @@ private fun FarportRoot(app: FarportApp, onRecreate: () -> Unit) {
                 key == FileLocations.LOCAL -> {
                     hasStorage = StorageAccess.hasAllFilesAccess(context)
                     if (!hasStorage) return false
-                    ws.open(LocalBackend(ws.localHome))
+                    ws.open(LocalBackend(ws.localHome), path)
                 }
-                key.startsWith("tree:") -> ws.open(StorageAccess.openTree(context, Uri.parse(key.removePrefix("tree:"))))
+                key.startsWith("tree:") -> ws.open(StorageAccess.openTree(context, Uri.parse(key.removePrefix("tree:"))), path)
                 key.startsWith("sftp:") -> {
                     val host = app.hosts.get(key.removePrefix("sftp:")) ?: return false
                     ensureNotificationPermission()
-                    ws.open(sessions.openSftp(host))
+                    ws.open(sessions.openSftp(host), path)
                 }
                 else -> return false
             }
@@ -335,6 +355,128 @@ private fun FarportRoot(app: FarportApp, onRecreate: () -> Unit) {
     fun selectLocation(key: String) {
         shell.filesLocation = key
         showLocation(key)
+    }
+
+    // ── 文件收藏（设计稿 A，docs/design/favorites/） ──
+
+    fun favoriteHostLabel(f: Favorite): String = when {
+        f.hostId == Favorite.LOCAL -> tx(R.string.shell_location_device)
+        f.hostId.startsWith("tree:") -> trees.firstOrNull { FileLocations.tree(it.uri) == f.hostId }?.label ?: tx(R.string.granted_folder)
+        else -> app.hosts.get(f.hostId)?.displayName ?: f.hostId.take(8)
+    }
+
+    fun favoriteValidity(f: Favorite): FavoriteValidity =
+        Favorites.validity(f, HostViews.sftp(hosts).mapTo(HashSet()) { it.id }, trees.mapTo(HashSet()) { FileLocations.tree(it.uri) })
+
+    /** 这个标签对应的收藏 hostId；临时位置（找不到对应的已保存主机 / 授权目录）为 null，不给收藏。 */
+    fun favoriteHostOf(tab: FileTab): String? = FileLocations.keyOf(tab.backend.id, hosts, trees)?.let(FileLocations::favoriteHostId)
+
+    fun toggleFavorites(tab: FileTab, entries: List<FileEntry>) {
+        val hostId = favoriteHostOf(tab) ?: return
+        val repo = app.favorites
+        if (entries.isEmpty()) return
+        if (entries.all { repo.find(hostId, it.path) != null }) {
+            entries.forEach { e -> repo.find(hostId, e.path)?.let { repo.remove(it.id) } }
+            app.files.toast(tx(R.string.fav_removed))
+        } else {
+            val added = entries.filter { e -> repo.add(hostId, e.path, if (e.isDirectory) Favorite.Kind.Dir else Favorite.Kind.File) }
+            app.files.toast(
+                if (added.size == 1) tx(R.string.fav_added, repo.find(hostId, added[0].path)?.displayName ?: added[0].name)
+                else tx(R.string.fav_added_n, added.size),
+            )
+        }
+        if (tab.selecting) tab.clearSelection()
+    }
+
+    /**
+     * 点收藏：切到它所在的位置（没开就开；SFTP 没连上由 SessionManager 的共享连接自动连，进度在列表区就地显示），
+     * 目录收藏进入该目录；文件收藏进入所在目录并直接打开预览。失效的先问要不要移除。
+     */
+    /**
+     * 点收藏。[inDrawer]：在会话的文件抽屉里点的——抽屉切到收藏所在的位置，就地跳转，不离开会话。
+     */
+    fun openFavorite(f: Favorite, inDrawer: Boolean = false) {
+        val validity = favoriteValidity(f)
+        if (validity != FavoriteValidity.Ok) {
+            favDialog = FavoriteDialog.Gone(f, validity)
+            return
+        }
+        val target = FileLocations.favoriteTarget(f)
+        if (inDrawer) drawer = target.key else shell.filesLocation = target.key
+        // 别的文件的预览盖在列表上：先收起，目标目录才看得见（文件收藏下面马上换成它的预览）
+        app.files.previews.clear()
+        if (!showLocation(target.key, target.dir)) return
+        val tab = app.files.active ?: return
+        WpLog.event("favorites", "open", "kind" to f.kind.id, "remote" to target.key.startsWith("sftp:"), "drawer" to inDrawer)
+        if (target.file == null) {
+            pendingFavorite = f
+            return
+        }
+        scope.launch {
+            val entry = try {
+                withContext(Dispatchers.IO) { tab.backend.stat(f.path) }
+            } catch (e: FileBackendException.NotFound) {
+                favDialog = FavoriteDialog.Missing(f, favoriteHostLabel(f))
+                return@launch
+            } catch (e: Exception) {
+                // 连不上：列表区已经在显示原因与「重试」，这里只补一句
+                if (e is kotlinx.coroutines.CancellationException) throw e
+                app.files.toast(tx(R.string.fav_open_failed, e.message ?: e.javaClass.simpleName))
+                return@launch
+            }
+            if (tab !in app.files.tabs) return@launch
+            if (entry.isDirectory) tab.navigate(entry.path) else app.files.preview(tab.backend, entry)
+        }
+    }
+
+    /** 收藏所在位置此刻开着的标签。 */
+    fun favoriteTab(f: Favorite): FileTab? =
+        FileLocations.backendId(FileLocations.ofFavorite(f), hosts)?.let { id -> app.files.tabs.firstOrNull { it.backend.id == id } }
+
+    /** 收藏的唯一一份数据与操作：文件页与会话抽屉共用（收藏条、面板、星标、多选收藏都走它）。 */
+    val favorites = object : FavoritesModel {
+        override val items get() = app.favorites.items
+        override val hintDismissed get() = app.favorites.hintDismissed
+        override fun hostLabel(f: Favorite) = favoriteHostLabel(f)
+        override fun validity(f: Favorite) = favoriteValidity(f)
+        override fun tabFor(f: Favorite) = favoriteTab(f)
+        override fun open(f: Favorite, inDrawer: Boolean) = openFavorite(f, inDrawer)
+        override fun rename(f: Favorite) {
+            favDialog = FavoriteDialog.Rename(f)
+        }
+        override fun moveToFront(f: Favorite) = app.favorites.moveToFront(f.id)
+        override fun remove(f: Favorite) = app.favorites.remove(f.id)
+        override fun move(f: Favorite, to: Int) = app.favorites.move(f.id, to)
+        override fun addHere(tab: FileTab) =
+            toggleFavorites(tab, listOf(FileEntry(tab.path, PosixPath.name(tab.path).ifEmpty { tab.backend.rootLabel }, FileType.Directory)))
+        override fun dismissHint() = app.favorites.dismissHint()
+        override fun supports(tab: FileTab) = favoriteHostOf(tab) != null
+        override fun isFavorite(tab: FileTab, path: String) = favoriteHostOf(tab)?.let { app.favorites.find(it, path) } != null
+        override fun toggle(tab: FileTab, entries: List<FileEntry>) = toggleFavorites(tab, entries)
+    }
+
+    /** 按当前配置重建一个文件位置（关掉旧标签、在同一目录重开）：主机改过地址 / 凭据后，旧标签手里的连接已经作废。 */
+    fun reopenLocation(tab: FileTab, key: String) {
+        val path = tab.target
+        app.files.close(tab)
+        showLocation(key, path)
+    }
+
+    /** 连不上时的出路：「重试」重建连接，「编辑主机」去改这台主机，保存回来自动按新配置重连。 */
+    val locationHooks = object : LocationHooks {
+        override fun editHost(tab: FileTab): (() -> Unit)? {
+            val key = FileLocations.keyOf(tab.backend.id, hosts, trees)?.takeIf { it.startsWith("sftp:") } ?: return null
+            val hostId = key.removePrefix("sftp:")
+            return {
+                hostEditFromFailure = hostId
+                screen = Screen.EditHost(hostId, returnTo = screen)
+            }
+        }
+
+        override fun reconnect(tab: FileTab) {
+            val key = FileLocations.keyOf(tab.backend.id, hosts, trees)
+            if (key != null && key.startsWith("sftp:")) reopenLocation(tab, key) else tab.refresh()
+        }
     }
 
     /** 关掉文件页的一个位置标签（文件页标签栏与「全部会话」面板共用）。 */
@@ -662,6 +804,8 @@ private fun FarportRoot(app: FarportApp, onRecreate: () -> Unit) {
                             onTreePicked = ::openTree,
                             onExit = { (context as? android.app.Activity)?.moveTaskToBack(true) },
                             actions = actions,
+                            favorites = favorites,
+                            location = locationHooks,
                         )
                     }
                 }
@@ -720,16 +864,27 @@ private fun FarportRoot(app: FarportApp, onRecreate: () -> Unit) {
                 globalOpenMode = app.settings.openMode,
                 gate = app.gate,
                 onSave = { h, andConnect ->
+                    val before = app.hosts.get(h.id)
                     app.hosts.upsert(h)
                     credsTick++
                     screen = s.returnTo
+                    // 这台主机开着文件标签、且连接配置变了（或是从「连不上」页过来的）：按新配置在原目录重连
+                    if (filesOpened) {
+                        LocationRecovery.reopenAfterSave(before, h, app.files.tabs.map { it.backend.id }, fromFailure = hostEditFromFailure == h.id)
+                            ?.let { id -> app.files.tabs.firstOrNull { it.backend.id == id } }
+                            ?.let { t -> reopenLocation(t, FileLocations.sftp(h)) }
+                    }
+                    hostEditFromFailure = null
                     if (andConnect) connect(h)
                 },
                 onDelete = { h ->
                     deleteHost(h)
                     screen = s.returnTo
                 },
-                onCancel = { screen = s.returnTo },
+                onCancel = {
+                    hostEditFromFailure = null
+                    screen = s.returnTo
+                },
                 onManageKeys = { screen = Screen.Keys(s) },
                 defaultProtocol = Protocol.entries.firstOrNull { it.name == s.protocol } ?: Protocol.Ssh,
             )
@@ -824,6 +979,8 @@ private fun FarportRoot(app: FarportApp, onRecreate: () -> Unit) {
                         title = tx(R.string.shell_files_of, drawerTitle(drawerKey, hosts)),
                         workspace = if (drawerKey != null && filesOpened) app.files else null,
                         onClose = { drawer = null },
+                        favorites = favorites,
+                        location = locationHooks,
                     )
                 }
             }
@@ -844,6 +1001,42 @@ private fun FarportRoot(app: FarportApp, onRecreate: () -> Unit) {
                 }
             },
             confirmButton = { TextButton({ app.hosts.repaired.clear() }) { Text(tx(R.string.got_it)) } },
+        )
+    }
+
+    // 刚点过的目录收藏：它的标签读完目录后，若「目录不在了」就给出路（文件页、会话抽屉都走这里）
+    pendingFavorite?.let { f ->
+        val t = favoriteTab(f)
+        if (t == null) {
+            pendingFavorite = null
+        } else if (!t.loading) {
+            LaunchedEffect(f, t) {
+                if (t.missing && FileListing.keyOf(t.path) == f.path) favDialog = FavoriteDialog.Missing(f, favoriteHostLabel(f))
+                pendingFavorite = null
+            }
+        }
+    }
+
+    favDialog?.let { d ->
+        FavoriteDialogs(
+            dialog = d,
+            hostLabel = ::favoriteHostLabel,
+            onDismiss = { favDialog = null },
+            onRename = { f, label ->
+                favDialog = null
+                app.favorites.rename(f.id, label)
+            },
+            onRemove = { f ->
+                favDialog = null
+                app.favorites.remove(f.id)
+                app.files.toast(tx(R.string.fav_removed))
+            },
+            onOpenParent = { f ->
+                favDialog = null
+                val key = FileLocations.ofFavorite(f)
+                // 目录收藏 = 它的上级；文件收藏 = 所在目录（两者都是路径的上一级）
+                showLocation(key, PosixPath.parent(f.path) ?: PosixPath.ROOT)
+            },
         )
     }
 

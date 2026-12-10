@@ -275,4 +275,10 @@
     <string name="fm_html_zoom_fit">Fit to width</string>
     <string name="fm_html_keep_scroll_on">Keep position: on</string>
     <string name="fm_html_keep_scroll_off">Keep position: off</string>
+    <string name="fm_fav_add_dir">Favorite this folder</string>
+    <string name="fm_fav_remove_dir">Remove this folder from favorites</string>
+    <string name="fm_fav_selected">☆ Favorite</string>
+    <string name="fm_unfav_selected">★ Unfavorite</string>
+    <string name="fm_connecting_to">Connecting to %1$s…</string>
+    <string name="fm_edit_host">Edit host</string>
 </resources>

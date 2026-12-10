@@ -13,6 +13,8 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.contextmenu.data.TextContextMenuKeys
 import androidx.compose.foundation.text.contextmenu.modifier.filterTextContextMenuComponents
@@ -101,6 +103,11 @@ internal fun CenterMessage(
     action: String? = null,
     /** 空态 / 错误态的小插画；加载中这类一闪而过的状态不带。 */
     art: FilesArt? = null,
+    /** 连接 / 读取中：标题下方一条不定进度条。 */
+    progress: Boolean = false,
+    /** 第二个动作（如连不上时的「编辑主机」），排在 [action] 右边。 */
+    secondary: String? = null,
+    onSecondary: () -> Unit = {},
     onAction: () -> Unit = {},
 ) {
     Box(modifier.fillMaxSize().padding(24.dp), contentAlignment = Alignment.Center) {
@@ -121,7 +128,21 @@ internal fun CenterMessage(
                     textAlign = TextAlign.Center,
                 )
             }
-            if (action != null) ChromeAction(action, Modifier.padding(top = 8.dp), emphasized = true, onClick = onAction)
+            if (progress) {
+                androidx.compose.material3.LinearProgressIndicator(
+                    Modifier.padding(top = 14.dp).width(140.dp).height(2.dp),
+                    color = MaterialTheme.colorScheme.primary,
+                    trackColor = MaterialTheme.colorScheme.outline,
+                )
+            }
+            if (secondary != null) {
+                androidx.compose.foundation.layout.Row(Modifier.padding(top = 8.dp)) {
+                    if (action != null) ChromeAction(action, emphasized = true, onClick = onAction)
+                    ChromeAction(secondary, emphasized = true, onClick = onSecondary)
+                }
+            } else if (action != null) {
+                ChromeAction(action, Modifier.padding(top = 8.dp), emphasized = true, onClick = onAction)
+            }
         }
     }
 }
