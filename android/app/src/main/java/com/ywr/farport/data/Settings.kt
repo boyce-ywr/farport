@@ -142,8 +142,9 @@ class Settings(private val store: KeyValueStore) {
         const val LANGUAGE_SYSTEM = "system"
         val LANGUAGES = listOf(LANGUAGE_SYSTEM, "zh", "en")
 
-        const val MIN_FONT_SP = 8f
-        const val MAX_FONT_SP = 28f
+        // 与终端里的 A−/A+、双指捏合同一对上下界
+        const val MIN_FONT_SP = com.ywr.farport.feature.terminal.MIN_FONT_SP
+        const val MAX_FONT_SP = com.ywr.farport.feature.terminal.MAX_FONT_SP
         const val DEFAULT_FONT_SP = 13f
 
         val SCROLLBACK_CHOICES = listOf(10_000, 50_000, 100_000, 200_000)

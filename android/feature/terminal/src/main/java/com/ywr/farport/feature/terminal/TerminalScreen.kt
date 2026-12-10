@@ -26,8 +26,10 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.remember
@@ -37,6 +39,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
@@ -46,6 +49,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.ywr.farport.core.session.SessionState
+import kotlinx.coroutines.delay
 
 /** 状态条里的颜色语义，由 App 主题提供（深浅两套）。 */
 data class TerminalChromeColors(
@@ -98,6 +102,20 @@ fun TerminalScreen(
             controller.clipboardSink = null
             controller.pasteRequest = null
         }
+    }
+
+    // 字号只有这一个入口：A−/A+ 和双指捏合都走它，改的是 App 传进来的同一个设置项（立刻落盘）。
+    // 顺手在终端上闪一下现在的字号；已经在上 / 下界时值不变，也闪，说明到头了
+    var fontHud by remember { mutableStateOf<Float?>(null) }
+    var fontHudShown by remember { mutableIntStateOf(0) }
+    fun setFontSize(sp: Float) {
+        if (sp != fontSizeSp) onFontSize(sp)
+        fontHud = sp
+        fontHudShown++
+    }
+    LaunchedEffect(fontHudShown) {
+        delay(FONT_HUD_MS)
+        fontHud = null
     }
 
     fun pasteFromClipboard() {
@@ -163,8 +181,8 @@ fun TerminalScreen(
             if (onOpenFiles != null) {
                 ChromeButton(tx(R.string.term_files), description = tx(R.string.term_a11y_files), onClick = onOpenFiles)
             }
-            ChromeButton("A−", description = tx(R.string.term_a11y_font_smaller)) { onFontSize((fontSizeSp - 1f).coerceAtLeast(MIN_FONT_SP)) }
-            ChromeButton("A+", description = tx(R.string.term_a11y_font_larger)) { onFontSize((fontSizeSp + 1f).coerceAtMost(MAX_FONT_SP)) }
+            ChromeButton("A−", description = tx(R.string.term_a11y_font_smaller)) { setFontSize(steppedFontSp(fontSizeSp, -1)) }
+            ChromeButton("A+", description = tx(R.string.term_a11y_font_larger)) { setFontSize(steppedFontSp(fontSizeSp, 1)) }
             ChromeButton(tx(R.string.term_close), description = tx(R.string.term_a11y_close_session), onClick = onCloseSession)
         }
 
@@ -178,7 +196,31 @@ fun TerminalScreen(
                 state = viewState,
                 modifier = Modifier.fillMaxSize().padding(horizontal = 2.dp),
                 onBack = onBack,
+                onFontSize = ::setFontSize,
             )
+            fontHud?.let { sp ->
+                // 只是给眼睛看的回执：不进无障碍树（读屏用户用 A−/A+，那两个按钮的说法不变）
+                Text(
+                    tx(
+                        when {
+                            sp <= MIN_FONT_SP -> R.string.term_font_size_min
+                            sp >= MAX_FONT_SP -> R.string.term_font_size_max
+                            else -> R.string.term_font_size
+                        },
+                        sp.toInt(),
+                    ),
+                    modifier = Modifier
+                        .align(Alignment.TopCenter)
+                        .padding(top = 12.dp)
+                        .clip(RoundedCornerShape(8.dp))
+                        .background(MaterialTheme.colorScheme.inverseSurface)
+                        .padding(horizontal = 12.dp, vertical = 6.dp)
+                        .clearAndSetSemantics {},
+                    style = MaterialTheme.typography.bodyMedium.copy(fontFamily = fontFamily),
+                    color = MaterialTheme.colorScheme.inverseOnSurface,
+                    maxLines = 1,
+                )
+            }
             // ── 断线 / 结束：说清发生了什么、下一步能做什么（终端里的内容还留着，卡片可以收起来看）──
             val ended = state as? SessionState.Disconnected
             var dismissedFor by remember { mutableStateOf<SessionState?>(null) }
@@ -275,6 +317,9 @@ private fun ChromeButton(text: String, emphasized: Boolean = false, description:
     }
 }
 
+/** 字号回执在终端上停多久。 */
+private const val FONT_HUD_MS = 900L
+
 private sealed interface BarKey {
     val label: String
 
@@ -363,6 +408,3 @@ private fun KeyBar(input: TerminalInput, fontFamily: FontFamily, onPaste: () -> 
         Spacer(Modifier.size(4.dp))
     }
 }
-
-const val MIN_FONT_SP = 8f
-const val MAX_FONT_SP = 28f

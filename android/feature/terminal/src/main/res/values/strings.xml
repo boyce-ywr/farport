@@ -39,4 +39,7 @@
     <string name="term_view_output">View output</string>
     <string name="term_files">Files</string>
     <string name="term_a11y_files">Browse this host\'s files</string>
+    <string name="term_font_size">%1$s sp</string>
+    <string name="term_font_size_min">%1$s sp · smallest</string>
+    <string name="term_font_size_max">%1$s sp · largest</string>
 </resources>
