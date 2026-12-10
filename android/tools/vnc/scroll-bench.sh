@@ -192,7 +192,8 @@ write_config() {
     uid=$(docker exec "$CT" stat -c %u /data/data/$PKG)
     printf '[{"id":"bench-mac","name":"bench-mac","host":"127.0.0.1","port":%s,"username":"%s","auth":"Password","protocol":"Vnc","keyId":"","remote":{"via":"","quality":"Low","domain":"","width":0,"height":0,"scale":100,"security":"Auto","mac":""}}]' \
         "$PORT" "$(sed -n 3p "$TARGET")" | docker exec -i "$CT" sh -c "mkdir -p /data/data/$PKG/files /data/data/$PKG/shared_prefs && cat > /data/data/$PKG/files/hosts.json"
-    printf '<?xml version="1.0" encoding="utf-8" standalone="yes" ?>\n<map>\n    <boolean name="auto_quality" value="false" />\n    <boolean name="predictive_scroll" value="%s" />\n</map>\n' "$predictive" |
+    # 预测滚动的键：v1.5.0 及以前读 predictive_scroll（默认开），之后读 predictive_scroll_v2（默认关）——两个都写，新旧包都按 $predictive 走
+    printf '<?xml version="1.0" encoding="utf-8" standalone="yes" ?>\n<map>\n    <boolean name="auto_quality" value="false" />\n    <boolean name="predictive_scroll" value="%s" />\n    <boolean name="predictive_scroll_v2" value="%s" />\n</map>\n' "$predictive" "$predictive" |
         docker exec -i "$CT" sh -c "cat > /data/data/$PKG/shared_prefs/remote.xml"
     docker exec "$CT" sh -c "chown -R $uid:$uid /data/data/$PKG/files /data/data/$PKG/shared_prefs"
 }

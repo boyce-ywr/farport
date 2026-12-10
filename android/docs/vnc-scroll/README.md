@@ -139,8 +139,18 @@ tools/vnc/scroll-bench.sh          # 修复前（origin/main）与修复后（HE
 
 ## 六、预测滚动（跟手）
 
-owner 拍板做本地预测滚动、不协商更小分辨率（保画质）。**状态：实现与合成验证完成；真机（设备 + Mac）验收尚未完成**——
-目标 Mac 第一次实测时正被另一个浏览器自动化任务占用，按协调者要求停手，等 owner 给时间窗，按 6.6 的清单一次跑完。
+owner 拍板做本地预测滚动、不协商更小分辨率（保画质）。
+
+> **2026-12-10 改为默认关（v1.5.0 之后）**：owner 在真机上试 v1.5.0——滚动量 1:1 那条修对了、「快多了」；但双指滑动时
+> **「整个页面跟着一起被拖拽」**：适应模式下整块远端桌面（菜单栏、窗口框）一起平移，底部还露出一条上一帧的重复内容。
+> 适应模式没有屏幕外的位图，平移只能拿上一帧伪造，观感必然是错的。于是：
+> 1. 「预测滚动（跟手）」**默认关**（换了偏好键 `predictive_scroll_v2`，v1.5.0 时在开关上点过的也回到关），留给延迟特别高的链路自己开；
+> 2. 打开后**只在位图里本来就有、但在屏幕外的内容上平移**（放大时）；**适应模式不预测**（不记账、不平移，`PredictiveScroll.active`）；
+> 3. **不再用上一帧填空条**：平移伸到屏外内容的尽头就停。上一帧填充做成独立开关「允许用上一帧填充」，默认关，只有开了预测滚动才显示，副标题写明「可能看到重复内容」；
+> 4. 放大模式下开着预测滚动时，平移的仍是**整块可见画面**（窗口框、菜单栏若在屏内也一起动），只是不再出现空条 / 重复条——这是方案本身的取舍，观感仍要 owner 确认。
+>
+> 对比截图（靶机 + 假 macOS 屏幕共享，见 6.8）：v1.5.0 适应模式滑动中途 vs 本版默认、放大 + 预测滚动的滑前 / 滑动中 / 帧到齐。
+> 下面 6.1～6.7 是改之前的设计与验收记录，「条带 20%」「默认开」等条目以这段为准。
 
 ### 6.1 语义
 
@@ -149,12 +159,12 @@ owner 拍板做本地预测滚动、不协商更小分辨率（保画质）。**
 | 手指一动画面就动 | 双指滑动换算出的滚轮格数在**排队的同一刻**记进本地账（`PredictiveScroll.onSent`），画布当帧就按它平移，不等远端；滚轮照常按 1 格 = 1 像素发（发送逻辑没动） |
 | 远端帧到了以真实帧为准，不重复滚 | 三个累计量（远端像素，正 = 内容向下）：`sent` 已发、`confirmed` 远端画面里已经看到的（解码线程逐帧检测）、`writtenOff` 远端迟迟不认而认账的。平移 D = clamp(U)，U = sent − confirmed − writtenOff（即 pendingShift）。帧里多滚了 c，U 就少 c，显示位置 = 帧位置 + D 不变；U 归零那一帧 D 正好为 0 |
 | 帧与平移不能错开一帧 | 预测打开时解码线程改成**双缓冲**：写后台位图，写完把「位图 + 它对应的 confirmed」作为一个快照一次换上（`RemoteFrame.snapshot`，一次 volatile 写）；画布按快照里的 confirmed 算 D。没有任何锁，主线程不等解码线程 |
-| 上限与边界 | 先用位图在屏幕外的部分（放大时有）；用完之后空出来的条带最多占可见画面高度的 **20%**（owner 定，最初提的 35% 视觉上太假），超过就不再平移，滚轮照发、账照记；反向滑动先抵消账上超出的部分 |
-| 空出来的条带 | 用上一帧原样填上（不露白），上面盖一层 8% 的暗色、从接缝向屏幕外侧渐隐，读起来是「正在更新」而不是「内容重复」；不盖到新内容 |
+| 上限与边界 | 只用位图在屏幕外的部分（放大时有），用完就不再平移，滚轮照发、账照记；反向滑动先抵消账上超出的部分。适应模式根本不预测。（「允许用上一帧填充」打开时，用完屏外部分后还允许空出最多可见高度 **20%** 的条带——v1.5.0 的默认行为） |
+| 空出来的条带 | 默认没有（不平移到屏外内容以外）。「允许用上一帧填充」打开时用上一帧原样填上，盖一层 8% 的暗色、从接缝向屏幕外侧渐隐 |
 | 远端不滚（页顶 / 页底） | 600 ms 内既没有新的确认、我们也没再发：认账，平移在 120 ms 内淡回 0（像回弹）；之后迟到的确认先抵掉认账的部分，不会让画面反向 |
 | 松手惯性 | 惯性本来就经同一个 `queueWheel` 发滚轮，也就同时记进本地账：手上飘多少，远端就滚多少 |
 | 不平移我们自己的界面 | 只平移位图那一层，并裁在远端画面原来占的区域里；本地指针、悬浮球、工具条、统计浮层都不动（后几个是另外的视图） |
-| 开关 | 设置 → 远控 →「指针模式」那一块里的「预测滚动（跟手）」，默认开（远控分区已满 6 项，D17）；关掉后不做双缓冲、不检测，与没有这个功能时完全一致。只对 macOS（一格多少像素已知）生效 |
+| 开关 | 设置 → 远控 →「指针模式」那一块里的「预测滚动（跟手）」，**默认关**（远控分区已满 6 项，D17）；打开后下面才出现「允许用上一帧填充」（默认关）。关掉后不做双缓冲、不检测，与没有这个功能时完全一致。只对 macOS（一格多少像素已知）、非适应模式生效 |
 | 滚动倍率 | 同一块里「滚动倍率」0.5× / 0.75× / 1× / 1.5× / 2× / 3×（默认 1×），会话工具条上「滚动·1×」点一下换下一档；只影响双指滑动与它的惯性，预测平移按实际发出的格数走，倍率下也不会对不上 |
 
 代码：`feature/remote/.../PredictiveScroll.kt`（`PredictiveScroll` 记账、`ScrollShiftDetector` 检测、`ScrollConfirmer` 解码线程一侧），
@@ -178,8 +188,12 @@ owner 拍板做本地预测滚动、不协商更小分辨率（保画质）。**
 | 不重复滚动：帧到了本地平移归零，显示位置 = 帧位置，不会滚两倍 | `serverFrameReplacesLocalShiftNeverDoubles` |
 | 帧迟到、分几次确认、确认时又发了新的：每一刻显示位置都等于手指要的位置（不跳、不回弹），最后归零 | `lateAndSplitConfirmationsKeepTheDisplayContinuous` |
 | 反向：先抵消 pendingShift；来回两段时远端位置范围覆盖两段 | `reverseFingerFirstCancelsPending` |
-| 越界：到 20% 上限停止平移但账照记，反向先抵消超出部分 | `localShiftStopsAtTheStripLimitButWheelAccountingContinues` |
-| 上下限：适应 / 留黑边 / 放大（先用屏外位图）三种情形，条带 ≤ 20% | `limitsUseOffscreenPixelsFirstThenTwentyPercentStrip` |
+| 越界：到上限停止平移但账照记，反向先抵消超出部分 | `localShiftStopsAtTheStripLimitButWheelAccountingContinues` |
+| 两个开关默认关 | `bothSwitchesDefaultOff` |
+| 适应模式（占满屏高 / 上下留黑边 / 左右留黑边）× 两个开关的四种组合：每一帧平移 = 0、pendingShift = 0 | `fitModeNeverShiftsWhateverTheSwitches` |
+| 放大（1:1 看高桌面、2× 靠上、1.7× 居中、4× 靠下）：平移不超过上 / 下方屏外内容、不露条带，且屏外有多少就用多少 | `zoomedShiftStaysWithinOffscreenContent` |
+| 合成帧（位图第 r 行的像素就是 r，按画布同一份分层 `PredictiveScroll.bands` 逐行合成）：不允许上一帧填充时任何平移量都没有重复的行；对照组（允许填充、伸出屏外）能抓到重复 | `noRepeatedPixelsWithoutStaleFill` |
+| 允许上一帧填充时的上下限：屏外 + 至多 20% 条带 | `staleFillAddsAtMostTwentyPercentStrip` |
 | 远端不滚：600 ms 后淡回 0、单调不反向；迟到的确认被吸收 | `serverThatNeverScrollsFadesBackAndLateConfirmationIsAbsorbed` |
 | 检测：双向各种位移、静止工具栏不干扰、没变 = 0、动画 / 换画质 = 认不出（不误认）、超出范围 = 认不出 | `detectsScrollBothWays…`、`unchangedColumnsConfirmZero`、`animationOrRecolour…`、`shiftOutsideSearchRange…` |
 | 解码线程一侧：只在发过滚轮后检测、范围外不认、落点变了从上一帧重取列 | `confirmerOnlyWorksWhileArmedAndInsideEnvelope`、`confirmerResamplesOldColumns…` |
@@ -303,7 +317,19 @@ AFTER_REF=origin/main SWIPES=60 BEFORE_SWIPES=20 PROBE=0 tools/vnc/scroll-bench.
 
 ### 6.7 真机结果
 
-（待时间窗。）
+- 2026-12-10 owner 真机试 v1.5.0：滚动快多了；预测平移的观感是「整个页面被拖着走、底下还多一份」→ 改为默认关，见本节开头。
+- 默认关之后「整体拖拽感是否消失」仍待 owner 在真机上确认。
+
+### 6.8 靶机：假的 macOS 屏幕共享
+
+不碰 owner 的 Mac 也能看预测滚动的画面：`~/.cache/farport-predictive-off/fakemac.py`（仓库外，Python + numpy + PIL）
+以 `RFB 003.889` 握手（客户端据此认作 macOS），桌面 1440×900：菜单栏 + 浏览器窗口 + Dock，正文是带编号的长页面；
+一格滚轮 = 正文滚 1 像素、只有正文区域在动，收到滚轮 250 ms 后生效、约 180 ms 出一帧，只发 Raw。
+起法 `python3 fakemac.py 172.17.0.1 <端口>`，靶机里主机写 `172.17.0.1:<端口>`、认证 None。
+
+- 用 `mtswipe` 捏合放大后再起一次 `mtswipe` 滑动，放大会被**重置回适应**：每次 `mtswipe` 结束都会销毁那块虚拟触摸屏，
+  系统随之发配置变化、Activity 重建。要在放大状态下滑，就得在**同一块**虚拟触摸屏上先捏合、再滑、截完图再销毁
+  （`~/.cache/farport-predictive-off/pinchswipe.c`）。`scroll-bench.sh` 的 zoom 模式也是先 pinch 再单独起 mtswipe 测，结果要按这一点复核。
 
 ## 复跑
 
