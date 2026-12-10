@@ -13,6 +13,8 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.contextmenu.data.TextContextMenuKeys
 import androidx.compose.foundation.text.contextmenu.modifier.filterTextContextMenuComponents
@@ -101,6 +103,8 @@ internal fun CenterMessage(
     action: String? = null,
     /** 空态 / 错误态的小插画；加载中这类一闪而过的状态不带。 */
     art: FilesArt? = null,
+    /** 连接 / 读取中：标题下方一条不定进度条。 */
+    progress: Boolean = false,
     onAction: () -> Unit = {},
 ) {
     Box(modifier.fillMaxSize().padding(24.dp), contentAlignment = Alignment.Center) {
@@ -119,6 +123,13 @@ internal fun CenterMessage(
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     textAlign = TextAlign.Center,
+                )
+            }
+            if (progress) {
+                androidx.compose.material3.LinearProgressIndicator(
+                    Modifier.padding(top = 14.dp).width(140.dp).height(2.dp),
+                    color = MaterialTheme.colorScheme.primary,
+                    trackColor = MaterialTheme.colorScheme.outline,
                 )
             }
             if (action != null) ChromeAction(action, Modifier.padding(top = 8.dp), emphasized = true, onClick = onAction)

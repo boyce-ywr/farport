@@ -36,7 +36,11 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import com.ywr.farport.R
 import com.ywr.farport.core.base.tx
+import com.ywr.farport.data.Favorite
+import com.ywr.farport.data.FavoriteValidity
 import com.ywr.farport.data.HostProfile
+import com.ywr.farport.core.files.FileListing
+import com.ywr.farport.feature.files.FavoriteHooks
 import com.ywr.farport.data.HostViews
 import com.ywr.farport.feature.files.FileTab
 import com.ywr.farport.feature.files.FilesScreen
@@ -62,6 +66,20 @@ object FileLocations {
         key.startsWith("tree:") -> "saf:" + key.removePrefix("tree:")
         key.startsWith("sftp:") -> hosts.firstOrNull { it.id == key.removePrefix("sftp:") }?.let { "sftp:${it.username}@${it.host}:${it.port}" }
         else -> null
+    }
+
+    /** 收藏所在的位置（收藏的 hostId：本机 `local`、授权目录 `tree:<uri>`、其余是主机 id）。 */
+    fun ofFavorite(f: Favorite): String = when {
+        f.hostId == Favorite.LOCAL -> LOCAL
+        f.hostId.startsWith("tree:") -> f.hostId
+        else -> "sftp:" + f.hostId
+    }
+
+    /** 反过来：位置 → 收藏里记的 hostId。 */
+    fun favoriteHostId(key: String): String = when {
+        key == LOCAL -> Favorite.LOCAL
+        key.startsWith("tree:") -> key
+        else -> key.removePrefix("sftp:")
     }
 
     /** 反过来：工作区当前标签对应哪个位置（没有对应的已保存主机 / 目录时为 null）。 */
@@ -91,6 +109,7 @@ fun FilesPage(
     onTreePicked: (Uri) -> Unit,
     onExit: () -> Unit,
     actions: ShellActions,
+    favorites: FilesFavorites,
 ) {
     val sftpHosts = HostViews.sftp(hosts)
     val active = workspace.active
@@ -101,6 +120,7 @@ fun FilesPage(
         active?.let { FileLocations.keyOf(it.backend.id, hosts, trees) } ?: state.filesLocation.ifEmpty { FileLocations.LOCAL }
     }
     fun tabFor(key: String): FileTab? = FileLocations.backendId(key, hosts)?.let { id -> workspace.tabs.firstOrNull { it.backend.id == id } }
+    val showPermission = selected == FileLocations.LOCAL && !hasStorage
 
     Column(Modifier.fillMaxSize()) {
         Column(Modifier.padding(horizontal = Ui.PagePadding)) {
@@ -108,6 +128,33 @@ fun FilesPage(
                 tx(R.string.pillar_files),
                 onHostLibrary = actions.hostLibrary, onKeys = actions.keys, onSettings = actions.settings,
                 addLabel = tx(R.string.grant_a_folder), onAdd = onGrantFolder,
+            )
+        }
+        // 收藏条（设计稿 A）：在本机与各主机之上；还没有收藏时是一行可关掉的引导
+        if (favorites.items.isNotEmpty()) {
+            val preview = workspace.previews.lastOrNull()
+            val views = favorites.items.map { f ->
+                val key = FileLocations.ofFavorite(f)
+                val t = tabFor(key)
+                val here = active != null && t === active
+                FavoriteView(
+                    fav = f,
+                    hostLabel = favorites.hostLabel(f),
+                    validity = favorites.validity(f),
+                    active = here && if (f.kind == Favorite.Kind.Dir) {
+                        FileListing.keyOf(if (active.loading) active.target else active.path) == f.path && active.error == null
+                    } else {
+                        preview != null && preview.backend === active.backend && FileListing.keyOf(preview.entry.path) == f.path
+                    },
+                    busy = t != null && t.connectStep != null,
+                )
+            }
+            FavoriteStrip(views, favorites.actions)
+        } else if (!favorites.hintDismissed) {
+            FavoriteHint(
+                canAdd = !showPermission && active != null && active.error == null && favorites.hooks.supports(active),
+                onAdd = { active?.let { favorites.addHere(it) } },
+                onDismiss = favorites.onDismissHint,
             )
         }
         Row(
@@ -124,7 +171,6 @@ fun FilesPage(
                 LocationChip(h.name.ifBlank { h.host }, selected == key, tabFor(key), { onSelect(key) }, onCloseLocation)
             }
         }
-        val showPermission = selected == FileLocations.LOCAL && !hasStorage
         when {
             showPermission -> Column(
                 Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = Ui.PagePadding, vertical = 8.dp),
@@ -142,10 +188,24 @@ fun FilesPage(
                 onAddLocation = onGrantFolder,
                 showTabStrip = false,
                 modifier = Modifier.weight(1f),
+                favorites = favorites.hooks,
             )
         }
     }
 }
+
+/** 文件页收藏条要的数据与回调（由 App 层拼好：收藏要和主机库、授权目录对照）。 */
+class FilesFavorites(
+    val items: List<Favorite>,
+    val hintDismissed: Boolean,
+    val hostLabel: (Favorite) -> String,
+    val validity: (Favorite) -> FavoriteValidity,
+    val actions: FavoriteStripActions,
+    val hooks: FavoriteHooks,
+    /** 空态里的「收藏当前目录」。 */
+    val addHere: (FileTab) -> Unit,
+    val onDismissHint: () -> Unit,
+)
 
 /**
  * 位置标签：名字 + 状态点（开着：绿 / 连接中：琥珀 / 出错：红；没开：不画点）。长按已开的位置 → 「关闭」。
@@ -180,7 +240,8 @@ private fun LocationChip(label: String, selected: Boolean, tab: FileTab?, onClic
                 if (tab != null) {
                     StatusDot(
                         when {
-                            tab.error != null -> chrome.error
+                            // 「目录不在了」不是连接问题：连接本身是好的
+                            tab.error != null && !tab.missing -> chrome.error
                             tab.connectStep != null || tab.loading -> chrome.busy
                             else -> chrome.ok
                         },

@@ -275,4 +275,9 @@
     <string name="fm_html_zoom_fit">适应宽度</string>
     <string name="fm_html_keep_scroll_on">保留位置：开</string>
     <string name="fm_html_keep_scroll_off">保留位置：关</string>
+    <string name="fm_fav_add_dir">收藏此目录</string>
+    <string name="fm_fav_remove_dir">取消收藏此目录</string>
+    <string name="fm_fav_selected">☆ 收藏</string>
+    <string name="fm_unfav_selected">★ 取消收藏</string>
+    <string name="fm_connecting_to">正在连接 %1$s…</string>
 </resources>

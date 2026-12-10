@@ -68,6 +68,20 @@ import com.ywr.farport.feature.files.preview.MediaStream
 import com.ywr.farport.feature.files.preview.PreviewPane
 import java.util.Calendar
 
+/**
+ * 文件页上的收藏开关。数据在 App 层（收藏跨位置、要和主机库对照），这里只负责画星标和转发点按。
+ * 实现方读的状态必须是可观察的（Compose state），星标才会跟着变。
+ */
+interface FavoriteHooks {
+    /** 这个位置能不能收藏（临时位置、找不到对应主机时不显示星标）。 */
+    fun supports(tab: FileTab): Boolean
+
+    fun isFavorite(tab: FileTab, path: String): Boolean
+
+    /** [entries] 全都已收藏 → 全部取消；否则把没收藏的收进来。结果提示由实现方给。 */
+    fun toggle(tab: FileTab, entries: List<FileEntry>)
+}
+
 /** 宽度达到这个值（平板、横屏折叠屏）自动变成两栏：列表 | 预览。 */
 private val TWO_PANE_MIN_WIDTH = 720.dp
 
@@ -84,6 +98,8 @@ fun FilesScreen(
     modifier: Modifier = Modifier,
     /** false：不画顶部的位置标签条（外壳自己画了位置栏，或者是会话里的文件抽屉）。 */
     showTabStrip: Boolean = true,
+    /** 非 null：路径栏显示 ☆ / ★，多选时选择栏出现「收藏」。 */
+    favorites: FavoriteHooks? = null,
 ) {
     val tab = workspace.active
     var searchOpen by remember(tab) { mutableStateOf(false) }
@@ -116,7 +132,7 @@ fun FilesScreen(
                     art = FilesArt.NoLocation,
                 )
                 twoPane -> Row(Modifier.fillMaxSize()) {
-                    BrowserPane(workspace, tab, searchOpen, { searchOpen = it }, preview, Modifier.weight(0.42f).fillMaxHeight())
+                    BrowserPane(workspace, tab, searchOpen, { searchOpen = it }, preview, favorites, Modifier.weight(0.42f).fillMaxHeight())
                     Box(Modifier.width(1.dp).fillMaxHeight().background(MaterialTheme.colorScheme.outline))
                     Box(Modifier.weight(0.58f).fillMaxHeight()) {
                         if (preview != null) {
@@ -127,7 +143,7 @@ fun FilesScreen(
                     }
                 }
                 preview != null -> PreviewPane(workspace, preview, showBack = true, onClose = { workspace.closePreview() })
-                else -> BrowserPane(workspace, tab, searchOpen, { searchOpen = it }, null, Modifier.fillMaxSize())
+                else -> BrowserPane(workspace, tab, searchOpen, { searchOpen = it }, null, favorites, Modifier.fillMaxSize())
             }
         }
         workspace.message?.let { msg ->
@@ -230,8 +246,10 @@ private fun BrowserPane(
     searchOpen: Boolean,
     onSearchOpen: (Boolean) -> Unit,
     previewing: PreviewRequest?,
+    favorites: FavoriteHooks?,
     modifier: Modifier,
 ) {
+    val fav = favorites?.takeIf { it.supports(tab) }
     var dialog by remember(tab) { mutableStateOf<BrowserDialog?>(null) }
     val isRemote = tab.backend.kind == FileBackend.Kind.Sftp
 
@@ -276,9 +294,10 @@ private fun BrowserPane(
                 onTransfer = {
                     if (isRemote) workspace.download(tab) else dialog = BrowserDialog.SendTo(tab.selectedEntries())
                 },
+                favorites = fav,
             )
         } else {
-            Breadcrumbs(tab)
+            Breadcrumbs(tab, fav)
             if (searchOpen) {
                 SearchRow(tab, onClose = {
                     onSearchOpen(false)
@@ -317,7 +336,13 @@ private fun BrowserPane(
                     onAction = { tab.refresh() },
                     art = FilesArt.Unreachable,
                 )
-                tab.loading && list.isEmpty() -> CenterMessage(tab.connectStep ?: tx(R.string.fm_reading))
+                tab.loading && list.isEmpty() -> tab.connectStep.let { step ->
+                    if (step != null) {
+                        CenterMessage(tx(R.string.fm_connecting_to, tab.backend.displayName), detail = step, progress = true)
+                    } else {
+                        CenterMessage(tx(R.string.fm_reading))
+                    }
+                }
                 list.isEmpty() -> CenterMessage(
                     when {
                         results != null && tab.searching -> tx(R.string.fm_searching)
@@ -457,13 +482,15 @@ private fun validateName(name: String): String? {
 }
 
 @Composable
-private fun Breadcrumbs(tab: FileTab) {
+private fun Breadcrumbs(tab: FileTab, favorites: FavoriteHooks?) {
     val scheme = MaterialTheme.colorScheme
     val mono = LocalFilesStyle.current.mono
     val scroll = rememberScrollState()
-    val crumbs = remember(tab.path, tab.backend) { PosixPath.breadcrumbs(tab.path, tab.backend.rootLabel) }
+    // 第一次连接 / 列表还空着时，面包屑先显示要去的目录（收藏跳转时立刻看到目标）
+    val shown = if (tab.loading && tab.entries.isEmpty()) tab.target else tab.path
+    val crumbs = remember(shown, tab.backend) { PosixPath.breadcrumbs(shown, tab.backend.rootLabel) }
     // 路径变了就滚到最右边：当前目录永远可见
-    LaunchedEffect(tab.path, scroll.maxValue) { scroll.scrollTo(scroll.maxValue) }
+    LaunchedEffect(shown, scroll.maxValue) { scroll.scrollTo(scroll.maxValue) }
     Row(
         Modifier.fillMaxWidth().background(scheme.surface).padding(start = 8.dp, end = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -486,7 +513,26 @@ private fun Breadcrumbs(tab: FileTab) {
                 )
             }
         }
+        // 收藏当前目录：出错（目录不在了、连不上）时不给收藏
+        if (favorites != null && tab.error == null && tab.connectStep == null) {
+            val on = favorites.isFavorite(tab, tab.path)
+            val here = FileEntry(tab.path, PosixPath.name(tab.path).ifEmpty { tab.backend.rootLabel }, com.ywr.farport.core.files.FileType.Directory)
+            StarAction(on, if (on) tx(R.string.fm_fav_remove_dir) else tx(R.string.fm_fav_add_dir)) { favorites.toggle(tab, listOf(here)) }
+        }
         ChromeAction(tx(R.string.fm_up), enabled = PosixPath.parent(tab.path) != null) { tab.up() }
+    }
+}
+
+/** 路径栏的星标：48dp 可点，☆ 次要色 / ★ 强调色；读屏说「收藏此目录」「取消收藏此目录」。 */
+@Composable
+private fun StarAction(on: Boolean, description: String, onClick: () -> Unit) {
+    val scheme = MaterialTheme.colorScheme
+    Box(
+        Modifier.size(48.dp).clip(RoundedCornerShape(8.dp)).clickable(role = Role.Button, onClick = onClick)
+            .semantics { contentDescription = description },
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(if (on) "★" else "☆", style = MaterialTheme.typography.bodyLarge, color = if (on) scheme.primary else scheme.onSurfaceVariant)
     }
 }
 
@@ -616,6 +662,7 @@ private fun SelectionBar(
     onRename: () -> Unit,
     onProperties: () -> Unit,
     onTransfer: () -> Unit,
+    favorites: FavoriteHooks?,
 ) {
     val scheme = MaterialTheme.colorScheme
     var more by remember { mutableStateOf(false) }
@@ -631,6 +678,22 @@ private fun SelectionBar(
                 style = MaterialTheme.typography.bodyMedium,
                 color = scheme.primary,
             )
+            if (favorites != null) {
+                // 长按 = 多选（沿用）；收藏放在第一行最显眼处，长按后一眼可见、一下可点
+                val allOn = picked.isNotEmpty() && picked.all { favorites.isFavorite(tab, it.path) }
+                Box(
+                    Modifier.heightIn(min = 48.dp).clickable(role = Role.Button) { favorites.toggle(tab, tab.selectedEntries()) },
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text(
+                        if (allOn) tx(R.string.fm_unfav_selected) else tx(R.string.fm_fav_selected),
+                        modifier = Modifier.clip(RoundedCornerShape(8.dp)).background(scheme.primary.copy(alpha = 0.14f)).padding(horizontal = 10.dp, vertical = 6.dp),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = scheme.primary,
+                        maxLines = 1,
+                    )
+                }
+            }
             ChromeAction(tx(R.string.fm_select_all)) { tab.selectAll() }
         }
         Row(

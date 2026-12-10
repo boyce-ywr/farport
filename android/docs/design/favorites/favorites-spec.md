@@ -2,7 +2,22 @@
 
 稿子：同目录 `index.html`（浏览器直接打开，顶部切换深 / 浅 × 中 / 英；`?v=A` 只看一版）。
 导出图 `mock/`：`A-{dark,light}-{zh,en}.png`（推荐版四套全有）、`B-dark-zh.png` / `B-light-en.png`、`C-dark-zh.png` / `C-light-en.png`。
-靶机实测截图：`shots/`（实现后补）。
+靶机实测截图（redroid 5586，私有 SFTP rig 两台：prod-web :2282 / nas :2283）：`shots/`
+
+| 文件 | 内容 |
+| --- | --- |
+| `01-empty-light-en` | 空态：一行引导 +「Add this folder」+ ✕ |
+| `02-dir-jump-autoconnect-light-en` | 从本机一键跳到 prod-web 的 deploy（自动连接），卡片高亮、路径栏 ★ |
+| `03-file-preview-light-en` | 文件收藏 nginx.conf 直接打开预览 |
+| `04-chip-menu-light-en` / `10a-chip-menu-dark-zh` | 长按收藏卡：主机 · 完整路径 / 重命名 / 复制路径 / 删除收藏（首张不显示「移到最前」） |
+| `05-connecting-light-en` | nas 握手挂住：面包屑已是目标目录，「Connecting to nas…」+ 阶段 + 进度条，卡片与位置标签亮琥珀点 |
+| `06-connect-failed-light-en` | 连接失败：原因 + Retry（重启 sshd 后重试直接进 photos/2026） |
+| `07-star-current-dir-dark-zh` | 路径栏 ☆ → ★，提示「已收藏「Documents」· 长按收藏可改名」 |
+| `08-cross-host-jump-dark-zh` | 跨主机一键跳转（本机 → prod-web，冷启动后自动连接） |
+| `09-longpress-select-favorite-dark-zh` | 长按目录进入多选，选择栏首位「☆ 收藏」 |
+| `10-rename-dialog-dark-zh` | 重命名收藏 |
+| `11-host-deleted-dark-zh` | 删掉主机 lab-old 后：卡片置灰划线「主机已删除」，点它问「该主机已删除，移除收藏？」 |
+| `12-dir-missing-dark-zh` | 服务器上把 hooks 改名后点收藏：「目录不在了」→ 移除收藏 / 打开上级目录 |
 
 ## 要解决的事
 
@@ -50,15 +65,16 @@ owner：「能收藏某台主机的某个目录或某个文件，一键快速点
 - 主机别名：`HostProfile.displayName`；本机 = 「本机 / This device」；授权目录 = 目录名。
 - 状态：
   - **当前**（当前标签就是这台主机、这个目录；文件收藏是正在预览它）：底 `primary` 14%、名称 `primary`、去掉描边；读屏 `selected`。
-  - **连接中**（点了之后这台主机的标签还在连）：★ 换成 `busy` 色。
+  - **连接中**（点了之后这台主机的标签还在连）：右侧类型小图标换成 8dp `chrome.busy` 状态点（与位置标签同款；★ 本身就是强调色，深浅两套里 busy 与 primary 同色，换色看不出来）。
   - **失效：主机已删除 / 授权已撤销**：整卡 45% 透明、名称划线，第二行换成「主机已删除」/「授权已失效」。
 - 读屏一句：「收藏 部署脚本，prod-web 的目录 /srv/deploy」；长按动作标签「收藏选项」。
 
 ### 点击行为
 
 - **目录收藏**：切到那台主机的位置（已开 → 切过去；没开 → 新开），然后进入该目录。连接复用 `SessionManager.openSftp` → `connectionFor`（跳板、代理、指纹确认全部照旧），**不新建第二套连接管理**。
-  - 未连接：位置栏那台主机的状态点变 `busy`，面包屑立即显示目标路径，列表区显示现有的连接阶段文案（「认证 …」「打开 SFTP…」）——不白屏。
-  - 连接失败：列表区现有错误态（原因 + 「重试」）；跳板配置错误照旧弹框。
+  - 未连接：位置栏那台主机的状态点变 `busy`，面包屑立即显示目标路径（`FileTab.target`），列表区显示「正在连接 nas…」+ 连接阶段（「认证 ywr」「打开 SFTP…」）+ 一条 140dp 不定进度条——不白屏。这一态对所有 SFTP 首次连接都生效，不只是收藏。
+  - 连接失败：列表区现有错误态（原因 + 「重试」，重试直接回到目标目录）；跳板配置错误照旧弹框。稿子 ④′ 里的「编辑主机」本次没做（文件模块不认识主机库），从位置标签长按 / 主机库进编辑。
+  - 目录不在了不算连接错误：位置标签的状态点保持绿色。
 - **文件收藏**：同上切到主机并进入**所在目录**，同时 `stat` 该文件，成功后直接走现有预览矩阵（`workspace.preview`）；关掉预览就停在所在目录。
 - 连点同一张卡：已在目标目录时什么也不做（不重复刷新）。
 

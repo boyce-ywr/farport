@@ -574,4 +574,35 @@
     <string name="open_probe_timeout">列举 %1$s 会话超过 %2$.1f 秒</string>
     <string name="open_empty_title">还没有 %1$s 会话，新建一个？</string>
     <string name="open_new_title">在 %2$s 上新建 %1$s 会话</string>
+    <string name="fav_host_gone">主机已删除</string>
+    <string name="fav_tree_revoked">授权已失效</string>
+    <string name="fav_menu_rename">重命名</string>
+    <string name="fav_menu_to_front">移到最前</string>
+    <string name="fav_menu_copy_path">复制路径</string>
+    <string name="fav_menu_remove">删除收藏</string>
+    <string name="fav_a11y_dir">收藏 %1$s，%2$s 的目录 %3$s</string>
+    <string name="fav_a11y_file">收藏 %1$s，%2$s 的文件 %3$s</string>
+    <string name="fav_a11y_menu">收藏选项</string>
+    <string name="fav_a11y_open">打开</string>
+    <string name="fav_hint">收藏常去的目录，一键直达</string>
+    <string name="fav_hint_add">收藏当前目录</string>
+    <string name="fav_hint_dismiss">关闭收藏引导</string>
+    <string name="fav_rename_title">重命名收藏</string>
+    <string name="fav_rename_hint">留空 = 用「%1$s」</string>
+    <string name="fav_gone_title">该主机已删除，移除收藏？</string>
+    <string name="fav_gone_text">「%1$s」所在的主机已不在主机库里，这条收藏打不开了。</string>
+    <string name="fav_tree_gone_title">授权目录已失效，移除收藏？</string>
+    <string name="fav_tree_gone_text">「%1$s」所在的授权目录已被撤销。重新授权该目录后可以再收藏。</string>
+    <string name="fav_keep">保留</string>
+    <string name="fav_remove">移除收藏</string>
+    <string name="fav_missing_dir_title">目录不在了</string>
+    <string name="fav_missing_file_title">文件不在了</string>
+    <string name="fav_missing_text">%1$s 上的 %2$s 已不存在，可能被移动或删除。</string>
+    <string name="fav_open_parent">打开上级目录</string>
+    <string name="fav_open_folder">打开所在目录</string>
+    <string name="fav_added">已收藏「%1$s」· 长按收藏可改名</string>
+    <string name="fav_added_n">已收藏 %1$d 项</string>
+    <string name="fav_removed">已取消收藏</string>
+    <string name="fav_path_copied">路径已复制</string>
+    <string name="fav_open_failed">打不开：%1$s</string>
 </resources>
