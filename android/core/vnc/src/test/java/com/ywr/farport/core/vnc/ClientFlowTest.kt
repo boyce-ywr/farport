@@ -53,7 +53,7 @@ class ClientFlowTest {
 
             // 客户端每处理完一次更新就发增量请求；读到键鼠报文为止
             val seen = mutableListOf<ByteArray>()
-            while (seen.size < 3) {
+            while (seen.size < 7) {
                 when (val t = c.u8()) {
                     3 -> c.bytes(9)
                     4 -> seen += byteArrayOf(4) + c.bytes(7)
@@ -63,8 +63,13 @@ class ClientFlowTest {
                 }
             }
             assertArrayEquals(RfbMessages.pointer(5, 6, 1), seen[0])
-            assertArrayEquals(RfbMessages.key(Keysym.RETURN, true), seen[1])
-            assertEquals("a?b", String(seen[2], Charsets.ISO_8859_1))
+            // 两格向下滚：按钮 5 按下 / 抬起 × 2
+            for (i in 0 until 2) {
+                assertArrayEquals(RfbMessages.pointer(5, 6, 16), seen[1 + 2 * i])
+                assertArrayEquals(RfbMessages.pointer(5, 6, 0), seen[2 + 2 * i])
+            }
+            assertArrayEquals(RfbMessages.key(Keysym.RETURN, true), seen[5])
+            assertEquals("a?b", String(seen[6], Charsets.ISO_8859_1))
             gotInput.countDown()
         }
         server.use { s ->
@@ -79,6 +84,7 @@ class ClientFlowTest {
             assertEquals(1, listener.bell)
             assertEquals("hello\nworld", listener.clip)
             client.pointer(5, 6, 1)
+            client.wheel(5, 6, 16, 2)
             client.key(Keysym.RETURN, true)
             client.clipboard("a中b")
             assertTrue(gotInput.await(5, TimeUnit.SECONDS))
@@ -146,6 +152,12 @@ class ClientFlowTest {
     fun clientMessageBytes() {
         assertArrayEquals(byteArrayOf(3, 1, 0, 1, 0, 2, 0x07, 0x80.toByte(), 0x04, 0x38), RfbMessages.updateRequest(true, 1, 2, 1920, 1080))
         assertArrayEquals(byteArrayOf(5, 4, 0x01, 0x00, 0x00, 0x10), RfbMessages.pointer(256, 16, 4))
+        // 滚轮一批 = 按下 / 抬起交替，首尾相接
+        assertArrayEquals(
+            RfbMessages.pointer(3, 4, 8) + RfbMessages.pointer(3, 4, 0) + RfbMessages.pointer(3, 4, 8) + RfbMessages.pointer(3, 4, 0),
+            RfbMessages.wheel(3, 4, 8, 2),
+        )
+        assertEquals(0, RfbMessages.wheel(3, 4, 16, 0).size)
         assertArrayEquals(byteArrayOf(4, 0, 0, 0, 0, 0, 0xFF.toByte(), 0x0D), RfbMessages.key(Keysym.RETURN, false))
         val enc = RfbMessages.setEncodings(intArrayOf(Encoding.TIGHT, Encoding.CURSOR))
         assertArrayEquals(byteArrayOf(2, 0, 0, 2, 0, 0, 0, 7, 0xFF.toByte(), 0xFF.toByte(), 0xFF.toByte(), 0x11), enc)

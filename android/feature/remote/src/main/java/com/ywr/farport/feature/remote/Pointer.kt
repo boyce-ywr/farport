@@ -99,12 +99,16 @@ class TrackpadCursor {
 
 /**
  * 滚动距离 → 滚轮格数。远端只认整格，累积不足一格的余数，方向反转时清掉余数（不然反向要先「还债」）。
+ * 一格多少像素由调用方每次给（[Gestures.wheelStepPx]，跟视口缩放走），缺省用构造时的 [defaultStepPx]。
  */
-class WheelAccumulator(private val stepPx: Float) {
+class WheelAccumulator(private val defaultStepPx: Float = Gestures.FALLBACK_STEP_PX) {
     private var acc = 0f
 
-    /** 加 [d] 像素（正 = 手指向下 = 内容向上 = 滚轮向上，和触摸板「自然滚动」一致）；返回这次要发的格数（正 = 向上）。 */
-    fun add(d: Float): Int {
+    /**
+     * 加 [d] 像素（正 = 手指向下 = 内容向下 = 滚轮向上，和触摸板「自然滚动」一致）；返回这次要发的格数（正 = 向上）。
+     * [stepPx] = 一格对应的屏幕像素。
+     */
+    fun add(d: Float, stepPx: Float = defaultStepPx): Int {
         if (d != 0f && acc != 0f && (d > 0) != (acc > 0)) acc = 0f
         acc += d
         val n = (acc / stepPx).toInt()
@@ -114,6 +118,47 @@ class WheelAccumulator(private val stepPx: Float) {
 
     fun reset() {
         acc = 0f
+    }
+}
+
+/**
+ * 滚轮格数的节流：手势 / 惯性回调里随时 [add]，[take] 最多每 [minIntervalMs] 交出一批（17 ms ≈ 不超过 60 批/秒），
+ * 一批最多 [maxPerBatch] 格（多的留给下一批）。每批由调用方一次发出（VNC 是一次网络写）。纯逻辑，时间由调用方给。
+ *
+ * 为什么要它：macOS 一格只滚 1 像素，跟手时一秒要发上千格；高刷屏（120 Hz）每帧一批就是 120 次写，没必要。
+ */
+class WheelPacer(private val minIntervalMs: Long = 17, private val maxPerBatch: Int = 1000) {
+    private var v = 0
+    private var h = 0
+    private var lastAt = 0L
+    private var sentAny = false
+
+    val pending: Boolean get() = v != 0 || h != 0
+
+    /** 攒 [dv] 格竖向、[dh] 格横向（正 = 上 / 左，与 [RemoteDesktop.wheel] 同号）。 */
+    fun add(dv: Int, dh: Int) {
+        v += dv
+        h += dh
+    }
+
+    /** [now] 时刻还要等多久才能发下一批（0 = 现在就能发）。 */
+    fun waitMs(now: Long): Long = if (!sentAny) 0L else (lastAt + minIntervalMs - now).coerceAtLeast(0L)
+
+    /** 取出这一批 (竖, 横)；没有攒下的或还不到时间返回 null。 */
+    fun take(now: Long): Pair<Int, Int>? {
+        if (!pending || waitMs(now) > 0L) return null
+        val tv = v.coerceIn(-maxPerBatch, maxPerBatch)
+        val th = h.coerceIn(-maxPerBatch, maxPerBatch)
+        v -= tv
+        h -= th
+        lastAt = now
+        sentAny = true
+        return tv to th
+    }
+
+    fun clear() {
+        v = 0
+        h = 0
     }
 }
 
@@ -208,6 +253,36 @@ class VelocityTracker2(private val windowMs: Long = 80) {
 enum class SwipeGesture { Up, Down, Left, Right }
 
 object Gestures {
+    /** 远端一格滚多少不知道时（按行滚的服务端），双指滑动多少 dp 算一格。 */
+    const val FALLBACK_STEP_DP = 32f
+
+    /** 没有屏幕密度时（单测）的缺省步长。 */
+    const val FALLBACK_STEP_PX = 32f
+
+    /** 一格最少对应多少屏幕像素（远端分辨率远大于屏幕、缩得很小时防止一次滑动算出天文数字）。 */
+    const val MIN_STEP_PX = 0.1f
+
+    /** 外接鼠标滚一下（一个刻度）在「一格 = 1 像素」的远端上折算成多少远端像素：约等于 Mac 上鼠标滚一下的距离。 */
+    const val MOUSE_DETENT_REMOTE_PX = 40f
+
+    /**
+     * 双指滑动多少**屏幕像素**算一格滚轮。
+     *
+     * 远端一格滚多少像素已知（[remotePxPerNotch]，macOS 屏幕共享 = 1）时按视口缩放 [scale] 折算：手指移动 d 屏幕像素 →
+     * 发 d / (remotePxPerNotch·scale) 格 → 远端内容滚 d/scale 像素 → 屏幕上正好也是 d，内容跟着手指走、滚动量与位移成正比。
+     * 不知道时（Linux / Windows 的 VNC 按行滚，一格几十像素）沿用固定的 [FALLBACK_STEP_DP]。
+     */
+    fun wheelStepPx(remotePxPerNotch: Float?, scale: Float, density: Float): Float =
+        if (remotePxPerNotch != null && remotePxPerNotch > 0f) (remotePxPerNotch * scale).coerceAtLeast(MIN_STEP_PX)
+        else FALLBACK_STEP_DP * density
+
+    /** 外接鼠标滚轮的轴值 → 发给远端的格数：一格 = 固定像素的远端把一个刻度放大成 [MOUSE_DETENT_REMOTE_PX] 像素。 */
+    fun mouseWheelNotches(axis: Float, remotePxPerNotch: Float?): Int {
+        val n = mouseNotches(axis)
+        if (n == 0 || remotePxPerNotch == null || remotePxPerNotch <= 0f) return n
+        return (n * MOUSE_DETENT_REMOTE_PX / remotePxPerNotch).roundToInt()
+    }
+
     /**
      * 三指滑动的方向：位移超过 [thresholdPx] 且主方向分量至少是另一方向的 1.5 倍才算，否则 null（还没确定）。
      */

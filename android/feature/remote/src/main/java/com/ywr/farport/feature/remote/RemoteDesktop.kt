@@ -144,6 +144,12 @@ interface RemoteDesktop {
     /** [notches] > 0 向上。 */
     fun wheel(x: Int, y: Int, notches: Int, horizontal: Boolean = false)
 
+    /**
+     * 远端一格滚轮滚多少像素——已知且固定时给出，双指滑动据此做到「内容跟着手指走」（见 [Gestures.wheelStepPx]）；
+     * 不知道（按行滚、各应用不一）返回 null，按固定步长折算。连上之后才准。
+     */
+    val wheelPixelsPerNotch: Float? get() = null
+
     fun key(keysym: Int, down: Boolean)
     fun sendClipboard(text: String)
 

@@ -298,18 +298,19 @@ class VncRemote(
 
     override fun wheel(x: Int, y: Int, notches: Int, horizontal: Boolean) {
         val c = session?.client ?: return
-        // RFB 的滚轮 = 按钮 4/5（横向 6/7）按下再抬起，一格一对
+        // RFB 的滚轮 = 按钮 4/5（横向 6/7）按下再抬起，一格一对；一批拼成一次写
         val bit = when {
             horizontal && notches > 0 -> 1 shl 5
             horizontal -> 1 shl 6
             notches > 0 -> 1 shl 3
             else -> 1 shl 4
         }
-        repeat(kotlin.math.abs(notches)) {
-            c.pointer(x, y, bit)
-            c.pointer(x, y, 0)
-        }
+        c.wheel(x, y, bit, kotlin.math.abs(notches))
     }
+
+    /** macOS 屏幕共享把一格滚轮当成 1 像素的滚动（真机实测：1～392 格都是 n 格 = n 像素）；别的服务端按行滚，不定。 */
+    override val wheelPixelsPerNotch: Float?
+        get() = if (session?.client?.appleServer == true) APPLE_PX_PER_NOTCH else null
 
     override fun key(keysym: Int, down: Boolean) {
         session?.client?.key(keysym, down)
@@ -336,6 +337,8 @@ class VncRemote(
     }
 
     private companion object {
+        const val APPLE_PX_PER_NOTCH = 1f
+
         fun intervalFor(fps: Int): Long = if (fps <= 0) 0 else 1000L / fps
     }
 }

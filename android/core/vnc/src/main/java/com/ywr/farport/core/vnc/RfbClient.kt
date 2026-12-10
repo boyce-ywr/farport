@@ -563,6 +563,17 @@ class RfbClient(
 
     @Volatile private var lastButtons = 0
 
+    /**
+     * 滚轮 [count] 格：每格是按钮 [bit]（bit3/4 上/下、bit5/6 左/右）按下 + 抬起两条 PointerEvent。
+     * 整批拼成一块一次写出：macOS 屏幕共享一格只滚 1 像素，跟手滑动一批常有几十上百格，逐条入队会拆成上百次小写。
+     */
+    fun wheel(x: Int, y: Int, bit: Int, count: Int) {
+        if (!::framebuffer.isInitialized || count <= 0) return
+        lastButtons = 0
+        val fb = framebuffer
+        send(RfbMessages.wheel(x.coerceIn(0, fb.width - 1), y.coerceIn(0, fb.height - 1), bit, count))
+    }
+
     fun key(keysym: Int, down: Boolean) {
         if (down && !Keysym.isModifier(keysym)) inputAt = System.nanoTime()
         send(RfbMessages.key(if (appleServer) appleKeysym(keysym) else keysym, down))
@@ -672,6 +683,18 @@ object RfbMessages {
     fun key(keysym: Int, down: Boolean): ByteArray = RfbMessage(8).u8(4).u8(if (down) 1 else 0).pad(2).s32(keysym).toByteArray()
 
     fun pointer(x: Int, y: Int, buttons: Int): ByteArray = RfbMessage(6).u8(5).u8(buttons).u16(x).u16(y).toByteArray()
+
+    /** [count] 格滚轮：按钮 [bit] 按下、抬起交替的 2 × [count] 条 PointerEvent，首尾相接。 */
+    fun wheel(x: Int, y: Int, bit: Int, count: Int): ByteArray {
+        val down = pointer(x, y, bit)
+        val up = pointer(x, y, 0)
+        val out = ByteArray(count * 12)
+        for (i in 0 until count) {
+            System.arraycopy(down, 0, out, i * 12, 6)
+            System.arraycopy(up, 0, out, i * 12 + 6, 6)
+        }
+        return out
+    }
 
     fun cutText(text: String): ByteArray {
         val latin = text.replace("\r\n", "\n").map { if (it.code in 0..255) it.code.toByte() else '?'.code.toByte() }.toByteArray()

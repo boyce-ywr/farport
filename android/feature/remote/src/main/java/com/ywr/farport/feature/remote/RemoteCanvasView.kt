@@ -245,6 +245,38 @@ class RemoteCanvasView(context: Context) : View(context) {
         }
     }
 
+    /** 双指滑动多少屏幕像素算一格（远端一格多少像素已知时跟视口缩放走，见 [Gestures.wheelStepPx]）。 */
+    private fun wheelStep(): Float = Gestures.wheelStepPx(desktop?.wheelPixelsPerNotch, viewport.scale, density)
+
+    private val wheelPacer = WheelPacer()
+    private var wheelSx = 0f
+    private var wheelSy = 0f
+    private var wheelFlushPosted = false
+    private val wheelFlush = Runnable {
+        wheelFlushPosted = false
+        flushWheel()
+    }
+
+    /** 滑动 / 惯性换算出的格数先攒起来，最多 60 批/秒地发（[WheelPacer]）；[sx]/[sy] 是直接触摸模式下滚轮落点。 */
+    private fun queueWheel(sx: Float, sy: Float, vertical: Int, horizontal: Int) {
+        if (vertical == 0 && horizontal == 0) return
+        wheelSx = sx
+        wheelSy = sy
+        wheelPacer.add(vertical, horizontal)
+        flushWheel()
+    }
+
+    private fun flushWheel() {
+        wheelPacer.take(SystemClock.uptimeMillis())?.let { (v, h) ->
+            wheelAt(wheelSx, wheelSy, v)
+            wheelAt(wheelSx, wheelSy, h, horizontal = true)
+        }
+        if (wheelPacer.pending && !wheelFlushPosted) {
+            wheelFlushPosted = true
+            postDelayed(wheelFlush, wheelPacer.waitMs(SystemClock.uptimeMillis()).coerceAtLeast(1L))
+        }
+    }
+
     /** 触摸板：相对移动指针。 */
     private fun moveCursorBy(dx: Float, dy: Float, dtMs: Float) {
         val (cx, cy) = TrackpadMath.delta(dx, dy, dtMs, density, viewport.scale)
@@ -283,8 +315,8 @@ class RemoteCanvasView(context: Context) : View(context) {
     private var threeFired = false
 
     private val slop = ViewConfiguration.get(context).scaledTouchSlop.toFloat()
-    private val wheel = WheelAccumulator(32f * density)
-    private val hWheel = WheelAccumulator(32f * density)
+    private val wheel = WheelAccumulator()
+    private val hWheel = WheelAccumulator()
     private val velocity = VelocityTracker2()
     private val inertia = ScrollInertia()
     private var inertiaLast = 0L
@@ -297,8 +329,8 @@ class RemoteCanvasView(context: Context) : View(context) {
             val now = SystemClock.uptimeMillis()
             val (dx, dy) = inertia.step((now - inertiaLast).toFloat())
             inertiaLast = now
-            wheelAt(inertiaX, inertiaY, wheel.add(dy))
-            wheelAt(inertiaX, inertiaY, -hWheel.add(dx), horizontal = true)
+            val step = wheelStep()
+            queueWheel(inertiaX, inertiaY, wheel.add(dy, step), -hWheel.add(dx, step))
             if (inertia.active) postOnAnimation(this)
         }
     }
@@ -476,8 +508,9 @@ class RemoteCanvasView(context: Context) : View(context) {
             restY = if (abs(my) < 0.5f) dy else 0f
             restX = if (abs(mx) < 0.5f) dx else 0f
         }
-        if (abs(restY) >= abs(restX)) wheelAt(fx, fy, wheel.add(restY))
-        else wheelAt(fx, fy, -hWheel.add(restX), horizontal = true)
+        val step = wheelStep()
+        if (abs(restY) >= abs(restX)) queueWheel(fx, fy, wheel.add(restY, step), 0)
+        else queueWheel(fx, fy, 0, -hWheel.add(restX, step))
     }
 
     private fun endMulti(e: MotionEvent) {
@@ -540,8 +573,9 @@ class RemoteCanvasView(context: Context) : View(context) {
             MotionEvent.ACTION_SCROLL -> {
                 val (x, y) = viewport.contentPoint(e.x, e.y)
                 desktop?.let { d ->
-                    Gestures.mouseNotches(e.getAxisValue(MotionEvent.AXIS_VSCROLL)).takeIf { it != 0 }?.let { d.wheel(x, y, it) }
-                    Gestures.mouseNotches(e.getAxisValue(MotionEvent.AXIS_HSCROLL)).takeIf { it != 0 }?.let { d.wheel(x, y, it, true) }
+                    val px = d.wheelPixelsPerNotch
+                    Gestures.mouseWheelNotches(e.getAxisValue(MotionEvent.AXIS_VSCROLL), px).takeIf { it != 0 }?.let { d.wheel(x, y, it) }
+                    Gestures.mouseWheelNotches(e.getAxisValue(MotionEvent.AXIS_HSCROLL), px).takeIf { it != 0 }?.let { d.wheel(x, y, it, true) }
                 }
             }
         }
@@ -640,6 +674,9 @@ class RemoteCanvasView(context: Context) : View(context) {
         desktop?.frame?.onInvalidate = null
         removeCallbacks(longPress)
         removeCallbacks(throttledInvalidate)
+        removeCallbacks(wheelFlush)
+        wheelFlushPosted = false
+        wheelPacer.clear()
         inertia.stop()
         super.onDetachedFromWindow()
     }
