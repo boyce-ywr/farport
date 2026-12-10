@@ -248,27 +248,172 @@ class PredictiveScrollTest {
         assertEquals(0L, p.unconfirmed(1234))
     }
 
-    // ---------------- 上下限与条带 ----------------
+    // ---------------- 开关、上下限与合成 ----------------
 
     @Test
-    fun limitsUseOffscreenPixelsFirstThenTwentyPercentStrip() {
-        // 适应：画面正好占满屏高（1080 远端行 × 1.0 = 1080）→ 上下都只能空出 20% = 216
-        var (lo, hi) = PredictiveScroll.limits(0f, 1080, 1f, 1080f)
+    fun bothSwitchesDefaultOff() {
+        assertFalse("预测滚动默认关", PredictiveScroll.DEFAULT_ENABLED)
+        assertFalse("允许用上一帧填充默认关", PredictiveScroll.DEFAULT_STALE_FILL)
+        assertFalse(PredictiveScroll.active(PredictiveScroll.DEFAULT_ENABLED, wheelKnown = true, mode = ZoomMode.OneToOne))
+    }
+
+    /** 横屏手机 2400×1080 看远端 [cw]×[ch]，按 [setup] 摆好视口。 */
+    private fun viewport(cw: Int = 1920, ch: Int = 1080, setup: Viewport.() -> Unit = {}) =
+        Viewport().apply {
+            setView(2400f, 1080f)
+            setContent(cw, ch)
+            setup()
+        }
+
+    /**
+     * 画布每一帧做的事（[RemoteCanvasView] 里的 predicting / predictSent / predictedShift 照搬）：
+     * 开关 + 缩放模式决定开不开，开着才记账、才按上下限取平移。返回每一帧的 (平移屏幕像素, 未确认量)。
+     */
+    private fun runGesture(v: Viewport, enabled: Boolean, staleFill: Boolean, sends: List<Long>, confirms: Map<Int, Long> = emptyMap()): List<Pair<Float, Long>> {
+        val p = PredictiveScroll()
+        val on = PredictiveScroll.active(enabled, wheelKnown = true, mode = v.mode)
+        val (lo, hi) = PredictiveScroll.limits(v.offsetY, v.contentH, v.scale, v.viewH, staleFill)
+        var confirmed = 0L
+        val out = ArrayList<Pair<Float, Long>>()
+        for ((i, px) in sends.withIndex()) {
+            val t = i * 16L
+            if (on) p.onSent(px, t, confirmed)
+            confirms[i]?.let { confirmed += it }
+            val d = if (on) p.shift(confirmed, t, lo, hi) else 0f
+            out += d * v.scale to p.unconfirmed(confirmed)
+        }
+        return out
+    }
+
+    /** 适应模式没有屏幕外内容：不管两个开关怎么设，平移恒 0、账上的 pendingShift（未确认量）也恒 0。 */
+    @Test
+    fun fitModeNeverShiftsWhateverTheSwitches() {
+        val swipe = List(60) { if (it < 30) -40L else 25L } // 先往上快滑、再往回
+        for (geometry in listOf(viewport(), viewport(1920, 1200), viewport(1280, 1024))) { // 正好占满屏高 / 上下留黑边 / 左右留黑边
+            assertEquals(ZoomMode.Fit, geometry.mode)
+            for (enabled in listOf(false, true)) for (stale in listOf(false, true)) {
+                assertFalse(PredictiveScroll.active(enabled, wheelKnown = true, mode = ZoomMode.Fit))
+                for ((i, f) in runGesture(geometry, enabled, stale, swipe).withIndex()) {
+                    assertEquals("enabled=$enabled stale=$stale 第 $i 帧平移", 0f, f.first, 0f)
+                    assertEquals("enabled=$enabled stale=$stale 第 $i 帧 pendingShift", 0L, f.second)
+                }
+            }
+            // 双保险：适应模式的几何本身也没有屏外内容，不允许上一帧填充时上下限就是 0
+            val (lo, hi) = PredictiveScroll.limits(geometry.offsetY, geometry.contentH, geometry.scale, geometry.viewH, staleFill = false)
+            assertEquals(0f, lo, 0f)
+            assertEquals(0f, hi, 0f)
+        }
+    }
+
+    /** 放大（1:1 / 双指放大 / 多显示器只看一块）：平移不超过位图在屏幕外的那部分，用完就停，不露条带。 */
+    @Test
+    fun zoomedShiftStaysWithinOffscreenContent() {
+        val cases = listOf(
+            "1:1 看 1920×1200" to viewport(1920, 1200) { setMode(ZoomMode.OneToOne) },  // 上下各 60 在屏外
+            "放大 2× 靠上" to viewport { zoomBy(2f, 1200f, 0f) },                         // 上面 0、下面 1080 在屏外
+            "放大 1.7× 中间" to viewport { zoomBy(1.7f, 1200f, 540f) },
+            "放大 4× 靠下" to viewport { zoomBy(4f, 1200f, 1080f) },
+        )
+        for ((name, v) in cases) {
+            assertTrue(name, PredictiveScroll.active(true, wheelKnown = true, mode = v.mode))
+            val above = -v.offsetY                                 // 屏幕上方屏外内容（屏幕像素）
+            val below = v.offsetY + v.contentH * v.scale - v.viewH  // 屏幕下方
+            assertTrue(name, above >= 0f && below >= 0f)
+            // 往一个方向连发 1500 远端像素（远端一帧都不认），再反向 3000
+            val swipe = List(30) { 50L } + List(60) { -50L }
+            var maxDown = 0f
+            var maxUp = 0f
+            for ((shift, _) in runGesture(v, enabled = true, staleFill = false, sends = swipe)) {
+                assertTrue("$name: 平移 $shift 超出上方屏外 $above", shift <= above + 1e-2f)
+                assertTrue("$name: 平移 $shift 超出下方屏外 $below", -shift <= below + 1e-2f)
+                assertEquals("$name: 不露条带", 0f, PredictiveScroll.stripPx(v.offsetY, v.contentH, v.scale, v.viewH, shift), 1e-2f)
+                maxDown = maxOf(maxDown, shift)
+                maxUp = maxOf(maxUp, -shift)
+            }
+            // 屏外有多少就用多少（伸到头才停）
+            assertEquals("$name 向下用满上方屏外", above, maxDown, 1e-2f)
+            assertEquals("$name 向上用满下方屏外", below, maxUp, 1e-2f)
+        }
+    }
+
+    @Test
+    fun staleFillAddsAtMostTwentyPercentStrip() {
+        // 适应几何（正好占满屏高）：只有允许上一帧填充时才有余量，上下各 20% = 216
+        var (lo, hi) = PredictiveScroll.limits(0f, 1080, 1f, 1080f, staleFill = false)
+        assertEquals(0f, lo, 0f)
+        assertEquals(0f, hi, 0f)
+        PredictiveScroll.limits(0f, 1080, 1f, 1080f, staleFill = true).let { (l, h) -> lo = l; hi = h }
         assertEquals(216f, hi, 1e-3f)
         assertEquals(-216f, lo, 1e-3f)
-        assertEquals(216f, PredictiveScroll.stripPx(0f, 1080, 1f, 1080f, 216f), 1e-3f)
-        // 适应、上下留黑边（缩放 0.88，画面高 950，从 65 开始）：条带按可见高度算，换算回远端像素
-        PredictiveScroll.limits(65f, 1080, 0.88f, 1080f).let { (l, h) -> lo = l; hi = h }
-        assertEquals(0.2f * 950.4f / 0.88f, hi, 0.5f)
-        // 放大 2 倍、上面还有 300 屏幕像素在屏外：先用掉这 300（远端 150 行）不露条带，再加 20%
-        PredictiveScroll.limits(-300f, 1080, 2f, 1080f).let { (l, h) -> lo = l; hi = h }
+        // 放大 2 倍、上面 300 / 下面 780 屏幕像素在屏外：先用屏外，允许填充时再加 20%
+        PredictiveScroll.limits(-300f, 1080, 2f, 1080f, staleFill = false).let { (l, h) -> lo = l; hi = h }
+        assertEquals(300f / 2f, hi, 1e-3f)
+        assertEquals(-780f / 2f, lo, 1e-3f)
+        PredictiveScroll.limits(-300f, 1080, 2f, 1080f, staleFill = true).let { (l, h) -> lo = l; hi = h }
         assertEquals((300f + 216f) / 2f, hi, 1e-3f)
+        assertEquals(-(780f + 216f) / 2f, lo, 1e-3f)
         assertEquals(0f, PredictiveScroll.stripPx(-300f, 1080, 2f, 1080f, 300f), 1e-3f)
         assertEquals(216f, PredictiveScroll.stripPx(-300f, 1080, 2f, 1080f, hi * 2f), 1e-3f)
-        // 下面屏外有 1080·2 - 300 - 1080 = 780 屏幕像素：往上滚先用这 780，再加 20%
-        assertEquals(-(780f + 216f) / 2f, lo, 1e-3f)
-        // 平移不超过上下限 → 条带不超过 20%（不露白：条带由上一帧填上）
-        for (shift in listOf(-216f, -100f, 0f, 50f, 216f)) assertTrue(PredictiveScroll.stripPx(0f, 1080, 1f, 1080f, shift) <= 216f + 1e-3f)
+    }
+
+    /**
+     * 合成帧：位图第 r 行的「像素」就是 r，按 [PredictiveScroll.bands]（画布同一份分层）逐个屏幕行合成，
+     * 返回每个屏幕行显示的是位图第几行（−1 = 没画，底色）。
+     */
+    private fun compose(offsetY: Float, contentH: Int, scale: Float, viewH: Int, shift: Float, staleFill: Boolean): IntArray {
+        val rows = IntArray(viewH) { -1 }
+        PredictiveScroll.bands(offsetY, contentH, scale, viewH.toFloat(), shift, staleFill) { top, bottom, dy, _ ->
+            for (y in 0 until viewH) {
+                val c = y + 0.5f
+                if (c < top || c >= bottom) continue
+                val r = kotlin.math.floor((c - offsetY - dy) / scale).toInt()
+                if (r in 0 until contentH) rows[y] = r
+            }
+        }
+        return rows
+    }
+
+    /** 同一行位图在屏幕上出现在两处不相连的地方 = 重复内容。返回重复的行数。 */
+    private fun duplicatedRows(rows: IntArray): Int {
+        val runs = HashMap<Int, Int>() // 位图行 → 出现在几段
+        var prev = Int.MIN_VALUE
+        for (r in rows) {
+            if (r >= 0 && r != prev) runs[r] = (runs[r] ?: 0) + 1
+            prev = r
+        }
+        return runs.count { it.value > 1 }
+    }
+
+    /** 不允许上一帧填充时，不管平移多少（含超出上下限、淡出途中），合成帧里都没有任何重复的行。 */
+    @Test
+    fun noRepeatedPixelsWithoutStaleFill() {
+        val geometries = listOf(
+            Triple(0f, 1f, "适应 1:1"), Triple(65f, 0.88f, "适应留黑边"),
+            Triple(-300f, 2f, "放大 2×"), Triple(-60f, 1f, "1:1 看 1200 高"), Triple(-500f, 1.7f, "放大 1.7×"),
+        )
+        for ((oy, s, name) in geometries) {
+            val h = if (name.contains("1200")) 1200 else 1080
+            for (shift in listOf(-900f, -400f, -216f, -61f, -1f, 0f, 1f, 37.5f, 216f, 400f, 900f)) {
+                val rows = compose(oy, h, s, 1080, shift, staleFill = false)
+                assertEquals("$name shift=$shift", 0, duplicatedRows(rows))
+                // 显示的位图行自上而下单调不减：没有「往回跳」的地方
+                val shown = rows.filter { it >= 0 }
+                assertEquals("$name shift=$shift", shown.sorted(), shown)
+            }
+            // 合成真实一帧：平移 = 一次快滑在上下限内能取到的值，屏幕上每一行都有内容、且没有空条
+            val (lo, hi) = PredictiveScroll.limits(oy, h, s, 1080f, staleFill = false)
+            for (shift in listOf(lo * s, hi * s)) {
+                val rows = compose(oy, h, s, 1080, shift, staleFill = false)
+                val visTop = maxOf(oy, 0f).toInt()
+                val visBottom = minOf(oy + h * s, 1080f).toInt()
+                for (y in visTop until visBottom) assertTrue("$name shift=$shift y=$y 空着", rows[y] >= 0)
+            }
+        }
+        // 对照：允许上一帧填充、平移伸出屏外时确实会出现重复（证明上面的断言能抓到它）
+        assertTrue(duplicatedRows(compose(0f, 1080, 1f, 1080, 216f, staleFill = true)) >= 200)
+        assertTrue(duplicatedRows(compose(-300f, 1080, 2f, 1080, -(780f + 216f), staleFill = true)) >= 40)
+        // 允许填充但平移没伸出屏外：也没有重复
+        assertEquals(0, duplicatedRows(compose(-300f, 1080, 2f, 1080, 300f, staleFill = true)))
     }
 
     // ---------------- 端到端仿真：手指 → 本地平移 → 远端迟到的帧 → 确认 ----------------
@@ -291,7 +436,8 @@ class PredictiveScrollTest {
         var correction = 0f
         var lastDisplay = 0f
         var lastSent = 0L
-        val limits = PredictiveScroll.limits(0f, 1080, 1f, 1080f)
+        // 放大 2 倍、下面还有 980 屏幕像素（远端 490 行）在屏外：400 像素的上滑全程有内容可平移
+        val limits = PredictiveScroll.limits(-100f, 1080, 2f, 1080f, staleFill = false)
         var maxErr = 0f
         for (t in 0L..3000L) {
             if (t <= 2000 && t % 16 == 0L) {

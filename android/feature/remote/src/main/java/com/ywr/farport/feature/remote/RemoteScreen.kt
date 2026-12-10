@@ -214,6 +214,7 @@ fun RemoteScreen(
                 v.pointerMode = pointerMode
                 v.frameRateCap = fpsCap
                 v.predictiveScroll = prefs.predictiveScroll
+                v.predictiveStaleFill = prefs.predictiveStaleFill
                 v.scrollSpeed = scrollSpeed
                 v.onSwipe3 = { g ->
                     when (g) {

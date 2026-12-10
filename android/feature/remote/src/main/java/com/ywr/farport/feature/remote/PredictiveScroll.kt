@@ -7,6 +7,8 @@ import kotlin.math.min
 /*
  * 预测滚动（跟手）：双指滑动时先把本地已有的画面按手指位移 1:1 平移，不等远端出帧；远端的帧到了以真实帧为准。
  * 只对「一格滚多少像素已知」的远端开（macOS 屏幕共享：一格 = 1 像素），见 docs/vnc-scroll/README.md「预测滚动」。
+ * 默认关（owner 真机反馈：适应模式下整屏平移 + 上一帧填条带，看起来是「整个页面被拖着走、底下还多一份」）；
+ * 打开后也只在放大时用屏幕外本来就有的位图平移，适应模式不平移，见 [PredictiveScroll.active] / [PredictiveScroll.limits]。
  *
  * 单位一律是**远端像素**，正 = 内容向下移（手指向下、滚轮向上 / 按钮 4）。三个累计量：
  *   sent       已经发出（含排队）的滚动量            —— 主线程（手势 / 惯性）
@@ -197,7 +199,7 @@ class ScrollConfirmer(
  *
  * - [onSent]：手势 / 惯性每发一批滚轮调一次（与发出去的格数同一个数，惯性也走这里，手上和远端不会对不上）
  * - [shift]：画每一帧时调，[confirmed] 必须来自**与这一帧位图同一份快照**，否则会在帧到达那一瞬间重复滚动或回弹
- * - 平移不超过 [lower]..[upper]（由 [limits] 按「先用屏外位图、空条不超过可见高度 20%」算）；超出部分照样记账，
+ * - 平移不超过 [lower]..[upper]（由 [limits] 按「只用屏外位图；允许上一帧填充时再加不超过可见高度 20% 的空条」算）；超出部分照样记账，
  *   反向滑动先抵消它
  * - 远端 [settleMs] 内既没有新的确认、我们也没再发：认为它不会滚了（到页顶 / 页底），未确认的部分认账，平移在 [fadeMs] 内淡回 0；
  *   之后迟到的确认先抵掉认账的部分，不会让画面反向
@@ -303,14 +305,29 @@ class PredictiveScroll(
     private fun clamp(u: Long, lower: Float, upper: Float): Float = u.toFloat().coerceIn(min(lower, 0f), max(upper, 0f))
 
     companion object {
-        /** 空出来的条带最多占可见画面高度的比例。 */
+        /** 「预测滚动（跟手）」的默认值：关（滚动量 1:1 修好后主诉已解决，预测滚动留给延迟特别高的链路自己开）。 */
+        const val DEFAULT_ENABLED = false
+
+        /** 「允许用上一帧填充」的默认值：关（填出来的就是重复内容）。 */
+        const val DEFAULT_STALE_FILL = false
+
+        /** 「允许用上一帧填充」打开时，空出来的条带最多占可见画面高度的比例。 */
         const val MAX_STRIP = 0.2f
 
         /**
-         * 平移的上下限（远端像素）：画面在屏幕上从 [offsetY] 起、高 [contentH]·[scale]，屏幕（视图）高 [viewH]。
-         * 先用位图在屏幕外的部分（放大时有），用完之后空出来的条带最多 [MAX_STRIP] × 可见高度。返回 (下限 ≤ 0, 上限 ≥ 0)。
+         * 此刻该不该预测：设置打开 + 一格多少像素已知（macOS）+ **不是适应模式**。
+         * 适应模式下整幅远端桌面都在屏幕里、位图没有屏幕外的部分，平移只能拿上一帧伪造内容（owner 真机反馈「整个页面被拖着走、底下还多一份」），
+         * 所以不管两个开关怎么设都不预测，账上也不记。
          */
-        fun limits(offsetY: Float, contentH: Int, scale: Float, viewH: Float, strip: Float = MAX_STRIP): Pair<Float, Float> {
+        fun active(enabled: Boolean, wheelKnown: Boolean, mode: ZoomMode): Boolean =
+            enabled && wheelKnown && mode != ZoomMode.Fit
+
+        /**
+         * 平移的上下限（远端像素）：画面在屏幕上从 [offsetY] 起、高 [contentH]·[scale]，屏幕（视图）高 [viewH]。
+         * 只用位图里本来就有、但在屏幕外的部分（放大时有）；[staleFill]（「允许用上一帧填充」）打开时，
+         * 用完之后再允许空出最多 [MAX_STRIP] × 可见高度的条带（由上一帧填）。返回 (下限 ≤ 0, 上限 ≥ 0)。
+         */
+        fun limits(offsetY: Float, contentH: Int, scale: Float, viewH: Float, staleFill: Boolean): Pair<Float, Float> {
             if (scale <= 0f || contentH <= 0 || viewH <= 0f) return 0f to 0f
             val top = offsetY
             val bottom = offsetY + contentH * scale
@@ -318,8 +335,9 @@ class PredictiveScroll(
             val visBottom = min(bottom, viewH)
             val visH = visBottom - visTop
             if (visH <= 0f) return 0f to 0f
-            val up = (visTop - top + strip * visH) / scale          // 内容向下移：上面空出来
-            val down = (bottom - visBottom + strip * visH) / scale  // 内容向上移：下面空出来
+            val strip = if (staleFill) MAX_STRIP * visH else 0f
+            val up = (visTop - top + strip) / scale          // 内容向下移：上面空出来
+            val down = (bottom - visBottom + strip) / scale  // 内容向上移：下面空出来
             return -down to up
         }
 
@@ -334,6 +352,32 @@ class PredictiveScroll(
                 shiftScreen < 0f -> max(0f, visBottom - (bottom + shiftScreen))
                 else -> 0f
             }.coerceAtMost(max(0f, visBottom - visTop))
+        }
+
+        /**
+         * 平移 [shiftScreen]（屏幕像素）时这一帧怎么合成：只在远端画面原来占的那段屏幕 [visTop, visBottom) 里画，
+         * 平移后的位图盖不到的条带——[staleFill] 打开时用上一帧（不平移的位图）原样填，否则留空（底色）。
+         * 画布按这个画，单测按这个逐行合成断言「没有重复内容」。按顺序回调 [layer]（后画的盖前面的）：
+         * 屏幕上 [top, bottom) 这一段画「整幅位图向下平移 dy 屏幕像素」后的样子，stale = 上一帧填的条带。
+         * inline：画每一帧都走这里，不分配对象。
+         */
+        inline fun bands(
+            offsetY: Float, contentH: Int, scale: Float, viewH: Float, shiftScreen: Float, staleFill: Boolean,
+            layer: (top: Float, bottom: Float, dy: Float, stale: Boolean) -> Unit,
+        ) {
+            val top = offsetY
+            val bottom = offsetY + contentH * scale
+            val visTop = max(top, 0f)
+            val visBottom = min(bottom, viewH)
+            if (visBottom <= visTop) return
+            val strip = if (staleFill) stripPx(offsetY, contentH, scale, viewH, shiftScreen) else 0f
+            if (strip > 0f) {
+                val sTop = if (shiftScreen > 0f) visTop else visBottom - strip
+                layer(sTop, sTop + strip, 0f, true)
+            }
+            val mainTop = max(visTop, top + shiftScreen)
+            val mainBottom = min(visBottom, bottom + shiftScreen)
+            if (mainBottom > mainTop) layer(mainTop, mainBottom, shiftScreen, false)
         }
     }
 }

@@ -19,10 +19,18 @@ class RemotePrefs(context: Context) {
         get() = ScrollSpeed.clamp(p.getFloat("scroll_speed", ScrollSpeed.DEFAULT))
         set(v) = p.edit().putFloat("scroll_speed", ScrollSpeed.clamp(v)).apply()
 
-    /** 预测滚动（跟手）：双指滑动先平移本地画面（仅 macOS），默认开。见 [PredictiveScroll]。 */
+    /**
+     * 预测滚动（跟手）：双指滑动先平移本地画面（仅 macOS、非适应模式），默认关。见 [PredictiveScroll]。
+     * 换了键名（v1.5.0 是默认开的 `predictive_scroll`）：那时在开关上点过的人也回到默认关，延迟特别高的链路自己再开。
+     */
     var predictiveScroll: Boolean
-        get() = p.getBoolean("predictive_scroll", true)
-        set(v) = p.edit().putBoolean("predictive_scroll", v).apply()
+        get() = p.getBoolean("predictive_scroll_v2", PredictiveScroll.DEFAULT_ENABLED)
+        set(v) = p.edit().putBoolean("predictive_scroll_v2", v).apply()
+
+    /** 预测平移伸出屏外位图之后允许用上一帧填空出来的条带（会看到重复内容），默认关；只有开了 [predictiveScroll] 才有意义。 */
+    var predictiveStaleFill: Boolean
+        get() = p.getBoolean("predictive_stale_fill", PredictiveScroll.DEFAULT_STALE_FILL)
+        set(v) = p.edit().putBoolean("predictive_stale_fill", v).apply()
 
     var autoQuality: Boolean
         get() = p.getBoolean("auto_quality", true)

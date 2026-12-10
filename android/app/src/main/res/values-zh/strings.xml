@@ -428,7 +428,9 @@
     <string name="settings_scroll_speed">滚动倍率</string>
     <string name="settings_scroll_speed_detail">双指滑动的滚动距离相对手指位移的倍数；1× 时内容跟着手指走。</string>
     <string name="settings_predictive_scroll">预测滚动（跟手）</string>
-    <string name="settings_predictive_scroll_detail">双指滑动时画面先跟着手指走，远端画面到了再对齐。仅对 macOS 生效；关闭后只在远端画面更新时才滚动。</string>
+    <string name="settings_predictive_scroll_detail">双指滑动时画面先跟着手指走，远端画面到了再对齐。仅对 macOS、放大查看时生效，适合延迟很高的链路。</string>
+    <string name="settings_predictive_stale_fill">允许用上一帧填充</string>
+    <string name="settings_predictive_stale_fill_detail">平移超出屏外画面时用上一帧补空条，可能看到重复内容。</string>
     <string name="settings_pointer_mode_detail">单指在屏幕上如何控制远端指针。</string>
     <string name="settings_landscape">会话内横屏</string>
     <string name="settings_landscape_detail">进入远程桌面时锁定横屏。</string>

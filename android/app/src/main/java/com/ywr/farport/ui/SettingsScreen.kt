@@ -7,6 +7,7 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -26,6 +27,7 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.NonRestartableComposable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableFloatStateOf
@@ -54,6 +56,7 @@ import com.ywr.farport.data.MonoFont
 import com.ywr.farport.data.Settings
 import com.ywr.farport.data.ThemeMode
 import com.ywr.farport.feature.remote.PointerMode
+import com.ywr.farport.feature.remote.PredictiveScroll
 import com.ywr.farport.feature.remote.ScrollSpeed
 import com.ywr.farport.ui.settings.SettingItem
 import com.ywr.farport.core.mux.OpenMode
@@ -180,6 +183,7 @@ fun SettingsScreen(
     var fpsCap by remember { mutableIntStateOf(remotePrefs.frameRateCap) }
     var pointerMode by remember { mutableStateOf(remotePrefs.pointerMode) }
     var predictiveScroll by remember { mutableStateOf(remotePrefs.predictiveScroll) }
+    var predictiveStaleFill by remember { mutableStateOf(remotePrefs.predictiveStaleFill) }
     var scrollSpeed by remember { mutableFloatStateOf(remotePrefs.scrollSpeed) }
     var landscape by remember { mutableStateOf(remotePrefs.landscape) }
     var statsOverlay by remember { mutableStateOf(remotePrefs.statsOverlay) }
@@ -336,6 +340,11 @@ fun SettingsScreen(
                 InlineSwitch(tx(R.string.settings_predictive_scroll), tx(R.string.settings_predictive_scroll_detail), predictiveScroll) {
                     predictiveScroll = it
                     remotePrefs.predictiveScroll = it
+                }
+                // 只有开了预测滚动才有意义：关着时不显示（值保留）
+                if (predictiveScroll) InlineSwitch(tx(R.string.settings_predictive_stale_fill), tx(R.string.settings_predictive_stale_fill_detail), predictiveStaleFill) {
+                    predictiveStaleFill = it
+                    remotePrefs.predictiveStaleFill = it
                 }
             }
             SettingItem.Landscape -> SwitchBlock(tx(R.string.settings_landscape), tx(R.string.settings_landscape_detail), landscape) {
@@ -510,7 +519,8 @@ fun SettingsScreen(
                 remotePrefs.autoQuality = true.also { autoQuality = it }
                 remotePrefs.frameRateCap = 60.also { fpsCap = it }
                 remotePrefs.pointerMode = PointerMode.Trackpad.also { pointerMode = it }
-                remotePrefs.predictiveScroll = true.also { predictiveScroll = it }
+                remotePrefs.predictiveScroll = PredictiveScroll.DEFAULT_ENABLED.also { predictiveScroll = it }
+                remotePrefs.predictiveStaleFill = PredictiveScroll.DEFAULT_STALE_FILL.also { predictiveStaleFill = it }
                 remotePrefs.scrollSpeed = ScrollSpeed.DEFAULT.also { scrollSpeed = it }
                 remotePrefs.landscape = true.also { landscape = it }
                 remotePrefs.statsOverlay = false.also { statsOverlay = it }
@@ -536,44 +546,47 @@ private fun sectionTitle(s: SettingsSection): String = when (s) {
     SettingsSection.Lab -> tx(R.string.settings_section_lab)
 }
 
+/** 开关项 / 链接项左边的标题 + 说明（占满剩余宽度）。 */
+@Composable
+@NonRestartableComposable
+private fun RowScope.TitleDetail(title: String, detail: String) {
+    val scheme = MaterialTheme.colorScheme
+    Column(Modifier.weight(1f).padding(vertical = 4.dp)) {
+        Text(title, style = MaterialTheme.typography.bodyMedium, color = scheme.onSurface)
+        Text(detail, style = MaterialTheme.typography.bodySmall, color = scheme.onSurfaceVariant)
+    }
+}
+
 /** 一个开关项：整行可点（读屏报「开关」）。 */
 @Composable
+@NonRestartableComposable
 private fun SwitchBlock(title: String, detail: String, checked: Boolean, onChange: (Boolean) -> Unit) {
-    val scheme = MaterialTheme.colorScheme
     ListCard(onClick = null, modifier = Modifier.toggleable(checked, role = Role.Switch, onValueChange = onChange)) {
-        Column(Modifier.weight(1f).padding(vertical = 4.dp)) {
-            Text(title, style = MaterialTheme.typography.bodyMedium, color = scheme.onSurface)
-            Text(detail, style = MaterialTheme.typography.bodySmall, color = scheme.onSurfaceVariant)
-        }
+        TitleDetail(title, detail)
         Switch(checked, onCheckedChange = null, modifier = Modifier.padding(horizontal = 8.dp))
     }
 }
 
 /** 设置块里的一行开关（标题 + 说明 + 开关，整行可点）。 */
 @Composable
+@NonRestartableComposable
 private fun InlineSwitch(title: String, detail: String, checked: Boolean, onChange: (Boolean) -> Unit) {
-    val scheme = MaterialTheme.colorScheme
     Row(
         Modifier.fillMaxWidth().padding(top = 8.dp).toggleable(checked, role = Role.Switch, onValueChange = onChange),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Column(Modifier.weight(1f).padding(vertical = 4.dp)) {
-            Text(title, style = MaterialTheme.typography.bodyMedium, color = scheme.onSurface)
-            Text(detail, style = MaterialTheme.typography.bodySmall, color = scheme.onSurfaceVariant)
-        }
+        TitleDetail(title, detail)
         Switch(checked, onCheckedChange = null, modifier = Modifier.padding(start = 8.dp))
     }
 }
 
 /** 点进下一级的一项：标题 + 一行说明 + 「›」。 */
 @Composable
+@NonRestartableComposable
 private fun LinkCard(title: String, detail: String, onClick: () -> Unit) {
     val scheme = MaterialTheme.colorScheme
     ListCard(onClick = onClick) {
-        Column(Modifier.weight(1f).padding(vertical = 4.dp)) {
-            Text(title, style = MaterialTheme.typography.bodyMedium, color = scheme.onSurface)
-            Text(detail, style = MaterialTheme.typography.bodySmall, color = scheme.onSurfaceVariant)
-        }
+        TitleDetail(title, detail)
         Text("›", modifier = Modifier.padding(horizontal = 10.dp), style = MaterialTheme.typography.bodyLarge, color = scheme.onSurfaceVariant)
     }
 }
