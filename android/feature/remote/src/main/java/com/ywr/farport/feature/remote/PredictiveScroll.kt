@@ -209,6 +209,12 @@ class PredictiveScroll(
     var sent = 0L
         private set
     private var writtenOff = 0L
+
+    /**
+     * 不是我们发的滚动（外接鼠标、远端页面自己在动……）被确认进来的部分：只跟着挪坐标，不算进未确认量，
+     * 否则会凭空出现一个反向平移，把远端真实的滚动「拽回去」。
+     */
+    private var foreign = 0L
     private var seenConfirmed = 0L
     private var lastActivity = Long.MIN_VALUE / 4
     private var fadeFrom = 0f
@@ -230,13 +236,13 @@ class PredictiveScroll(
         }
         sent += px
         // 远端位置（confirmed 的坐标）= 发出的累计 − 认账掉的
-        val at = sent - writtenOff
+        val at = sent + foreign - writtenOff
         envLo = min(envLo, at)
         envHi = max(envHi, at)
         lastActivity = nowMs
     }
 
-    fun unconfirmed(confirmed: Long): Long = sent - confirmed - writtenOff
+    fun unconfirmed(confirmed: Long): Long = sent + foreign - confirmed - writtenOff
 
     /** 这一帧的平移（远端像素）。 */
     fun shift(confirmed: Long, nowMs: Long, lower: Float, upper: Float): Float {
@@ -244,12 +250,20 @@ class PredictiveScroll(
             seenConfirmed = confirmed
             lastActivity = max(lastActivity, nowMs)
         }
-        var u = sent - confirmed - writtenOff
+        // 远端位置跑出了「我们发过的范围」：多出来的是别人滚的，整体平移坐标
+        val inside = confirmed.coerceIn(envLo, envHi)
+        if (inside != confirmed) {
+            val f = confirmed - inside
+            foreign += f
+            envLo += f
+            envHi += f
+        }
+        var u = sent + foreign - confirmed - writtenOff
         // 认账之后迟到的确认：先抵掉认账的那部分
         if (writtenOff != 0L && u != 0L && (u > 0) != (writtenOff > 0)) {
             val k = min(abs(u), abs(writtenOff))
             writtenOff -= if (writtenOff > 0) k else -k
-            u = sent - confirmed - writtenOff
+            u = sent + foreign - confirmed - writtenOff
         }
         if (u != 0L && nowMs - lastActivity >= settleMs) {
             fadeFrom = clamp(u, lower, upper) + fade(nowMs)
@@ -271,6 +285,7 @@ class PredictiveScroll(
     fun reset(confirmed: Long) {
         sent = confirmed
         writtenOff = 0L
+        foreign = 0L
         seenConfirmed = confirmed
         envLo = confirmed
         envHi = confirmed

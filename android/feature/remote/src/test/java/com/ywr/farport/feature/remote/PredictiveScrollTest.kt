@@ -219,6 +219,26 @@ class PredictiveScrollTest {
         assertEquals(0L, p.unconfirmed(confirmed))
     }
 
+    /**
+     * 开关关着（或远端不支持）时画布从不调 onSent；以及「别人滚的」（外接鼠标、页面自己动）被确认进来：
+     * 平移恒为 0，不会凭空出现反向平移把远端真实的滚动拽回去。
+     */
+    @Test
+    fun withoutSendsThereIsNeverAShift() {
+        val p = PredictiveScroll()
+        for ((t, confirmed) in listOf(0L to 0L, 100L to 40L, 700L to -300L, 2000L to 900L)) {
+            assertEquals(0f, p.shift(confirmed, t, -500f, 500f))
+            assertFalse(p.fading(t))
+        }
+        // 确认量在动但从没发过：都算「别人滚的」，账上没有未确认量，也不用排认账检查
+        assertEquals(0L, p.unconfirmed(900L))
+        assertNull(p.settleCheckInMs(900L, 2000L))
+        // 之后自己再发：从远端当前位置起算，照常平移、照常归零
+        p.onSent(50, 2100, 900L)
+        assertEquals(50f, p.shift(900L, 2100, -500f, 500f))
+        assertEquals(0f, p.shift(950L, 2300, -500f, 500f))
+    }
+
     @Test
     fun resetAlignsToTheSnapshot() {
         val p = PredictiveScroll()
