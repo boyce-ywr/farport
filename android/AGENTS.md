@@ -47,6 +47,7 @@ adb -s 127.0.0.1:5570 install -r app/build/outputs/apk/debug/app-debug.apk
 - 数字、日期的格式化用 `fmt()` / `Formats`（按应用内选的语言），不要用裸的 `String.format` / `"…".format()`
 - 日志只用 `WpLog`（`:core:base`）：落本地滚动文件、可由用户导出，所以**不许写密码、口令、私钥、token**；关键路径用 `WpLog.event("ssh", "connect", "ms" to …)` 这种键值对
 - 单测里要用到界面文字的模块加 `testImplementation(project(":testing"))`（`XmlTexts` 直接读 strings.xml，默认中文）
+- **涉及端口 / 连接的测试必须假定回环监听口随时会被别的进程连上**（开发机上就有常驻服务探测新出现的监听口）：死端口用 `testing.DeadPort`，假服务端来一条服务一条，拨号次数在注入的 `ProxyDial` 上数，不要断言「我的临时监听口上恰好来了 N 条连接」。规则与验收方法见 `docs/testing.md`
 
 ## 提交与 PR
 
