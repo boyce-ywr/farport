@@ -4,7 +4,11 @@ import android.content.SharedPreferences
 import androidx.compose.runtime.mutableStateOf
 import com.ywr.farport.core.base.ProxyConfig
 import com.ywr.farport.core.base.ProxyType
+import com.ywr.farport.core.files.UploadPaths
 import com.ywr.farport.core.mux.OpenMode
+import com.ywr.farport.feature.terminal.KeyBarCodec
+import com.ywr.farport.feature.terminal.KeyBarConfig
+import com.ywr.farport.feature.terminal.KeyBarPreset
 import kotlin.reflect.KProperty
 
 /** 设置的落盘接口：真机上是 SharedPreferences（[PrefsStore]），单测里是内存表。 */
@@ -95,6 +99,17 @@ class Settings(private val store: KeyValueStore) {
      */
     var openMode: OpenMode by Pref("open_mode", { OpenMode.globalFromId(it) }, { it.id })
 
+    /** 终端附件的远端上传目录（`~` 开头相对登录目录）。 */
+    var uploadDir: String by Pref(
+        "upload_dir",
+        { v -> v?.trim()?.takeIf { it.isNotEmpty() && it.none(Char::isISOControl) } ?: UploadPaths.DEFAULT_DIR },
+        { it },
+    )
+
+    // ── 快捷键盘 ──
+    /** 终端底部快捷键盘的布局（[KeyBarCodec] 的 JSON）；没存过 / 存坏了 = 默认（升级前那一排）。 */
+    var keyBar: KeyBarConfig by Pref("key_bar", { KeyBarCodec.decode(it) }, { if (it == KeyBarPreset.DEFAULT) null else KeyBarCodec.encode(it) })
+
     // ── 远程桌面 ──
     /** RDP 默认画质：`Low`（出厂，D14）或 `High`。连接没有单独选过画质时用它。 */
     var rdpDefaultQuality: String by Pref("rdp_quality", { if (it == "High") "High" else "Low" }, { it })
@@ -131,6 +146,8 @@ class Settings(private val store: KeyValueStore) {
         scrollbackRows = DEFAULT_SCROLLBACK
         localShell = DEFAULT_SHELL
         openMode = OpenMode.GLOBAL_DEFAULT
+        uploadDir = UploadPaths.DEFAULT_DIR
+        keyBar = KeyBarPreset.DEFAULT
         rdpDefaultQuality = "Low"
         proxyType = ProxyType.None
         proxyHost = ""

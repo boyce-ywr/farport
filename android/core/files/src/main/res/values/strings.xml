@@ -52,4 +52,13 @@
     <string name="files_fmt_time_this_year" translatable="false">MMM d HH:mm</string>
     <string name="files_fmt_time_other_year" translatable="false">MMM d, yyyy</string>
     <string name="files_fmt_time_full" translatable="false">MMM d, yyyy HH:mm:ss</string>
+    <string name="files_upload_bad_dir">Invalid upload folder: %1$s</string>
+    <string name="files_upload_not_a_dir">%1$s exists but is not a folder</string>
+    <string name="files_upload_verify_failed">Verification failed for %1$s: %2$s on the host, expected %3$s. No paths were inserted.</string>
+    <string name="files_upload_cancelled">Upload cancelled. No paths were inserted.</string>
+    <string name="files_upload_no_permission">No SFTP write permission (%1$s). Change the upload folder in Settings → Terminal.</string>
+    <string name="files_upload_disconnected">Connection lost during upload: %1$s</string>
+    <string name="files_upload_failed">Upload failed: %1$s</string>
+    <string name="files_upload_busy">An upload is already running in this session. Wait for it to finish.</string>
+    <string name="files_upload_not_connected">The session is not connected. Reconnect, then retry.</string>
 </resources>

@@ -3,7 +3,9 @@ package com.ywr.farport.data
 import com.ywr.farport.core.base.ProxyConfig
 import com.ywr.farport.core.base.ProxyType
 import com.ywr.farport.core.mux.OpenMode
+import com.ywr.farport.feature.terminal.KeyBarPreset
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -158,6 +160,8 @@ class SettingsTest {
         s.proxyBypassLocal = false
         s.biometricLock = true
         s.onboardingDone = true
+        s.uploadDir = "/srv/in"
+        s.keyBar = KeyBarPreset.Tmux.config
         s.resetToDefaults()
         val r = reopen()
         assertEquals(ThemeMode.System, r.theme)
@@ -171,6 +175,29 @@ class SettingsTest {
         assertTrue(r.proxyBypassLocal)
         assertTrue("生物识别锁连着凭据加密方式，不跟着重置", r.biometricLock)
         assertTrue(r.onboardingDone)
+        assertEquals("~/.farport/uploads", r.uploadDir)
+        assertEquals(KeyBarPreset.DEFAULT, r.keyBar)
+    }
+
+    @Test fun `快捷键盘：没存过是默认（不写盘），套用预设后重开还在，存坏了回默认`() {
+        assertEquals(KeyBarPreset.DEFAULT, reopen().keyBar)
+        val s = reopen()
+        s.keyBar = KeyBarPreset.Haven.config
+        assertEquals(KeyBarPreset.Haven.config, reopen().keyBar)
+        s.keyBar = KeyBarPreset.DEFAULT
+        assertNull("默认值不落盘：以后改默认布局，没动过的人跟着变", store.map["key_bar"])
+        store.putString("key_bar", "{broken")
+        assertEquals(KeyBarPreset.DEFAULT, reopen().keyBar)
+    }
+
+    @Test fun `上传目录：空白、控制字符回默认`() {
+        assertEquals("~/.farport/uploads", reopen().uploadDir)
+        for (bad in listOf("", "   ", "a\nb")) {
+            store.putString("upload_dir", bad)
+            assertEquals("~/.farport/uploads", reopen().uploadDir)
+        }
+        store.putString("upload_dir", " /srv/in ")
+        assertEquals("/srv/in", reopen().uploadDir)
     }
 
     @Test fun `打开主机时：全局只认普通 shell、tmux、herdr，脏值与「跟随全局」回落普通 shell`() {

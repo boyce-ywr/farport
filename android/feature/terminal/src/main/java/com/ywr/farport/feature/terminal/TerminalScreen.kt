@@ -3,12 +3,14 @@ package com.ywr.farport.feature.terminal
 import com.ywr.farport.core.base.tx
 import android.content.ClipData
 import android.content.ClipboardManager
-import android.view.KeyEvent
+import android.content.res.Configuration
+import android.net.Uri
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.Row
@@ -22,6 +24,9 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -37,7 +42,9 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
@@ -86,6 +93,14 @@ fun TerminalScreen(
     leading: (@Composable () -> Unit)? = null,
     /** 非空：断线卡片里多一段（App 给：接在 tmux / herdr 会话上时，说明会话还在不在、给「新建同名」）。 */
     disconnectedExtra: (@Composable () -> Unit)? = null,
+    /** 快捷键盘的布局（设置 → 快捷键盘）。 */
+    keyBar: KeyBarConfig = KeyBarPreset.DEFAULT,
+    /** 非空：状态条上多一个回形针（文件 / 拍照 / 相册），由 App 选文件、上传、插入路径。 */
+    onAttach: ((AttachSource) -> Unit)? = null,
+    /** 非空：剪贴板里是图片时，「粘贴」交给它（上传后插入路径）而不是粘贴文字。 */
+    onPasteImage: ((Uri) -> Unit)? = null,
+    /** 压在终端底部的浮层（上传进度 / 失败原因），由 App 给。 */
+    overlay: (@Composable () -> Unit)? = null,
 ) {
     val context = LocalContext.current
     val clipboard = remember(context) { context.getSystemService(ClipboardManager::class.java) }
@@ -119,10 +134,17 @@ fun TerminalScreen(
     }
 
     fun pasteFromClipboard() {
-        clipboard?.primaryClip?.getItemAt(0)?.coerceToText(context)?.toString()?.takeIf { it.isNotEmpty() }?.let(input::paste)
+        val clip = clipboard?.primaryClip ?: return
+        val item = clip.getItemAt(0) ?: return
+        val uri = item.uri
+        // 剪贴板图片：走附件上传（临时文件 → 上传 → 插入路径）
+        if (uri != null && onPasteImage != null && clip.description.hasMimeType("image/*")) return onPasteImage(uri)
+        item.coerceToText(context)?.toString()?.takeIf { it.isNotEmpty() }?.let(input::paste)
     }
 
-    Column(modifier.fillMaxSize().background(Color(palette.background))) {
+    BoxWithConstraints(modifier.fillMaxSize()) {
+    val availableHeight = maxHeight.value
+    Column(Modifier.fillMaxSize().background(Color(palette.background))) {
         // ── 状态条 ──
         Row(
             Modifier
@@ -181,6 +203,7 @@ fun TerminalScreen(
             if (onOpenFiles != null) {
                 ChromeButton(tx(R.string.term_files), description = tx(R.string.term_a11y_files), onClick = onOpenFiles)
             }
+            if (onAttach != null) AttachButton(onAttach)
             ChromeButton("A−", description = tx(R.string.term_a11y_font_smaller)) { setFontSize(steppedFontSp(fontSizeSp, -1)) }
             ChromeButton("A+", description = tx(R.string.term_a11y_font_larger)) { setFontSize(steppedFontSp(fontSizeSp, 1)) }
             ChromeButton(tx(R.string.term_close), description = tx(R.string.term_a11y_close_session), onClick = onCloseSession)
@@ -224,7 +247,8 @@ fun TerminalScreen(
             // ── 断线 / 结束：说清发生了什么、下一步能做什么（终端里的内容还留着，卡片可以收起来看）──
             val ended = state as? SessionState.Disconnected
             var dismissedFor by remember { mutableStateOf<SessionState?>(null) }
-            if (ended != null && dismissedFor !== ended) {
+            val cardShown = ended != null && dismissedFor !== ended
+            if (ended != null && cardShown) {
                 DisconnectedCard(
                     reason = ended.reason,
                     canReconnect = ended.canReconnect,
@@ -237,9 +261,46 @@ fun TerminalScreen(
                     modifier = Modifier.align(Alignment.BottomCenter),
                 )
             }
+            // 断线卡片在底部时，上传浮层（失败原因 + 重试）挪到顶部，不压住卡片上的「重连」
+            if (overlay != null) Box(Modifier.align(if (cardShown) Alignment.TopCenter else Alignment.BottomCenter)) { overlay() }
         }
 
-        KeyBar(input, fontFamily, onPaste = ::pasteFromClipboard, onKeyboard = viewState::showKeyboard)
+        val landscape = LocalConfiguration.current.orientation == Configuration.ORIENTATION_LANDSCAPE
+        KeyBar(keyBar.shownRows(availableHeight), input, fontFamily, landscape, onPaste = ::pasteFromClipboard, onKeyboard = viewState::showKeyboard)
+    }
+    }
+}
+
+/** 附件来源。 */
+enum class AttachSource { Files, Camera, Gallery }
+
+/** 状态条上的回形针：点开选来源。 */
+@Composable
+private fun AttachButton(onPick: (AttachSource) -> Unit) {
+    var open by remember { mutableStateOf(false) }
+    Box {
+        Box(
+            Modifier
+                .size(48.dp)
+                .clip(RoundedCornerShape(6.dp))
+                .clickable(role = Role.Button) { open = true }
+                .semantics { contentDescription = tx(R.string.term_a11y_attach) },
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(painterResource(R.drawable.ic_term_attach), contentDescription = null, tint = MaterialTheme.colorScheme.onSurface)
+        }
+        DropdownMenu(open, onDismissRequest = { open = false }) {
+            for ((src, label) in listOf(
+                AttachSource.Files to R.string.term_attach_files,
+                AttachSource.Camera to R.string.term_attach_camera,
+                AttachSource.Gallery to R.string.term_attach_gallery,
+            )) {
+                DropdownMenuItem(text = { Text(tx(label)) }, onClick = {
+                    open = false
+                    onPick(src)
+                })
+            }
+        }
     }
 }
 
@@ -320,91 +381,73 @@ private fun ChromeButton(text: String, emphasized: Boolean = false, description:
 /** 字号回执在终端上停多久。 */
 private const val FONT_HUD_MS = 900L
 
-private sealed interface BarKey {
-    val label: String
-
-    /** 读屏用的说法；null = 直接读 [label]（Esc、Tab、Home 这些本来就是词）。 */
-    val spoken: Int? get() = null
-
-    data class Code(override val label: String, val keyCode: Int, override val spoken: Int? = null) : BarKey
-    data class Chars(override val label: String, val text: String) : BarKey
-    data object Ctrl : BarKey { override val label = "Ctrl" }
-    data object Alt : BarKey { override val label = "Alt" }
-    data object Paste : BarKey { override val label get() = tx(R.string.term_paste) }
-    data object Keyboard : BarKey {
-        override val label = "⌨"
-        override val spoken = R.string.term_a11y_keyboard
-    }
-}
-
-private val BAR_KEYS: List<BarKey> = listOf(
-    BarKey.Code("Esc", KeyEvent.KEYCODE_ESCAPE),
-    BarKey.Code("Tab", KeyEvent.KEYCODE_TAB),
-    BarKey.Ctrl,
-    BarKey.Alt,
-    BarKey.Code("←", KeyEvent.KEYCODE_DPAD_LEFT, R.string.term_a11y_left),
-    BarKey.Code("↑", KeyEvent.KEYCODE_DPAD_UP, R.string.term_a11y_up),
-    BarKey.Code("↓", KeyEvent.KEYCODE_DPAD_DOWN, R.string.term_a11y_down),
-    BarKey.Code("→", KeyEvent.KEYCODE_DPAD_RIGHT, R.string.term_a11y_right),
-    BarKey.Code("Home", KeyEvent.KEYCODE_MOVE_HOME),
-    BarKey.Code("End", KeyEvent.KEYCODE_MOVE_END),
-    BarKey.Code("PgUp", KeyEvent.KEYCODE_PAGE_UP, R.string.term_a11y_page_up),
-    BarKey.Code("PgDn", KeyEvent.KEYCODE_PAGE_DOWN, R.string.term_a11y_page_down),
-    BarKey.Chars("|", "|"),
-    BarKey.Chars("-", "-"),
-    BarKey.Chars("/", "/"),
-    BarKey.Chars("~", "~"),
-    BarKey.Paste,
-    BarKey.Keyboard,
-)
-
-/** 软键盘上方的快捷键条；Ctrl/Alt 是粘滞键（按一下作用于下一个输入）。 */
+/**
+ * 软键盘上方的快捷键盘：一行或两行（[rows]），放得下就等分宽度，放不下就横滑。
+ * Ctrl / Alt / Shift 是粘滞键（按一下作用于下一个输入）。横屏更矮一些，竖屏单行保持原来的 48dp。
+ */
 @Composable
-private fun KeyBar(input: TerminalInput, fontFamily: FontFamily, onPaste: () -> Unit, onKeyboard: () -> Unit) {
-    Row(
+private fun KeyBar(
+    rows: List<List<BarKey>>,
+    input: TerminalInput,
+    fontFamily: FontFamily,
+    compact: Boolean,
+    onPaste: () -> Unit,
+    onKeyboard: () -> Unit,
+) {
+    val scheme = MaterialTheme.colorScheme
+    val keyHeight = when {
+        compact -> 38.dp
+        rows.size > 1 -> 44.dp
+        else -> 48.dp
+    }
+    Column(
         Modifier
             .fillMaxWidth()
-            .background(MaterialTheme.colorScheme.surface)
-            .horizontalScroll(rememberScrollState())
+            .background(scheme.surface)
             .padding(horizontal = 4.dp, vertical = 2.dp)
             .semantics { contentDescription = tx(R.string.term_a11y_key_bar) },
-        horizontalArrangement = Arrangement.spacedBy(4.dp),
+        verticalArrangement = Arrangement.spacedBy(if (compact) 2.dp else 4.dp),
     ) {
-        for (key in BAR_KEYS) {
-            val sticky = key == BarKey.Ctrl || key == BarKey.Alt
-            val active = (key == BarKey.Ctrl && input.ctrlSticky) || (key == BarKey.Alt && input.altSticky)
-            val spoken = key.spoken?.let { tx(it) } ?: key.label
-            Box(
-                Modifier
-                    .height(48.dp)
-                    .widthIn(min = 48.dp)
-                    .clip(RoundedCornerShape(8.dp))
-                    .background(if (active) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceVariant)
-                    .semantics {
-                        contentDescription = spoken
-                        // Ctrl / Alt 是粘滞键：读屏要报它现在是不是按下的
-                        if (sticky) stateDescription = tx(if (active) R.string.term_a11y_sticky_on else R.string.term_a11y_sticky_off)
-                    }
-                    .clickable(role = Role.Button) {
-                        when (key) {
-                            is BarKey.Code -> input.sendKey(key.keyCode)
-                            is BarKey.Chars -> input.commitText(key.text)
-                            BarKey.Ctrl -> input.ctrlSticky = !input.ctrlSticky
-                            BarKey.Alt -> input.altSticky = !input.altSticky
-                            BarKey.Paste -> onPaste()
-                            BarKey.Keyboard -> onKeyboard()
-                        }
-                    }
-                    .padding(horizontal = 10.dp),
-                contentAlignment = Alignment.Center,
+        for (row in rows) BoxWithConstraints(Modifier.fillMaxWidth()) {
+            // 每个键至少 44dp 宽（含间距）放得下就铺满一行，像一块键盘；放不下就横滑
+            val fill = row.size * 48 <= maxWidth.value
+            Row(
+                if (fill) Modifier.fillMaxWidth() else Modifier.horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(4.dp),
             ) {
-                Text(
-                    key.label,
-                    style = MaterialTheme.typography.bodyMedium.copy(fontFamily = fontFamily),
-                    color = if (active) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface,
-                )
+                for (key in row) {
+                    val sticky = key.action.sticky
+                    val active = input.isOn(key.action)
+                    Box(
+                        (if (fill) Modifier.weight(1f) else Modifier.widthIn(min = 48.dp))
+                            .height(keyHeight)
+                            .clip(RoundedCornerShape(8.dp))
+                            .background(if (active) scheme.primary else scheme.surfaceVariant)
+                            .semantics {
+                                contentDescription = key.spoken()
+                                // 粘滞键：读屏要报它现在是不是按下的
+                                if (sticky) stateDescription = tx(if (active) R.string.term_a11y_sticky_on else R.string.term_a11y_sticky_off)
+                            }
+                            .clickable(role = Role.Button) {
+                                when (key.action) {
+                                    KeyAction.Paste -> onPaste()
+                                    KeyAction.Keyboard -> onKeyboard()
+                                    else -> input.press(key)
+                                }
+                            }
+                            .padding(horizontal = if (fill) 2.dp else 10.dp),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Text(
+                            key.shown,
+                            style = MaterialTheme.typography.bodyMedium.copy(fontFamily = fontFamily),
+                            color = if (active) scheme.onPrimary else scheme.onSurface,
+                            maxLines = 1,
+                        )
+                    }
+                }
+                if (!fill) Spacer(Modifier.size(4.dp))
             }
         }
-        Spacer(Modifier.size(4.dp))
     }
 }
