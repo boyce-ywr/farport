@@ -5,8 +5,8 @@
       解析 scroll-trace.patch 打出的 `FPTRACE` 日志（adb logcat -s System.out）
   scroll_trace.py shift <前.png> <后.png> [--box x0,y0,x1,y1]
       两张截图之间画面内容上下移了多少像素（正 = 内容下移）
-  scroll_trace.py compare <before.json> <after.json> [--probe probe.txt] > summary.md
-      出修复前后对比表
+  scroll_trace.py compare <a.json> <b.json> [...] [--labels 甲,乙,...] [--probe probe.txt] > summary.md
+      出对比表（每个 json 一列）
 
 时间轴（纳秒，CLOCK_MONOTONIC，与设备上 System.nanoTime、SurfaceFlinger、mtswipe 同一个钟；MotionEvent 只有毫秒精度）：
   gstart   手势判定为滚动的那个 MotionEvent（手指开始滑）
@@ -66,7 +66,7 @@ def trace(path, sf=None, mt=None, mt_dur_ms=250):
     present = read_sf(sf) if sf else []
     starts = read_mt(mt) if mt else []
     swipes, cur = [], None
-    sents, fbus, upds, draws, ptrs = [], [], [], [], []
+    sents, fbus, upds, draws, ptrs, pdraws = [], [], [], [], [], []
     for kind, kv in ev:
         if kind == 'gstart':
             cur = {'g0': int(kv['ev']), 'wheels': []}
@@ -83,6 +83,9 @@ def trace(path, sf=None, mt=None, mt_dur_ms=250):
             draws.append((int(kv['t']), int(kv['seq'])))
         elif kind == 'ptr':
             ptrs.append((int(kv['ev']), int(kv['now'])))
+        elif kind == 'pdraw':  # 预测滚动（scroll-trace-predict.patch）：每次平移量 / 确认量 / 发送量变化时的一帧
+            pdraws.append({'t': int(kv['t']), 'sent': int(kv['sent']), 'conf': int(kv['conf']), 'd': float(kv['d']),
+                           'strip': float(kv['strip']), 'vish': float(kv['vish'])})
 
     def first(seq, pred):
         return next((x for x in seq if pred(x)), None)
@@ -107,6 +110,34 @@ def trace(path, sf=None, mt=None, mt_dur_ms=250):
             st = first(starts[::-1], lambda x: x <= s['g0'] + 50_000_000)
             if st is not None:
                 r['finger_notches'] = sum(abs(n) for _, now, n in s['wheels'] if now <= st + (mt_dur_ms + 80) * 1_000_000)
+        # 预测滚动：本地画面第一次动、帧到达时的校正量、空条带
+        if pdraws:
+            end = swipes[i + 1]['g0'] if i + 1 < len(swipes) else 1 << 62
+            win = [x for x in pdraws if s['g0'] <= x['t'] < end]
+            before = [x for x in pdraws if x['t'] < s['g0']]
+            moved = first(win, lambda x: x['d'] != 0)
+            if moved:
+                r['local_drawn'] = (moved['t'] - e0) / 1e6
+                pm = present_after(moved['t'])
+                if pm is not None:
+                    r['local_shown'] = (pm - e0) / 1e6
+            prev = before[-1] if before else (win[0] if win else None)
+            corr = 0.0
+            travel = 0
+            for x in win:
+                if prev is not None:
+                    dd = (x['conf'] + x['d']) - (prev['conf'] + prev['d'])
+                    ds = x['sent'] - prev['sent']
+                    corr += abs(dd - ds)
+                    travel += abs(ds)
+                prev = x
+            if travel:
+                r['corr_px'] = corr
+                r['corr_ratio'] = corr / travel
+            if win:
+                top = max(win, key=lambda x: x['strip'])
+                r['strip_px'] = top['strip']
+                r['strip_frac'] = top['strip'] / top['vish'] if top['vish'] else 0.0
         if w and f and d:
             r.update(A=(w[1] - e0) / 1e6, B=(f['recv'] - w[1]) / 1e6, C=(d[0] - f['recv']) / 1e6,
                      C_wait=f.get('wait', 0) / 1e6, C_decode=(f['dec'] - f['recv'] - f.get('wait', 0)) / 1e6,
@@ -128,7 +159,8 @@ def trace(path, sf=None, mt=None, mt_dur_ms=250):
             prow.append(x)
     big = [(f['dec'] - f['recv']) / 1e6 for f in fbus]
     gaps = [(b['recv'] - a['recv']) / 1e6 for a, b in zip(fbus, fbus[1:]) if (b['recv'] - a['recv']) < 1e9]
-    keys = ('to_first_wheel', 'A', 'B', 'C', 'C_wait', 'C_decode', 'D', 'drawn', 'total', 'felt', 'notches', 'finger_notches')
+    keys = ('to_first_wheel', 'A', 'B', 'C', 'C_wait', 'C_decode', 'D', 'drawn', 'total', 'felt', 'notches', 'finger_notches',
+            'local_drawn', 'local_shown', 'corr_px', 'corr_ratio', 'strip_px', 'strip_frac')
     return {
         'swipes': len(rows),
         'seg': {k: summ([r[k] for r in rows if k in r]) for k in keys},
@@ -155,6 +187,14 @@ def print_trace(t):
     f = t['fbu']
     print(f"  大面积更新 {f['n']} 次：收→解码完 p50 {fmt(f['recv_to_decoded']['p50'])} ms，每次 {fmt(f['kb']['p50'])} KB，"
           f"滚动中两次更新间隔 p50 {fmt(f['interval_while_scrolling']['p50'])} ms")
+    g = t['seg']
+    if g['local_drawn']['n']:
+        print(f"  预测滚动：事件→本地画面动（画出）p50 {fmt(g['local_drawn']['p50'])}/p90 {fmt(g['local_drawn']['p90'])} ms，"
+              f"（上屏）p50 {fmt(g['local_shown']['p50'])}/p90 {fmt(g['local_shown']['p90'])} ms")
+        print(f"            每次滑动校正量 p50 {fmt(g['corr_px']['p50'])}/p90 {fmt(g['corr_px']['p90'])} px，"
+              f"占滚动量 p50 {g['corr_ratio']['p50'] * 100:.1f}%/p90 {g['corr_ratio']['p90'] * 100:.1f}%；"
+              f"空条带最大 p50 {fmt(g['strip_px']['p50'])}/p90 {fmt(g['strip_px']['p90'])} px"
+              f"（可见高度的 {g['strip_frac']['p90'] * 100:.0f}%）")
     p = t['pointer']
     if p['A']['n']:
         print(f"  单指移动 n={p['A']['n']}：事件→PointerEvent p50 {fmt(p['A']['p50'])}/p90 {fmt(p['A']['p90'])} ms；"
@@ -190,25 +230,28 @@ def shift(a_path, b_path, box=None, max_shift=700):
     return best_s, best
 
 
-def compare(before, after, probe=None):
-    b, a = json.load(open(before)), json.load(open(after))
-    g = lambda t, k, p: t['seg'][k][p]
-    lines = ['| 指标 | 修复前 p50 / p90 | 修复后 p50 / p90 |', '| --- | --- | --- |']
-    for k, n in [('to_first_wheel', '手指起滑 → 第一批滚轮发出'), ('A', 'A 事件 → PointerEvent 上线'),
-                 ('B', 'B 上线 → 收到 FBU（Mac 出帧 + 链路）'), ('C', 'C 收到 FBU → 画出'), ('C_wait', '　其中等网络数据'),
-                 ('C_decode', '　其中解码'), ('D', 'D 画出 → 上屏'), ('total', '事件 → 上屏（第一批）'),
-                 ('felt', '**手指起滑 → 画面第一次动（上屏）**')]:
-        lines.append(f"| {n} | {fmt(g(b, k, 'p50'))} / {fmt(g(b, k, 'p90'))} ms | {fmt(g(a, k, 'p50'))} / {fmt(g(a, k, 'p90'))} ms |")
-    lines.append(f"| 每次滑动发出的格数（手指在屏上） | {fmt(g(b, 'finger_notches', 'p50'))} | {fmt(g(a, 'finger_notches', 'p50'))} |")
-    lines.append(f"| 每次滑动发出的格数（含惯性） | {fmt(g(b, 'notches', 'p50'))} | {fmt(g(a, 'notches', 'p50'))} |")
-    lines.append(f"| 滚动中 Mac 两次大更新的间隔 | {fmt(b['fbu']['interval_while_scrolling']['p50'])} ms | {fmt(a['fbu']['interval_while_scrolling']['p50'])} ms |")
-    lines.append(f"| 大更新每次字节 | {fmt(b['fbu']['kb']['p50'])} KB | {fmt(a['fbu']['kb']['p50'])} KB |")
-    bp, ap = b['pointer'], a['pointer']
-    lines.append(f"| 单指移动：事件 → 本地指针上屏 | {fmt(bp['shown']['p50'])} / {fmt(bp['shown']['p90'])} ms | {fmt(ap['shown']['p50'])} / {fmt(ap['shown']['p90'])} ms |")
-    if 'scroll_check' in b and 'scroll_check' in a:
-        cb, ca = b['scroll_check'], a['scroll_check']
-        lines.append(f"| 两指慢速滑 {cb['finger_px']} px（无惯性）→ 屏上内容移动 | {cb['moved_px']} px（{cb['ratio']:.2f} 倍） | "
-                     f"{ca['moved_px']} px（{ca['ratio']:.2f} 倍） |")
+def compare(paths, labels=None, probe=None):
+    ts = [json.load(open(p)) for p in paths]
+    labels = labels or [p.rsplit('/', 1)[-1].replace('.json', '') for p in paths]
+    pp = lambda t, k: '-' if not t['seg'].get(k) or t['seg'][k]['p50'] is None else f"{fmt(t['seg'][k]['p50'])} / {fmt(t['seg'][k]['p90'])}"
+    pct = lambda t, k: '-' if not t['seg'].get(k) or t['seg'][k]['p50'] is None else \
+        f"{t['seg'][k]['p50'] * 100:.1f}% / {t['seg'][k]['p90'] * 100:.1f}%"
+    lines = ['| 指标（p50 / p90） | ' + ' | '.join(labels) + ' |', '| --- |' + ' --- |' * len(ts)]
+    row = lambda name, f: lines.append(f'| {name} | ' + ' | '.join(f(t) for t in ts) + ' |')
+    row('**① 事件 → 本地画面开始动（onDraw）**', lambda t: pp(t, 'local_drawn') + ' ms' if pp(t, 'local_drawn') != '-' else '—（无预测）')
+    row('① 事件 → 本地画面开始动（上屏）', lambda t: pp(t, 'local_shown') + ' ms' if pp(t, 'local_shown') != '-' else '—')
+    row('**② 每次滑动的校正量 / 占滚动量**', lambda t: f"{pp(t, 'corr_px')} px；{pct(t, 'corr_ratio')}" if pp(t, 'corr_px') != '-' else '—')
+    row('每次滑动可见空条带最大高度', lambda t: f"{pp(t, 'strip_px')} px（≤ 可见高度 {t['seg']['strip_frac']['p90'] * 100:.0f}%）"
+        if t['seg'].get('strip_frac') and t['seg']['strip_frac']['p90'] is not None else '—')
+    row('手指起滑 → 远端画面第一次动（上屏）', lambda t: pp(t, 'felt') + ' ms')
+    row('A 事件 → PointerEvent 上线', lambda t: pp(t, 'A') + ' ms')
+    row('B 上线 → 收到 FBU（Mac 出帧 + 链路）', lambda t: pp(t, 'B') + ' ms')
+    row('C 收到 FBU → 画出', lambda t: pp(t, 'C') + ' ms')
+    row('D 画出 → 上屏', lambda t: pp(t, 'D') + ' ms')
+    row('每次滑动发出的格数（手指在屏上 / 含惯性）', lambda t: f"{fmt(t['seg']['finger_notches']['p50'])} / {fmt(t['seg']['notches']['p50'])}")
+    row('单指移动：事件 → 本地指针上屏', lambda t: f"{fmt(t['pointer']['shown']['p50'])} / {fmt(t['pointer']['shown']['p90'])} ms")
+    row('**两指慢速滑 400 px，静置 1.5 s → 屏上内容移动**', lambda t: f"{t['scroll_check']['moved_px']} px（{t['scroll_check']['ratio']:.2f} 倍）"
+        if 'scroll_check' in t else '-')
     out = '\n'.join(lines)
     if probe:
         out += '\n\nMac 端（JVM 直连探针，同一隧道）：\n\n```\n' + ''.join(l.split('[scroll] ', 1)[1] for l in open(probe) if '[scroll]' in l) + '```\n'
@@ -233,7 +276,9 @@ def main():
         s, score = shift(a[1], a[2], box)
         print(s)
     elif a[0] == 'compare':
-        print(compare(a[1], a[2], opt('--probe')))
+        paths = [x for x in a[1:] if x.endswith('.json')]
+        labels = opt('--labels').split(',') if opt('--labels') else None
+        print(compare(paths, labels, opt('--probe')))
 
 
 if __name__ == '__main__':

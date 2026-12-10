@@ -14,6 +14,16 @@ class RemotePrefs(context: Context) {
         get() = p.getBoolean("stats_overlay", false)
         set(v) = p.edit().putBoolean("stats_overlay", v).apply()
 
+    /** 双指滚动倍率（[ScrollSpeed]），默认 1×。 */
+    var scrollSpeed: Float
+        get() = ScrollSpeed.clamp(p.getFloat("scroll_speed", ScrollSpeed.DEFAULT))
+        set(v) = p.edit().putFloat("scroll_speed", ScrollSpeed.clamp(v)).apply()
+
+    /** 预测滚动（跟手）：双指滑动先平移本地画面（仅 macOS），默认开。见 [PredictiveScroll]。 */
+    var predictiveScroll: Boolean
+        get() = p.getBoolean("predictive_scroll", true)
+        set(v) = p.edit().putBoolean("predictive_scroll", v).apply()
+
     var autoQuality: Boolean
         get() = p.getBoolean("auto_quality", true)
         set(v) = p.edit().putBoolean("auto_quality", v).apply()

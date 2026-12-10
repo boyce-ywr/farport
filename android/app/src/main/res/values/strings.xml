@@ -425,6 +425,10 @@
     <string name="settings_frame_rate_detail">30 fps saves battery and bandwidth.</string>
     <string name="settings_fps">%1$d fps</string>
     <string name="settings_pointer_mode">Pointer mode</string>
+    <string name="settings_scroll_speed">Scroll speed</string>
+    <string name="settings_scroll_speed_detail">Two-finger scrolling distance relative to your finger. 1× keeps the content under your finger.</string>
+    <string name="settings_predictive_scroll">Predictive scrolling (follows your finger)</string>
+    <string name="settings_predictive_scroll_detail">Two-finger scrolling moves the picture with your finger right away and lines it up when the remote frame arrives. macOS only; turn off to scroll only when the remote screen updates.</string>
     <string name="settings_pointer_mode_detail">How a single finger moves the remote pointer.</string>
     <string name="settings_landscape">Landscape in sessions</string>
     <string name="settings_landscape_detail">Lock to landscape when a remote desktop opens.</string>

@@ -28,6 +28,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -110,6 +111,7 @@ fun RemoteScreen(
     var statsOn by remember { mutableStateOf(prefs.statsOverlay) }
     var landscape by remember { mutableStateOf(prefs.landscape) }
     var fpsCap by remember { mutableIntStateOf(prefs.frameRateCap) }
+    var scrollSpeed by remember { mutableFloatStateOf(prefs.scrollSpeed) }
     var dialog by remember { mutableStateOf<SessionDialog?>(null) }
     var lastRemoteClip by remember { mutableStateOf<String?>(null) }
     var stickyTick by remember { mutableIntStateOf(0) }
@@ -211,6 +213,8 @@ fun RemoteScreen(
                 v.canvasColor = chrome.canvas.toArgb()
                 v.pointerMode = pointerMode
                 v.frameRateCap = fpsCap
+                v.predictiveScroll = prefs.predictiveScroll
+                v.scrollSpeed = scrollSpeed
                 v.onSwipe3 = { g ->
                     when (g) {
                         SwipeGesture.Up -> toggleKeyboard()
@@ -307,6 +311,7 @@ fun RemoteScreen(
                     auto = auto,
                     zoom = zoom,
                     pointerMode = pointerMode,
+                    scrollSpeed = scrollSpeed,
                     onBack = onBack,
                     onKeyboard = {
                         expanded = false
@@ -316,6 +321,11 @@ fun RemoteScreen(
                         pointerMode = if (pointerMode == PointerMode.Trackpad) PointerMode.Direct else PointerMode.Trackpad
                         prefs.pointerMode = pointerMode
                         toast(tx(R.string.remote_pointer_toast, pointerMode.label))
+                    },
+                    onScrollSpeed = {
+                        scrollSpeed = ScrollSpeed.next(scrollSpeed)
+                        prefs.scrollSpeed = scrollSpeed
+                        toast(tx(R.string.remote_scroll_speed_toast, ScrollSpeed.label(scrollSpeed)))
                     },
                     onQuality = { dialog = SessionDialog.Quality },
                     onZoom = { canvas?.setZoomMode(if (zoom == ZoomMode.Fit) ZoomMode.OneToOne else ZoomMode.Fit) },

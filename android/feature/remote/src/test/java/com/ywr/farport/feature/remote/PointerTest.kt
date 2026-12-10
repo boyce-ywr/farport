@@ -125,6 +125,30 @@ class PointerTest {
         assertEquals(Gestures.MIN_STEP_PX, Gestures.wheelStepPx(1f, 0.01f, density), 1e-6f)
     }
 
+    /** 滚动倍率：同样的手指位移，格数按倍率放大 / 缩小；越界钳到 0.5×–3×；工具条按档位循环。 */
+    @Test
+    fun scrollSpeedScalesNotchesAndCycles() {
+        val density = 2.625f
+        fun notches(speed: Float) = WheelAccumulator().add(400f, Gestures.wheelStepPx(1f, 1f, density, speed))
+        assertEquals(400, notches(1f))
+        assertEquals(200, notches(0.5f))
+        assertEquals(1200, notches(3f))
+        assertEquals(1200, notches(10f)) // 钳到 3×
+        assertEquals(200, notches(0.1f)) // 钳到 0.5×
+        assertEquals(25, WheelAccumulator().add(400f * density, Gestures.wheelStepPx(null, 1f, density, 2f))) // 按行滚的服务端也按倍率
+        assertEquals(ScrollSpeed.DEFAULT, ScrollSpeed.clamp(Float.NaN))
+        assertEquals(1.5f, ScrollSpeed.next(1f))
+        assertEquals(0.5f, ScrollSpeed.next(3f))
+        assertEquals(1f, ScrollSpeed.next(0.8f))
+        var v = ScrollSpeed.DEFAULT
+        val seen = mutableSetOf<Float>()
+        repeat(ScrollSpeed.PRESETS.size) {
+            v = ScrollSpeed.next(v)
+            seen += v
+        }
+        assertEquals(ScrollSpeed.PRESETS.toSet(), seen)
+    }
+
     @Test
     fun wheelPacerCapsBatchRate() {
         val p = WheelPacer(minIntervalMs = 17, maxPerBatch = 100)

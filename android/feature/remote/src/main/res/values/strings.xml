@@ -20,6 +20,8 @@
     <string name="remote_keyboard">⌨ Keyboard</string>
     <string name="remote_extra_keys_open">Keys ▾</string>
     <string name="remote_extra_keys_closed">Keys ▴</string>
+    <string name="remote_toolbar_scroll">Scroll·%1$s</string>
+    <string name="remote_scroll_speed_toast">Scroll speed %1$s</string>
     <string name="remote_zoom_label">Zoom·%1$s</string>
     <string name="remote_clipboard">Clipboard</string>
     <string name="remote_quality_label">Quality·%1$s</string>

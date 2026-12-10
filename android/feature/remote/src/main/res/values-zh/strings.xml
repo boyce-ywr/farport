@@ -20,6 +20,8 @@
     <string name="remote_keyboard">⌨ 键盘</string>
     <string name="remote_extra_keys_open">扩展键 ▾</string>
     <string name="remote_extra_keys_closed">扩展键 ▴</string>
+    <string name="remote_toolbar_scroll">滚动·%1$s</string>
+    <string name="remote_scroll_speed_toast">滚动倍率 %1$s</string>
     <string name="remote_zoom_label">缩放·%1$s</string>
     <string name="remote_clipboard">剪贴板</string>
     <string name="remote_quality_label">画质·%1$s</string>

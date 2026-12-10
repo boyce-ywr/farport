@@ -1,29 +1,69 @@
 #!/usr/bin/env bash
-# VNC 双指滚动基准：同一台 macOS、同一条隧道，把「修复前」「修复后」两个版本各跑一遍，出对比表。
-# 说明与结论见 android/docs/vnc-scroll/README.md。
+# VNC 双指滚动基准（含预测滚动）。说明、结论与设备验收清单见 android/docs/vnc-scroll/README.md。
 #
-# 前提（脚本不替你做）：
+# 两种模式，必须显式选一个（不带参数只打印本说明）：
+#
+#   tools/vnc/scroll-bench.sh --no-input
+#       只做本地合成验证：跑 JVM 单测（预测滚动的记账 / 检测 / 端到端仿真、滚轮折算与倍率、RFB 滚轮报文），
+#       **不连任何远端、不碰靶机、不发任何输入**。别人的桌面上、没有时间窗时用这个。
+#
+#   tools/vnc/scroll-bench.sh --live
+#       真机验收：会在 redroid 靶机上打多指手势，**并向 Mac 发滚轮事件**（会滚动 Mac 前台窗口）。
+#       只在拿到 Mac 主人给的时间窗、确认 Mac 上没有别的任务（人或自动化 Agent）在操作时跑。
+#       同一台 macOS、同一条隧道，把「修复前」「修复后」两个版本各跑一遍，出对比表。
+#
+# --live 的前提（脚本不替你做）：
 #   1. macOS 屏幕共享已经能从本机 127.0.0.1:<端口> 连到（一般是 ssh -L 隧道）；
 #   2. ~/.cache/waypoint-ard/target 四行：127.0.0.1、端口、macOS 用户名、密码（600 权限，仓库外；脚本不打印它们）；
 #   3. Mac 前台是一个够长、能滚的页面（例如浏览器打开 chrome://credits），页面盖住屏幕中心（触摸板模式的滚轮落在指针处，连上时指针在中心）；
 #   4. redroid 靶机（x86_64，root 的容器，能写 /dev/uinput），没人在用。
 #
-# 用法：tools/vnc/scroll-bench.sh                     # 默认 before=origin/main，after=HEAD
+# --live 的参数（环境变量）：
 #       BEFORE_REF=<ref> AFTER_REF=<ref> SWIPES=20 FARPORT_BENCH_DEVICE=127.0.0.1:5585 FARPORT_BENCH_CONTAINER=farport-redroid-6 \
-#       OUT=<输出目录> PROBE=1 VARIANTS="before after" tools/vnc/scroll-bench.sh   # VARIANTS 可只跑其中一个（续跑）
+#       OUT=<输出目录> PROBE=1 VARIANTS="before after" BEFORE_MODES="fit" AFTER_MODES="fit zoom off" tools/vnc/scroll-bench.sh --live
+#   默认 before=origin/main、after=HEAD；VARIANTS 可只跑其中一个（续跑）；模式：fit = 适应，zoom = 两指张开放大约 1.7 倍，
+#   off = 关掉预测滚动（回归对照，应与修复前同样的数）。
 #
-# 每个版本：临时 git worktree → 打上 scroll-trace.patch（只在这个临时目录里，不进仓库）→ assembleRelease → debug 钥匙签名 →
-# 装机、speed 编译 → 写主机配置、关自动画质（固定「低」）→ 连上 → uinput 两指滑 SWIPES 次（400 px / 250 ms）+ 慢速滑一次量滚动量
-# + 单指滑 SWIPES 次 → 收 logcat 与 SurfaceFlinger 上屏时间 → scroll_trace.py 出数。
+# 每个版本：临时 git worktree → 打上打点补丁（scroll-trace-predict.patch，老版本用 scroll-trace.patch；只在这个临时目录里，不进仓库）
+# → assembleRelease → debug 钥匙签名 → 装机、speed 编译 → 写主机配置、关自动画质（固定「低」）→ 连上 → 每个模式：
+# uinput 两指快滑 SWIPES 次（400 px / 250 ms）+ 两指慢滑 400 px（截滑前 / 滑到一半 / 静置后三张，只留页面正文）+ 单指滑 SWIPES 次
+# → 收 logcat 与 SurfaceFlinger 上屏时间 → scroll_trace.py 出数（含预测滚动的两个数：手指动 → 本地画面动的延迟、每次滑动的可见条带最大高度与校正量）。
 #
 # 前提不满足（没有 Mac 目标、隧道没起、靶机不在、缺工具）时**不跑、不报错**：逐条打印缺什么、怎么补，退出码 0；
 # 要在 CI 之类的地方把「没跑」当失败，设 BENCH_STRICT=1（退出码 2）。
 set -euo pipefail
 
-if [ "${1:-}" = -h ] || [ "${1:-}" = --help ]; then
-    sed -n '2,/^set -euo/p' "$0" | sed '$d; s/^# \{0,1\}//'
-    exit 0
-fi
+usage() { sed -n '2,/^set -euo/p' "$0" | sed '$d; s/^# \{0,1\}//'; }
+case "${1:-}" in
+    -h | --help | "") usage; exit 0 ;;
+    --no-input)
+        cd "$(dirname "$0")/../.."
+        [ -f "$HOME/.android_env" ] && source "$HOME/.android_env"
+        echo "[bench] 本地合成验证（不连远端、不发输入）" >&2
+        rc=0
+        ./gradlew :feature:remote:testDebugUnitTest --tests '*PredictiveScrollTest*' --tests '*PointerTest*' \
+            :core:vnc:testDebugUnitTest --tests '*ClientFlowTest*' --rerun >/tmp/farport-scroll-no-input.log 2>&1 || rc=$?
+        grep -E 'BUILD' /tmp/farport-scroll-no-input.log >&2
+        # 每个用例的结果（JUnit XML）
+        env PYTHONDONTWRITEBYTECODE=1 python3 - <<'PY'
+import glob, re
+for f in sorted(glob.glob('feature/remote/build/test-results/testDebugUnitTest/TEST-*PredictiveScrollTest.xml')
+                + glob.glob('feature/remote/build/test-results/testDebugUnitTest/TEST-*PointerTest.xml')
+                + glob.glob('core/vnc/build/test-results/testDebugUnitTest/TEST-*ClientFlowTest.xml')):
+    s = open(f).read()
+    for m in re.finditer(r'<testcase name="([^"]+)"[^>]*?(/>|>(.*?)</testcase>)', s, re.S):
+        ok = 'failure' not in (m.group(3) or '')
+        print(f"  {'通过' if ok else '失败'}  {f.split('TEST-')[1].rsplit('.', 2)[-2]}.{m.group(1)}")
+    for line in re.findall(r'\[predict-sim\][^\n<]*', s):
+        print('  ' + line)
+PY
+        rm -f /tmp/farport-scroll-no-input.log
+        echo "[bench] 覆盖范围与不能覆盖的部分见 docs/vnc-scroll/README.md「预测滚动 → 合成验证」" >&2
+        exit $rc
+        ;;
+    --live) ;;
+    *) echo "未知参数 $1（--no-input / --live / --help）" >&2; exit 2 ;;
+esac
 
 HERE=$(cd "$(dirname "$0")" && pwd)
 ANDROID=$(cd "$HERE/../.." && pwd)
@@ -103,11 +143,11 @@ fi
 
 # 主机配置与偏好直接写进 App 的数据目录（容器里是 root；release 包不能 run-as）
 write_config() {
-    local uid
+    local uid predictive=${1:-true}
     uid=$(docker exec "$CT" stat -c %u /data/data/$PKG)
     printf '[{"id":"bench-mac","name":"bench-mac","host":"127.0.0.1","port":%s,"username":"%s","auth":"Password","protocol":"Vnc","keyId":"","remote":{"via":"","quality":"Low","domain":"","width":0,"height":0,"scale":100,"security":"Auto","mac":""}}]' \
         "$PORT" "$(sed -n 3p "$TARGET")" | docker exec -i "$CT" sh -c "mkdir -p /data/data/$PKG/files /data/data/$PKG/shared_prefs && cat > /data/data/$PKG/files/hosts.json"
-    printf '<?xml version="1.0" encoding="utf-8" standalone="yes" ?>\n<map>\n    <boolean name="auto_quality" value="false" />\n</map>\n' |
+    printf '<?xml version="1.0" encoding="utf-8" standalone="yes" ?>\n<map>\n    <boolean name="auto_quality" value="false" />\n    <boolean name="predictive_scroll" value="%s" />\n</map>\n' "$predictive" |
         docker exec -i "$CT" sh -c "cat > /data/data/$PKG/shared_prefs/remote.xml"
     docker exec "$CT" sh -c "chown -R $uid:$uid /data/data/$PKG/files /data/data/$PKG/shared_prefs"
 }
@@ -148,12 +188,18 @@ measure() {
     local poller=$!
     log "$tag：两指快速滑 $SWIPES 次"
     docker exec "$CT" /data/local/tmp/mtswipe 2 "$SWIPES" 1000 300 400 250 2200 x >"$OUT/$tag.mt2.txt" 2>&1
-    log "$tag：两指慢速滑 400 px（2 秒，不触发惯性）量滚动量"
+    log "$tag：两指慢速滑 400 px（2 秒，不触发惯性）量滚动量，滑到一半截一张"
     sleep 1
     $ADB exec-out screencap -p >"$WORK/$tag-s0.png"
-    docker exec "$CT" /data/local/tmp/mtswipe 2 1 1000 300 400 2000 100 x >/dev/null 2>&1
-    sleep 1.5
+    docker exec "$CT" /data/local/tmp/mtswipe 2 1 1000 300 400 2000 100 x >/dev/null 2>&1 &
+    local slow=$!
+    sleep 1.6   # mtswipe 先等 2.5 s 让系统认出触摸屏，再滑 2 s：这时大约滑到一半
+    $ADB exec-out screencap -p >"$WORK/$tag-smid.png"
+    wait $slow
+    sleep 1.5   # 静置：远端的帧都到了，本地平移应已归零
     $ADB exec-out screencap -p >"$WORK/$tag-s1.png"
+    # 只留页面正文那一块（不含 Mac 菜单栏、程序坞、地址栏）
+    for k in s0 smid s1; do ffmpeg -y -v error -i "$WORK/$tag-$k.png" -vf crop=970:940:330:120 "$OUT/$tag-$k.png" || true; done
     docker exec "$CT" /data/local/tmp/mtswipe 2 1 1000 700 -400 2000 100 x >/dev/null 2>&1
     log "$tag：单指拖动 $SWIPES 次（触摸板模式移动指针）"
     docker exec "$CT" /data/local/tmp/mtswipe 1 "$SWIPES" 1100 300 400 250 600 x >"$OUT/$tag.mt1.txt" 2>&1
@@ -169,10 +215,16 @@ measure() {
 
 for v in ${VARIANTS:-before after}; do
     ref=$BEFORE_REF
-    [ $v = after ] && ref=$AFTER_REF
-    log "== $v ($ref) =="
+    modes=${BEFORE_MODES:-fit}
+    if [ $v = after ]; then ref=$AFTER_REF; modes=${AFTER_MODES:-fit zoom off}; fi
+    log "== $v ($ref)，模式：$modes =="
     git -C "$REPO" worktree add --detach "$WORK/$v" "$ref" >/dev/null
-    git -C "$WORK/$v" apply "$HERE/scroll-trace.patch"
+    # 有预测滚动的版本用带预测打点的补丁，老版本用基础补丁
+    if git -C "$WORK/$v" apply --check "$HERE/scroll-trace-predict.patch" 2>/dev/null; then
+        git -C "$WORK/$v" apply "$HERE/scroll-trace-predict.patch"
+    else
+        git -C "$WORK/$v" apply "$HERE/scroll-trace.patch"
+    fi
     (cd "$WORK/$v/android" && ./gradlew -q :app:assembleRelease >"$OUT/$v.build.txt" 2>&1)
     "$BT/zipalign" -f -p 4 "$WORK/$v/android/app/build/outputs/apk/release/app-release-unsigned.apk" "$WORK/$v-a.apk"
     "$BT/apksigner" sign --ks "$HOME/.android/debug.keystore" --ks-pass pass:android --key-pass pass:android --out "$WORK/$v.apk" "$WORK/$v-a.apk"
@@ -180,13 +232,27 @@ for v in ${VARIANTS:-before after}; do
     $ADB install "$WORK/$v.apk" >/dev/null
     $ADB shell cmd package compile -m speed -f $PKG >/dev/null
     $ADB shell am start -n $PKG/.MainActivity >/dev/null; sleep 2; $ADB shell am force-stop $PKG
-    write_config
-    connect
-    measure "$v"
-    $ADB shell am force-stop $PKG
+    for mode in $modes; do
+        # fit = 适应（画面正好占满屏高）；zoom = 两指张开放大约 1.7 倍（上下有屏外余量）；off = 关掉预测滚动（回归对照）
+        tag=$v
+        [ "$mode" != fit ] && tag=$v-$mode
+        write_config "$([ "$mode" = off ] && echo false || echo true)"
+        connect
+        if [ "$mode" = zoom ]; then
+            docker exec "$CT" /data/local/tmp/mtswipe pinch 540 1200 150 260 400 >/dev/null 2>&1
+            sleep 1
+        fi
+        measure "$tag"
+        $ADB shell am force-stop $PKG
+    done
 done
 
 probe_arg=()
 [ -s "$OUT/probe.txt" ] && probe_arg=(--probe "$OUT/probe.txt")
-$PY "$HERE/scroll_trace.py" compare "$OUT/before.json" "$OUT/after.json" "${probe_arg[@]}" | tee "$OUT/summary.md"
-log "数据在 $OUT（不含截图：截图里是整块 Mac 桌面）"
+cols=()
+labels=()
+for t in before:修复前（main） after:预测·适应 after-zoom:预测·放大 after-off:预测关闭; do
+    [ -s "$OUT/${t%%:*}.json" ] && cols+=("$OUT/${t%%:*}.json") && labels+=("${t#*:}")
+done
+$PY "$HERE/scroll_trace.py" compare "${cols[@]}" --labels "$(IFS=,; echo "${labels[*]}")" "${probe_arg[@]}" | tee "$OUT/summary.md"
+log "数据在 $OUT（截图只裁了页面正文：完整截图里是整块 Mac 桌面）"
