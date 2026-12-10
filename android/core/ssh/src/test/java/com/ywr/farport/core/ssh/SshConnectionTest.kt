@@ -195,13 +195,21 @@ class SshConnectionTest {
         val echo = java.net.ServerSocket(0, 5, java.net.InetAddress.getLoopbackAddress())
         closers += { echo.close() }
         Thread {
-            runCatching {
-                echo.accept().use { s ->
-                    val b = ByteArray(5)
-                    s.getInputStream().read(b)
-                    s.getOutputStream().write(b.reversedArray())
-                    s.getOutputStream().flush()
-                }
+            // 来一条服务一条、互不阻塞：回环端口谁都能连（开发机上有常驻进程会探测新出现的监听口），
+            // 只 accept 一次的话，被别人抢先，隧道那条连接就永远等不到回显
+            while (true) {
+                val s = runCatching { echo.accept() }.getOrNull() ?: break
+                Thread {
+                    runCatching {
+                        s.use {
+                            val b = ByteArray(5)
+                            var n = 0
+                            while (n < 5) n += it.getInputStream().read(b, n, 5 - n).also { r -> if (r < 0) return@use }
+                            it.getOutputStream().write(b.reversedArray())
+                            it.getOutputStream().flush()
+                        }
+                    }
+                }.apply { isDaemon = true }.start()
             }
         }.apply { isDaemon = true }.start()
         val auths = AtomicInteger()
