@@ -13,7 +13,9 @@ import java.io.OutputStream
 import java.security.KeyPair
 import java.security.PublicKey
 import java.util.concurrent.CopyOnWriteArrayList
+import java.util.concurrent.CountDownLatch
 import java.util.concurrent.LinkedBlockingQueue
+import java.util.concurrent.TimeUnit
 
 /**
  * 离线 SSH 靶机：MINA 自带服务端 + 一个「回显 shell」。
@@ -24,9 +26,14 @@ class TestSshServer(
     private val password: String = "s3cret",
     private val authorizedKey: PublicKey? = null,
 ) : AutoCloseable {
+    /** PTY 尺寸：shell 启动时一条，之后每次 window-change 一条。先 [awaitShellStarted] 再读。 */
     val sizes = CopyOnWriteArrayList<Pair<Int, Int>>()
     val received = LinkedBlockingQueue<ByteArray>()
+
+    /** 客户端申请的终端类型。shell 启动时才记下，先 [awaitShellStarted] 再读。 */
     @Volatile var ptyType: String? = null
+        private set
+    private val shellStarted = CountDownLatch(1)
 
     val server: SshServer = SshServer.setUpDefaultServer().apply {
         host = "127.0.0.1"
@@ -43,6 +50,18 @@ class TestSshServer(
     }
 
     val port: Int get() = server.port
+
+    /**
+     * 等服务端的 shell 真正起来（[ptyType] 与第一条 [sizes] 已记下）。
+     *
+     * 客户端的「已连接」不保证这一点：它只说明通道开了、pty-req / shell 请求已经**发出**；
+     * 服务端是在自己的线程里收到 shell 请求之后才启动 shell 的，两边没有先后关系。
+     */
+    fun awaitShellStarted(timeoutMs: Long = 10_000) {
+        if (!shellStarted.await(timeoutMs, TimeUnit.MILLISECONDS)) {
+            throw AssertionError("等了 $timeoutMs ms，服务端的 shell 还没启动（没收到 shell 请求，或 PTY 参数不全）")
+        }
+    }
 
     override fun close() {
         server.stop(true)
@@ -79,6 +98,7 @@ class TestSshServer(
         override fun start(channel: ChannelSession, env: Environment) {
             ptyType = env.env[Environment.ENV_TERM]
             sizes += env.env[Environment.ENV_COLUMNS]!!.toInt() to env.env[Environment.ENV_LINES]!!.toInt()
+            shellStarted.countDown()
             env.addSignalListener({ _, _ ->
                 sizes += env.env[Environment.ENV_COLUMNS]!!.toInt() to env.env[Environment.ENV_LINES]!!.toInt()
             }, org.apache.sshd.server.Signal.WINCH)

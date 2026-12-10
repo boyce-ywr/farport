@@ -81,6 +81,9 @@ class SshShellSessionTest {
         assertNull(ui.requests[0].previousFingerprint)
         assertTrue(ui.requests[0].fingerprint.startsWith("SHA256:"))
         assertEquals("[127.0.0.1]:${srv.port}", kh.entries().single().hostName)
+
+        // PTY 参数是服务端启动 shell 时记下的，Connected 并不等它：先等服务端
+        srv.awaitShellStarted()
         assertEquals("xterm-256color", srv.ptyType)
         assertEquals(100 to 30, srv.sizes.first())
 
