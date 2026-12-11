@@ -79,6 +79,13 @@
     <string name="fm_menu_select_all">"    全选"</string>
     <string name="fm_menu_folder_properties">"    当前目录属性"</string>
     <string name="fm_menu_download_hint">"    下载：先长按选中文件"</string>
+    <string name="fm_copy_path">复制路径</string>
+    <string name="fm_copy_cd">复制为 cd 命令</string>
+    <string name="fm_insert_path">在终端中插入路径</string>
+    <string name="fm_copied_text">已复制：%1$s</string>
+    <string name="fm_inserted_text">已插入终端（未回车）：%1$s</string>
+    <string name="fm_path_in_archive">压缩包里的路径在主机上并不存在，没法复制或 cd；先解压再复制路径</string>
+    <string name="fm_path_not_real">授权目录拿不到真实路径，没法复制或 cd</string>
     <string name="fm_type_to_filter_this_folder_press">输入即过滤当前目录；回车搜索子目录（支持 * ?）</string>
     <string name="fm_search_subfolders">搜子目录</string>
     <string name="fm_searching_and_subfolders_found_so_far">正在搜索 %1$s 及子目录… 已找到 %2$s 项</string>

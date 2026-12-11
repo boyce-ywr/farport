@@ -43,6 +43,7 @@ import com.ywr.farport.R
 import com.ywr.farport.core.base.tx
 import com.ywr.farport.feature.files.FilesScreen
 import com.ywr.farport.feature.files.LocationHooks
+import com.ywr.farport.feature.files.TerminalHooks
 import com.ywr.farport.feature.files.FilesWorkspace
 import com.ywr.farport.ui.TextAction
 
@@ -59,6 +60,7 @@ fun BoxScope.FilesDrawer(
     /** 与文件页同一份收藏（同一组件）；点收藏在抽屉里就地跳转。 */
     favorites: FavoritesModel? = null,
     location: LocationHooks? = null,
+    terminal: TerminalHooks? = null,
 ) {
     // 终端的输入法开着时先收起来：抽屉要的是整块下半屏
     val view = LocalView.current
@@ -114,6 +116,9 @@ fun BoxScope.FilesDrawer(
                     modifier = Modifier.weight(1f),
                     favorites = favorites,
                     location = location,
+                    terminal = terminal,
+                    // 抽屉贴着屏幕底：提示要让开系统的剪贴板预览（约 104dp 高）
+                    messageLift = 120.dp,
                 )
             }
         }

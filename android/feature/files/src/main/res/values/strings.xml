@@ -79,6 +79,13 @@
     <string name="fm_menu_select_all">"    Select all"</string>
     <string name="fm_menu_folder_properties">"    Current folder properties"</string>
     <string name="fm_menu_download_hint">"    Download: long-press to select files first"</string>
+    <string name="fm_copy_path">Copy path</string>
+    <string name="fm_copy_cd">Copy as cd command</string>
+    <string name="fm_insert_path">Insert path into terminal</string>
+    <string name="fm_copied_text">Copied: %1$s</string>
+    <string name="fm_inserted_text">Inserted into the terminal (not run): %1$s</string>
+    <string name="fm_path_in_archive">Paths inside an archive don\'t exist on the host, so there\'s nothing to copy or cd into. Extract it first.</string>
+    <string name="fm_path_not_real">A granted folder doesn\'t expose its real path, so there\'s nothing to copy or cd into.</string>
     <string name="fm_type_to_filter_this_folder_press">Type to filter this folder; press Enter to search subfolders (* and ? supported)</string>
     <string name="fm_search_subfolders">Subfolders</string>
     <string name="fm_searching_and_subfolders_found_so_far">Searching %1$s and subfolders… %2$s found so far</string>

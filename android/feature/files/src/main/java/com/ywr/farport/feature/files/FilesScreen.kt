@@ -53,8 +53,10 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.ywr.farport.core.files.ConflictPolicy
 import com.ywr.farport.core.files.FileBackend
@@ -113,6 +115,13 @@ fun FilesScreen(
     favorites: FavoriteHooks? = null,
     /** 非 null：连不上时「重试」走它（重建连接），并多一个「编辑主机」。 */
     location: LocationHooks? = null,
+    /** 非 null：这台主机有连着的终端会话时，路径菜单里多一项「在终端中插入路径」。 */
+    terminal: TerminalHooks? = null,
+    /**
+     * 底部那句提示离底边多高。贴着屏幕底的宿主（会话里的文件抽屉）要抬高：复制后系统会在左下角弹剪贴板预览，
+     * 提示压在它下面就看不全「已复制：…」了。
+     */
+    messageLift: Dp = 56.dp,
 ) {
     val tab = workspace.active
     var searchOpen by remember(tab) { mutableStateOf(false) }
@@ -145,7 +154,7 @@ fun FilesScreen(
                     art = FilesArt.NoLocation,
                 )
                 twoPane -> Row(Modifier.fillMaxSize()) {
-                    BrowserPane(workspace, tab, searchOpen, { searchOpen = it }, preview, favorites, location, Modifier.weight(0.42f).fillMaxHeight())
+                    BrowserPane(workspace, tab, searchOpen, { searchOpen = it }, preview, favorites, location, terminal, Modifier.weight(0.42f).fillMaxHeight())
                     Box(Modifier.width(1.dp).fillMaxHeight().background(MaterialTheme.colorScheme.outline))
                     Box(Modifier.weight(0.58f).fillMaxHeight()) {
                         if (preview != null) {
@@ -156,7 +165,7 @@ fun FilesScreen(
                     }
                 }
                 preview != null -> PreviewPane(workspace, preview, showBack = true, onClose = { workspace.closePreview() })
-                else -> BrowserPane(workspace, tab, searchOpen, { searchOpen = it }, null, favorites, location, Modifier.fillMaxSize())
+                else -> BrowserPane(workspace, tab, searchOpen, { searchOpen = it }, null, favorites, location, terminal, Modifier.fillMaxSize())
             }
         }
         workspace.message?.let { msg ->
@@ -164,7 +173,7 @@ fun FilesScreen(
                 msg,
                 modifier = Modifier
                     .align(Alignment.BottomCenter)
-                    .padding(horizontal = 16.dp, vertical = 56.dp)
+                    .padding(horizontal = 16.dp, vertical = messageLift)
                     .clip(RoundedCornerShape(10.dp))
                     .background(MaterialTheme.colorScheme.inverseSurface)
                     .padding(horizontal = 14.dp, vertical = 10.dp),
@@ -261,9 +270,14 @@ private fun BrowserPane(
     previewing: PreviewRequest?,
     favorites: FavoriteHooks?,
     location: LocationHooks?,
+    terminal: TerminalHooks?,
     modifier: Modifier,
 ) {
     val fav = favorites?.takeIf { it.supports(tab) }
+    val context = LocalContext.current
+    val paths = remember(workspace, tab, terminal, context) {
+        PathActions(workspace, tab, context.getSystemService(android.content.ClipboardManager::class.java), terminal)
+    }
     var dialog by remember(tab) { mutableStateOf<BrowserDialog?>(null) }
     val isRemote = tab.backend.kind == FileBackend.Kind.Sftp
 
@@ -309,9 +323,10 @@ private fun BrowserPane(
                     if (isRemote) workspace.download(tab) else dialog = BrowserDialog.SendTo(tab.selectedEntries())
                 },
                 favorites = fav,
+                paths = paths,
             )
         } else {
-            Breadcrumbs(tab, fav)
+            Breadcrumbs(tab, fav, paths)
             if (searchOpen) {
                 SearchRow(tab, onClose = {
                     onSearchOpen(false)
@@ -322,6 +337,7 @@ private fun BrowserPane(
                 ActionRow(
                     tab = tab,
                     isRemote = isRemote,
+                    paths = paths,
                     onSearch = { onSearchOpen(true) },
                     onNewFolder = { dialog = BrowserDialog.NewFolder },
                     onTransfer = {
@@ -502,7 +518,7 @@ private fun validateName(name: String): String? {
 }
 
 @Composable
-private fun Breadcrumbs(tab: FileTab, favorites: FavoriteHooks?) {
+private fun Breadcrumbs(tab: FileTab, favorites: FavoriteHooks?, paths: PathActions) {
     val scheme = MaterialTheme.colorScheme
     val mono = LocalFilesStyle.current.mono
     val scroll = rememberScrollState()
@@ -511,26 +527,41 @@ private fun Breadcrumbs(tab: FileTab, favorites: FavoriteHooks?) {
     val crumbs = remember(shown, tab.backend) { PosixPath.breadcrumbs(shown, tab.backend.rootLabel) }
     // 路径变了就滚到最右边：当前目录永远可见
     LaunchedEffect(shown, scroll.maxValue) { scroll.scrollTo(scroll.maxValue) }
+    // 长按面包屑（哪一级、空白处都算）= 当前目录的路径菜单
+    var pathMenu by remember { mutableStateOf(false) }
+    val copyLabel = tx(R.string.fm_copy_path)
     Row(
         Modifier.fillMaxWidth().background(scheme.surface).padding(start = 8.dp, end = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Row(Modifier.weight(1f).horizontalScroll(scroll), verticalAlignment = Alignment.CenterVertically) {
-            crumbs.forEachIndexed { i, crumb ->
-                val last = i == crumbs.lastIndex
-                if (i > 1 || (i == 1 && crumbs[0].label != "/")) {
-                    Text("/", style = MaterialTheme.typography.bodyMedium.copy(fontFamily = mono), color = scheme.onSurfaceVariant)
+        Box(Modifier.weight(1f)) {
+            Row(
+                Modifier.fillMaxWidth().onLongPress(copyLabel) { pathMenu = true }.horizontalScroll(scroll),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                crumbs.forEachIndexed { i, crumb ->
+                    val last = i == crumbs.lastIndex
+                    if (i > 1 || (i == 1 && crumbs[0].label != "/")) {
+                        Text("/", style = MaterialTheme.typography.bodyMedium.copy(fontFamily = mono), color = scheme.onSurfaceVariant)
+                    }
+                    Text(
+                        crumb.label,
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(6.dp))
+                            // 最后一级本来就点不了，它的长按由外面那一整条接
+                            .then(
+                                if (last) Modifier
+                                else Modifier.combinedClickable(onLongClickLabel = copyLabel, onLongClick = { pathMenu = true }) { tab.navigate(crumb.path) },
+                            )
+                            .padding(horizontal = 6.dp, vertical = 14.dp),
+                        style = MaterialTheme.typography.bodyMedium.copy(fontFamily = mono),
+                        color = if (last) scheme.onSurface else scheme.primary,
+                        maxLines = 1,
+                    )
                 }
-                Text(
-                    crumb.label,
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(6.dp))
-                        .clickable(enabled = !last) { tab.navigate(crumb.path) }
-                        .padding(horizontal = 6.dp, vertical = 14.dp),
-                    style = MaterialTheme.typography.bodyMedium.copy(fontFamily = mono),
-                    color = if (last) scheme.onSurface else scheme.primary,
-                    maxLines = 1,
-                )
+            }
+            DropdownMenu(pathMenu, { pathMenu = false }) {
+                PathMenuItems(paths, shown, isDirectory = true) { pathMenu = false }
             }
         }
         // 收藏当前目录：出错（目录不在了、连不上）时不给收藏
@@ -550,6 +581,7 @@ private fun Breadcrumbs(tab: FileTab, favorites: FavoriteHooks?) {
 private fun ActionRow(
     tab: FileTab,
     isRemote: Boolean,
+    paths: PathActions,
     onSearch: () -> Unit,
     onNewFolder: () -> Unit,
     onTransfer: () -> Unit,
@@ -610,6 +642,7 @@ private fun ActionRow(
                     onProperties()
                     moreMenu = false
                 })
+                PathMenuItems(paths, tab.path, isDirectory = true, indent = true) { moreMenu = false }
                 if (isRemote) {
                     DropdownMenuItem(text = { Text(tx(R.string.fm_menu_download_hint)) }, enabled = false, onClick = {})
                 }
@@ -673,6 +706,7 @@ private fun SelectionBar(
     onProperties: () -> Unit,
     onTransfer: () -> Unit,
     favorites: FavoriteHooks?,
+    paths: PathActions,
 ) {
     val scheme = MaterialTheme.colorScheme
     var more by remember { mutableStateOf(false) }
@@ -718,6 +752,14 @@ private fun SelectionBar(
                         more = false
                         onProperties()
                     })
+                    // 长按一项（列表、搜索结果都一样）→ 选中它 → 这里拿它的绝对路径；和重命名 / 属性一样只对单选开放。
+                    // 不在工具条上另加按钮：窄屏上会把「更多」挤出屏幕
+                    HorizontalDivider()
+                    val one = picked.singleOrNull()
+                    PathMenuItems(paths, one?.path.orEmpty(), one?.isDirectory != false, enabled = one != null) {
+                        more = false
+                        tab.clearSelection()
+                    }
                 }
             }
         }
