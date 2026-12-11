@@ -88,11 +88,7 @@ object UploadPaths {
      * 插进终端的文字：路径之间空格分隔、末尾留一个空格方便接着打字；含 shell 特殊字符的路径用单引号括起来。
      * 不含换行（不会自动回车）。
      */
-    fun insertText(paths: List<String>): String = paths.joinToString(" ", postfix = " ") { p ->
-        if (p.isNotEmpty() && p.all { it.isLetterOrDigit() || it in SAFE }) p else "'" + p.replace("'", "'\\''") + "'"
-    }
-
-    private const val SAFE = "/._-+@%:=,~"
+    fun insertText(paths: List<String>): String = paths.joinToString(" ", postfix = " ", transform = ShellPath::quote)
 }
 
 /** 把一批文件传到 [backend]（SFTP）的上传目录下。 */

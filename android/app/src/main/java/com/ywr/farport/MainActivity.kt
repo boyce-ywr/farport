@@ -142,6 +142,7 @@ import com.ywr.farport.data.FavoriteValidity
 import com.ywr.farport.data.Favorites
 import com.ywr.farport.data.HostViews
 import com.ywr.farport.feature.files.LocationHooks
+import com.ywr.farport.feature.files.TerminalHooks
 import com.ywr.farport.ui.shell.LocationRecovery
 import com.ywr.farport.ui.shell.FavoriteDialog
 import com.ywr.farport.ui.shell.FavoriteDialogs
@@ -482,6 +483,23 @@ private fun FarportRoot(app: FarportApp, onRecreate: () -> Unit) {
         }
     }
 
+    /**
+     * 「在终端中插入路径」：这个位置所在的主机（本机存储 = 本机 shell）有连着的终端会话才给，
+     * 插进其中最近用过的那个——在会话的文件抽屉里就是正看着的这个会话。只打字，不回车。
+     */
+    val terminalHooks = TerminalHooks { tab ->
+        val key = FileLocations.keyOf(tab.backend.id, hosts, trees)
+        val hostId = when {
+            key == FileLocations.LOCAL -> null
+            key != null && key.startsWith("sftp:") -> key.removePrefix("sftp:")
+            else -> return@TerminalHooks null
+        }
+        sessions.sessions
+            .filter { it is ActiveSession.Terminal && it.hostId == hostId && it.controller.session.state.value == SessionState.Connected }
+            .maxByOrNull { sessions.recency(it.id) ?: -1 }
+            ?.let { (it as ActiveSession.Terminal).input::paste }
+    }
+
     /** 关掉文件页的一个位置标签（文件页标签栏与「全部会话」面板共用）。 */
     fun closeLocation(tab: FileTab) {
         app.files.close(tab)
@@ -818,6 +836,7 @@ private fun FarportRoot(app: FarportApp, onRecreate: () -> Unit) {
                         actions = actions,
                         favorites = favorites,
                         location = locationHooks,
+                        terminal = terminalHooks,
                     )
                 }
                 Pillar.Settings -> SettingsScreen(
@@ -1002,6 +1021,7 @@ private fun FarportRoot(app: FarportApp, onRecreate: () -> Unit) {
                         onClose = { drawer = null },
                         favorites = favorites,
                         location = locationHooks,
+                        terminal = terminalHooks,
                     )
                 }
             }

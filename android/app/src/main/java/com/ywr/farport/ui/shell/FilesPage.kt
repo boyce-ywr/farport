@@ -45,6 +45,7 @@ import com.ywr.farport.feature.files.FileTab
 import com.ywr.farport.feature.files.FilesScreen
 import com.ywr.farport.feature.files.FilesWorkspace
 import com.ywr.farport.feature.files.StorageAccessCard
+import com.ywr.farport.feature.files.TerminalHooks
 import com.ywr.farport.ui.GrantedTree
 import com.ywr.farport.ui.MinTouch
 import com.ywr.farport.ui.StatusDot
@@ -119,6 +120,7 @@ fun FilesPage(
     actions: ShellActions,
     favorites: FavoritesModel,
     location: LocationHooks,
+    terminal: TerminalHooks,
 ) {
     val sftpHosts = HostViews.sftp(hosts)
     val active = workspace.active
@@ -177,6 +179,7 @@ fun FilesPage(
                 modifier = Modifier.weight(1f),
                 favorites = favorites,
                 location = location,
+                terminal = terminal,
             )
         }
     }

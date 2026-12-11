@@ -3,7 +3,7 @@ package com.ywr.farport.feature.files.preview
 import com.ywr.farport.core.base.tx
 import com.ywr.farport.feature.files.R
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -47,6 +47,7 @@ import com.ywr.farport.feature.files.FileIcon
 import com.ywr.farport.feature.files.FilesWorkspace
 import com.ywr.farport.feature.files.LocalFilesStyle
 import com.ywr.farport.feature.files.PreviewRequest
+import com.ywr.farport.feature.files.onLongPress
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -130,19 +131,29 @@ internal fun ArchivePreview(workspace: FilesWorkspace, request: PreviewRequest, 
         }
     }
 
+    // 包里的路径在主机上并不存在（没法 cd）：长按面包屑 / 条目不给复制路径，但要说一句为什么，不能没反应
+    val copyLabel = tx(R.string.fm_copy_path)
+    val noPath = { workspace.toast(tx(R.string.fm_path_in_archive)) }
+
     Column(Modifier.fillMaxSize()) {
         // 包内路径
         Row(
             Modifier.fillMaxWidth().background(scheme.surface).padding(start = 8.dp, end = 4.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Row(Modifier.weight(1f).horizontalScroll(rememberScrollState()), verticalAlignment = Alignment.CenterVertically) {
+            Row(
+                Modifier.weight(1f).onLongPress(copyLabel, noPath).horizontalScroll(rememberScrollState()),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
                 val crumbs = PosixPath.breadcrumbs(dir, "📦")
                 crumbs.forEachIndexed { i, crumb ->
                     if (i > 0) Text("/", style = MaterialTheme.typography.bodyMedium.copy(fontFamily = mono), color = scheme.onSurfaceVariant)
                     Text(
                         crumb.label,
-                        modifier = Modifier.clickable(enabled = i < crumbs.lastIndex) { dir = crumb.path }.padding(horizontal = 6.dp, vertical = 14.dp),
+                        modifier = (
+                            if (i == crumbs.lastIndex) Modifier
+                            else Modifier.combinedClickable(onLongClickLabel = copyLabel, onLongClick = noPath) { dir = crumb.path }
+                            ).padding(horizontal = 6.dp, vertical = 14.dp),
                         style = MaterialTheme.typography.bodyMedium.copy(fontFamily = mono),
                         color = if (i == crumbs.lastIndex) scheme.onSurface else scheme.primary,
                         maxLines = 1,
@@ -184,7 +195,9 @@ internal fun ArchivePreview(workspace: FilesWorkspace, request: PreviewRequest, 
                         Modifier
                             .fillMaxWidth()
                             .height(48.dp)
-                            .clickable { if (entry.isDirectory) dir = entry.path else openInner(entry) }
+                            .combinedClickable(onLongClickLabel = copyLabel, onLongClick = noPath) {
+                                if (entry.isDirectory) dir = entry.path else openInner(entry)
+                            }
                             .padding(horizontal = 12.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
