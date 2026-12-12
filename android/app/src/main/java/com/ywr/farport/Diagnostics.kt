@@ -3,6 +3,7 @@ package com.ywr.farport
 import android.content.Context
 import android.os.Build
 import android.util.Log
+import com.ywr.farport.core.base.ClipText
 import com.ywr.farport.core.base.CrashReporter
 import com.ywr.farport.core.base.LogExport
 import com.ywr.farport.core.base.RollingFileLog
@@ -41,6 +42,8 @@ class Diagnostics(private val app: Context) {
             }
         }
         crashes.install()
+        // 「复制报错」「复制最近日志」带上的版本 / 机型信息
+        ClipText.environment = ::environment
         WpLog.event("app", "start", "version" to BuildConfig.VERSION_NAME, "code" to BuildConfig.VERSION_CODE, "sdk" to Build.VERSION.SDK_INT, "pid" to android.os.Process.myPid())
     }
 
@@ -66,6 +69,15 @@ class Diagnostics(private val app: Context) {
         log.flush()
         val info = environment() + "exported: " + DateTimeFormatter.ISO_OFFSET_DATE_TIME.format(ZonedDateTime.now()) + "\n"
         return LogExport.writeZip(out, info, log.files(), crashes.reports())
+    }
+
+    /**
+     * 「复制最近日志」的全文：环境信息 + 最新一份崩溃报告 + 日志的最后一段（[ClipText.LOG_CHARS] 封顶，已脱敏）。
+     * 贴进聊天 / 工单就能看；要完整的还是用 [export]。阻塞，放 IO 线程。
+     */
+    fun recentText(): String {
+        log.flush()
+        return ClipText.recentLogs(environment(), log.files(), crashes.reports().firstOrNull())
     }
 
     fun clear() {

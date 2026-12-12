@@ -37,6 +37,7 @@ import com.ywr.farport.Permissions
 import com.ywr.farport.R
 import com.ywr.farport.core.base.WpLog
 import com.ywr.farport.core.base.tx
+import com.ywr.farport.feature.files.Selectable
 import com.ywr.farport.feature.files.StorageAccess
 import com.ywr.farport.ui.theme.WpTheme
 
@@ -97,7 +98,7 @@ fun OnboardingScreen(firstRun: Boolean, onDone: () -> Unit) {
         }
         message?.let { m ->
             item(key = "message") {
-                Text(m, Modifier.padding(horizontal = 4.dp, vertical = 4.dp), style = MaterialTheme.typography.bodySmall, color = scheme.error)
+                Selectable { Text(m, Modifier.padding(horizontal = 4.dp, vertical = 4.dp), style = MaterialTheme.typography.bodySmall, color = scheme.error) }
             }
         }
         item {

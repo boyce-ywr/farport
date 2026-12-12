@@ -37,6 +37,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.ywr.farport.R
 import com.ywr.farport.core.base.tx
+import com.ywr.farport.feature.files.Selectable
 import com.ywr.farport.core.mux.MuxAvailability
 import com.ywr.farport.core.mux.MuxDecisions
 import com.ywr.farport.core.mux.MuxKind
@@ -187,6 +188,8 @@ fun MuxFlowDialog(
                 )
             },
             text = {
+                // 报错原文、安装地址都可以长按选中
+                Selectable {
                 when (s) {
                     is FlowUi.Failed -> Text(s.message, color = MaterialTheme.colorScheme.error)
                     is FlowUi.Missing -> Column {
@@ -194,6 +197,7 @@ fun MuxFlowDialog(
                         if (kind == MuxKind.Herdr) Text(HERDR_URL, style = MaterialTheme.typography.bodySmall.copy(fontFamily = MonoFamily), color = MaterialTheme.colorScheme.primary)
                     }
                     is FlowUi.Gone -> Text(tx(R.string.mux_gone_detail, s.memo.kind.title, s.memo.session))
+                }
                 }
             },
             confirmButton = {

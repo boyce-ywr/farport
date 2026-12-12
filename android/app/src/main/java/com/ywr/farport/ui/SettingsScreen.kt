@@ -57,6 +57,8 @@ import com.ywr.farport.data.MonoFont
 import com.ywr.farport.data.Settings
 import com.ywr.farport.data.ThemeMode
 import com.ywr.farport.feature.remote.PointerMode
+import com.ywr.farport.core.base.copyText
+import com.ywr.farport.feature.files.Selectable
 import com.ywr.farport.feature.remote.PredictiveScroll
 import com.ywr.farport.feature.remote.ScrollSpeed
 import com.ywr.farport.feature.terminal.steppedFontSp
@@ -244,9 +246,7 @@ fun SettingsScreen(
                         runCatching { pickFont.launch(arrayOf("font/*", "application/x-font-ttf", "application/octet-stream", "*/*")) }
                     }
                 }
-                fontNotice?.let { (text, isError) ->
-                    Text(text, style = MaterialTheme.typography.bodySmall, color = if (isError) scheme.error else scheme.primary)
-                }
+                Notice(fontNotice)
                 Text(
                     FONT_SAMPLE,
                     style = MaterialTheme.typography.bodyMedium.copy(fontFamily = MonoFamily, fontSize = settings.fontSizeSp.sp),
@@ -463,15 +463,22 @@ fun SettingsScreen(
                             .onFailure { hostsNotice = tx(R.string.import_hosts_failed, it.message ?: it.javaClass.simpleName) to true }
                     }
                 }
-                hostsNotice?.let { (text, isError) ->
-                    Text(text, style = MaterialTheme.typography.bodySmall, color = if (isError) scheme.error else scheme.primary)
-                }
+                Notice(hostsNotice)
             }
             SettingItem.Logs -> SettingBlock(tx(R.string.settings_logs), tx(R.string.settings_logs_detail, Formats.size(logSize), crashCount)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     TextAction(tx(R.string.logs_export), emphasized = true) {
                         runCatching { exportLogs.launch(Diagnostics.exportFileName()) }
                             .onFailure { logNotice = tx(R.string.logs_export_failed, it.message ?: it.javaClass.simpleName) to true }
+                    }
+                    // 贴进聊天 / 工单用：环境信息 + 最近一段日志（导出的 zip 才是完整的）
+                    TextAction(tx(R.string.logs_copy)) {
+                        scope.launch {
+                            val text = withContext(Dispatchers.IO) { runCatching { app.diagnostics.recentText() }.getOrNull() }
+                            val ok = text != null && context.copyText("farport logs", text)
+                            WpLog.event("app", "logs.copy", "chars" to text?.length, "ok" to ok)
+                            logNotice = if (ok) tx(R.string.logs_copied, fmt("%,d", text?.length ?: 0)) to false else tx(R.string.logs_copy_failed) to true
+                        }
                     }
                     TextAction(tx(R.string.logs_clear)) {
                         scope.launch {
@@ -481,9 +488,7 @@ fun SettingsScreen(
                         }
                     }
                 }
-                logNotice?.let { (text, isError) ->
-                    Text(text, style = MaterialTheme.typography.bodySmall, color = if (isError) scheme.error else scheme.primary)
-                }
+                Notice(logNotice)
             }
             SettingItem.ClearCredentials -> SettingBlock(tx(R.string.settings_clear_creds), tx(R.string.settings_clear_creds_detail)) {
                 TextAction(tx(R.string.settings_clear_creds_action)) { confirm = item }
@@ -496,15 +501,18 @@ fun SettingsScreen(
                 statsOverlay = it
                 remotePrefs.statsOverlay = it
             }
-            SettingItem.About -> Text(
-                tx(R.string.home_title) + " · " + tx(R.string.about_version_value, BuildConfig.VERSION_NAME, BuildConfig.VERSION_CODE) +
-                    "\n" + tx(R.string.about_license_value) +
-                    // 侧载安装后系统要等空闲时才编译，头几次会偏慢：说明原因，不弹窗（docs/perf、D22）
-                    "\n\n" + tx(R.string.about_sideload_note),
-                modifier = Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 8.dp),
-                style = MaterialTheme.typography.bodySmall,
-                color = scheme.onSurfaceVariant,
-            )
+            // 版本号报问题时要抄：可以长按选中
+            SettingItem.About -> Selectable {
+                Text(
+                    tx(R.string.home_title) + " · " + tx(R.string.about_version_value, BuildConfig.VERSION_NAME, BuildConfig.VERSION_CODE) +
+                        "\n" + tx(R.string.about_license_value) +
+                        // 侧载安装后系统要等空闲时才编译，头几次会偏慢：说明原因，不弹窗（docs/perf、D22）
+                        "\n\n" + tx(R.string.about_sideload_note),
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 8.dp),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = scheme.onSurfaceVariant,
+                )
+            }
             SettingItem.Licenses -> LinkCard(tx(R.string.about_third_party), tx(R.string.about_third_party_detail, THIRD_PARTY.size), onLicenses)
         }
     }
@@ -577,6 +585,14 @@ private fun sectionTitle(s: SettingsSection): String = when (s) {
     SettingsSection.Network -> tx(R.string.settings_section_network)
     SettingsSection.Backup -> tx(R.string.settings_backup)
     SettingsSection.Lab -> tx(R.string.settings_section_lab)
+}
+
+/** 设置卡片里的操作结果（「已导出…」「导入失败：…」）；失败原因可以长按选中。 */
+@Composable
+private fun Notice(notice: Pair<String, Boolean>?) {
+    val (text, isError) = notice ?: return
+    val scheme = MaterialTheme.colorScheme
+    Selectable { Text(text, style = MaterialTheme.typography.bodySmall, color = if (isError) scheme.error else scheme.primary) }
 }
 
 /** 开关项 / 链接项左边的标题 + 说明（占满剩余宽度）。 */
@@ -679,6 +695,8 @@ fun LicensesScreen(onBack: () -> Unit) {
     val scheme = MaterialTheme.colorScheme
     var fullText by remember { mutableStateOf<String?>(null) }
     val text = fullText
+    // 组件名、版本、许可证原文都可以长按选中
+    Selectable {
     LazyColumn(Modifier.fillMaxSize().padding(horizontal = 16.dp)) {
         item { TopBar(tx(R.string.about_third_party), onBack = { if (fullText != null) fullText = null else onBack() }) }
         if (text != null) {
@@ -719,6 +737,7 @@ fun LicensesScreen(onBack: () -> Unit) {
             }
             item { Spacer(Modifier.height(24.dp)) }
         }
+    }
     }
     androidx.activity.compose.BackHandler(enabled = fullText != null) { fullText = null }
 }

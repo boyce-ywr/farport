@@ -33,6 +33,7 @@ import androidx.compose.ui.unit.dp
 import com.ywr.farport.R
 import com.ywr.farport.core.base.WpLog
 import com.ywr.farport.core.base.tx
+import com.ywr.farport.feature.files.Selectable
 import com.ywr.farport.core.mux.MuxAvailability
 import com.ywr.farport.core.mux.MuxDecisions
 import com.ywr.farport.core.mux.MuxKind
@@ -193,7 +194,7 @@ fun MuxSessionsScreen(
         }
         message?.let { m ->
             item(key = "message") {
-                Text(m, Modifier.fillMaxWidth().padding(4.dp), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
+                Selectable { Text(m, Modifier.fillMaxWidth().padding(4.dp), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error) }
             }
         }
         if (last != null) {
@@ -381,12 +382,15 @@ private fun SessionRow(s: MuxSession, last: MuxMemo?, busy: Boolean, mux: MuxHos
 
 @Composable
 private fun Note(text: String, error: Boolean = false) {
-    Text(
-        text,
-        Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 8.dp),
-        style = MaterialTheme.typography.bodySmall,
-        color = if (error) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
-    )
+    // 说明和报错（含安装命令 / 地址）都可以长按选中
+    Selectable {
+        Text(
+            text,
+            Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 8.dp),
+            style = MaterialTheme.typography.bodySmall,
+            color = if (error) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+    }
 }
 
 /** 没装这个工具：说清楚、给安装办法，普通 shell 照常可用（不报错、不弹框）。 */

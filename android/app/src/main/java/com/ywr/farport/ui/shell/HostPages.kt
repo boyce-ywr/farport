@@ -1,6 +1,7 @@
 package com.ywr.farport.ui.shell
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -35,6 +36,7 @@ import androidx.compose.ui.unit.dp
 import com.ywr.farport.R
 import com.ywr.farport.core.base.fmt
 import com.ywr.farport.core.base.tx
+import com.ywr.farport.feature.files.Selectable
 import com.ywr.farport.core.session.SessionState
 import com.ywr.farport.core.wol.WakeState
 import com.ywr.farport.core.mux.MuxMemo
@@ -67,6 +69,8 @@ class ShellActions(
     /** 编辑主机；null = 新建，[Protocol] 是新建时的默认类型。 */
     val editHost: (HostProfile?, Protocol) -> Unit,
     val duplicateHost: (HostProfile) -> Unit,
+    /** 长按菜单「复制地址」：`用户名@主机:端口` 进剪贴板。 */
+    val copyAddress: (HostProfile) -> Unit = {},
     val deleteHost: (HostProfile) -> Unit,
     val wake: (HostProfile) -> Unit,
     val cancelWake: (HostProfile) -> Unit,
@@ -362,6 +366,7 @@ fun hostMenu(h: HostProfile, usage: HostUsage, actions: ShellActions, requestDel
     if (h.protocol == Protocol.Ssh) add(RowAction(tx(R.string.mux_remote_sessions_menu)) { actions.muxSessions(h) })
     if (h.protocol == Protocol.Ssh) add(RowAction(tx(R.string.shell_browse_files)) { actions.browseFiles(h) })
     add(RowAction(tx(R.string.edit)) { actions.editHost(h, h.protocol) })
+    add(RowAction(tx(R.string.tabs_menu_copy)) { actions.copyAddress(h) })
     add(RowAction(tx(R.string.menu_duplicate)) { actions.duplicateHost(h) })
     add(RowAction(tx(if (usage.isPinned(h.id)) R.string.menu_unpin else R.string.menu_pin)) { usage.setPinned(h.id, !usage.isPinned(h.id)) })
     if (h.effectiveWol != null) add(RowAction(tx(R.string.menu_wake)) { actions.wake(h) })
@@ -484,7 +489,9 @@ private fun WakeStatusBar(
     ) {
         StatusDot(dot)
         Spacer(Modifier.width(8.dp))
-        Text(text, Modifier.weight(1f), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        // 失败 / 超时的原因要能抄走；进行中的倒计时每秒在变，不做选中
+        val line = @Composable { Text(text, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+        Box(Modifier.weight(1f)) { if (st is WakeState.TimedOut || st is WakeState.SendFailed) Selectable(content = line) else line() }
         when (st) {
             WakeState.Idle, WakeState.Sending, is WakeState.Waiting -> TextAction(tx(R.string.wol_cancel), onClick = onCancel)
             is WakeState.Online -> {

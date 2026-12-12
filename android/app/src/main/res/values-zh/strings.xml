@@ -274,6 +274,11 @@
     <string name="logs_exported">已导出 %1$s 个文件到所选位置</string>
     <string name="logs_export_failed">导出失败：%1$s</string>
     <string name="logs_cleared">日志已清除</string>
+    <string name="copy_error">复制报错</string>
+    <string name="copied">已复制</string>
+    <string name="logs_copy">复制最近日志</string>
+    <string name="logs_copied">已复制最近 %1$s 个字符的日志（带版本与设备信息，口令和密钥已打码）</string>
+    <string name="logs_copy_failed">日志没能放进剪贴板，请改用「导出日志…」</string>
     <string name="settings_about">关于</string>
     <string name="about_version_value">版本 %1$s（构建号 %2$s）</string>
     <string name="about_license_value">Farport 按 Apache-2.0 风格维护；第三方组件各自保留原许可证。</string>
@@ -330,7 +335,7 @@
     <string name="rel_long_ago">很久以前</string>
     <string name="badge_pinned">置顶</string>
     <string name="a11y_host_menu">更多操作</string>
-    <string name="menu_duplicate">复制</string>
+    <string name="menu_duplicate">创建副本</string>
     <string name="menu_pin">置顶</string>
     <string name="menu_unpin">取消置顶</string>
     <string name="menu_wake">远程开机</string>
