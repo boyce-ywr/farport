@@ -322,9 +322,9 @@ class KeyboardToggleTest {
     @After fun tearDown() = Dispatchers.resetMain()
 
     /** 在终端内容区点一下（第 3 列第 2 行），走的是视图里的同一段：判定 → 执行。 */
-    private fun tap(afterLongPress: Boolean = false): TapAction {
+    private fun tap(afterLongPress: Boolean = false, moved: Boolean = false): TapAction {
         val mouse = synchronized(controller.lock) { controller.emulator.isMouseTrackingActive }
-        val action = TerminalTap.decide(afterLongPress, view.selection != null, kb.phase, mouse)
+        val action = TerminalTap.decide(afterLongPress, moved, view.selection != null, kb.phase, mouse)
         TerminalTap.perform(action, view, controller, col = 2, row = 1, keyboard = kb::toggle)
         return action
     }
@@ -390,6 +390,22 @@ class KeyboardToggleTest {
         kb.open()
         view.selection = Selection(0, 0, 4, 0)
         assertEquals(TapAction.ClearSelection, tap())
+        assertEquals("", session.hex())
+    }
+
+    @Test fun `手指落下后横着划开再抬手：不算单击——键盘不开不关、选区不清、鼠标跟踪开着也不发点击`() {
+        controller.feedLocal("hello world\r\n")
+        assertEquals(TapAction.None, tap(moved = true))
+        assertEquals(KeyboardPhase.Closed, kb.phase)
+        chosen()
+        assertEquals(TapAction.None, tap(moved = true))
+        assertTrue(kb.open)
+        view.selection = Selection(0, 0, 4, 0)
+        assertEquals(TapAction.None, tap(moved = true))
+        assertEquals(Selection(0, 0, 4, 0), view.selection)
+        view.selection = null
+        controller.feedLocal("\u001b[?1000h")
+        assertEquals(TapAction.None, tap(moved = true))
         assertEquals("", session.hex())
     }
 

@@ -34,8 +34,8 @@ internal object KeyIcons {
         KeyIcon.Right -> "M5 12h13.5M13 6.5l5.5 5.5-5.5 5.5"
         KeyIcon.Up -> "M12 19V5.5M6.5 11 12 5.5l5.5 5.5"
         KeyIcon.Down -> "M12 5v13.5M6.5 13l5.5 5.5 5.5-5.5"
-        // 收起：下箭头（V 形）落在一条底线上，和「↓ 方向键」区分开
-        KeyIcon.Hide -> "M6 7.5l6 6 6-6M6 18.5h12"
+        // 收起：V 形的下箭头（没有箭杆，和同一排的「↓ 方向键」区分开）
+        KeyIcon.Hide -> "M5.5 9l6.5 6.5L18.5 9"
     }
 
     private val cache = arrayOfNulls<Path>(KeyIcon.entries.size)

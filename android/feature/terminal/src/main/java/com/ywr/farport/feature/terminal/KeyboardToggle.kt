@@ -157,7 +157,7 @@ class KeyboardToggle(private val prefs: KeyboardPrefs) {
 
 /** 在终端内容区点了一下，该做什么。 */
 enum class TapAction {
-    /** 什么都不做（长按选词后原地抬手的那一下）。 */
+    /** 什么都不做（长按选词后原地抬手的那一下；手指挪开了的那一下）。 */
     None,
 
     /** 有选区：退出选择态。键盘不动。 */
@@ -174,14 +174,14 @@ object TerminalTap {
     /**
      * 单击的判定，自上而下取第一条成立的：
      *
-     * 1. 长按选词后原地抬手：不算点按。
+     * 1. 长按选词后原地抬手、或者手指落下后挪开了（横着划了一下——竖着划是滚动，到不了这里）：不算点按。
      * 2. 有选区：只退出选择态——不会因为这一下把键盘关掉，也不会打开。
      * 3. 键盘开着、前台程序开了鼠标跟踪（tmux 开了 mouse、vim、htop…）：照旧是一次鼠标点击（程序自己要的），键盘不动；
      *    这时候收键盘用「收起」键、返回键或顶栏按钮。
      * 4. 其余：只开 / 关键盘。**键盘关着时点一下永远只是打开键盘**——哪怕程序开了鼠标跟踪，也不发点击。
      */
-    fun decide(afterLongPress: Boolean, selecting: Boolean, phase: KeyboardPhase, mouseTracking: Boolean): TapAction = when {
-        afterLongPress -> TapAction.None
+    fun decide(afterLongPress: Boolean, moved: Boolean, selecting: Boolean, phase: KeyboardPhase, mouseTracking: Boolean): TapAction = when {
+        afterLongPress || moved -> TapAction.None
         selecting -> TapAction.ClearSelection
         phase == KeyboardPhase.Open && mouseTracking -> TapAction.Click
         else -> TapAction.Keyboard

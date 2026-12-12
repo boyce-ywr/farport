@@ -346,6 +346,8 @@ fun TerminalView(
             cellRow(pos.y, state.scrollPx, renderer.cellHeight, topRow(), controller.rows - 1)
 
     val selectingFromLongPress = remember { booleanArrayOf(false) }
+    // 这次落指的位置：抬手时离它太远就不算点按
+    val pressAt = remember { floatArrayOf(0f, 0f) }
 
     Box(modifier) {
     Box(
@@ -461,12 +463,18 @@ fun TerminalView(
             .pointerInput(renderer, controller) {
                 detectTapGestures(
                     // 每次落指先清掉上一次留下的标记：长按后拖过的那次抬手不算点按，标记没人清，会把下一次点按吞掉
-                    onPress = { selectingFromLongPress[0] = false },
+                    onPress = {
+                        selectingFromLongPress[0] = false
+                        pressAt[0] = it.x
+                        pressAt[1] = it.y
+                    },
                     onTap = { pos ->
                         // 点一下：退出选择态 / 开关键盘 / 鼠标点击，三选一（键盘关着时只会是打开键盘，不向会话写字节）
                         val mouse = synchronized(controller.lock) { controller.emulator.isMouseTrackingActive }
                         val (c, r) = cellAt(pos)
-                        val action = TerminalTap.decide(selectingFromLongPress[0], state.selection != null, keyboardNow, mouse)
+                        // detectTapGestures 只在手指出了终端区才作废：横着划一下（竖着划被滚动吃掉了）也会走到这里，按「挪开了」处理
+                        val moved = hypot(pos.x - pressAt[0], pos.y - pressAt[1]) > viewConfiguration.touchSlop
+                        val action = TerminalTap.decide(selectingFromLongPress[0], moved, state.selection != null, keyboardNow, mouse)
                         TerminalTap.perform(action, state, controller, c, r, keyboardTap)
                     },
                 )
