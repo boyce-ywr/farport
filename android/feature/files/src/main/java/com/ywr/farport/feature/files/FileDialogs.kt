@@ -44,6 +44,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import com.ywr.farport.core.keyboard.PanelAlertDialog
+import com.ywr.farport.core.keyboard.rememberPanelField
 import com.ywr.farport.core.files.ConflictPolicy
 import com.ywr.farport.core.files.FileBackend
 import com.ywr.farport.core.files.FileEntry
@@ -80,20 +82,26 @@ internal fun NameDialog(
     fun submit() {
         if (problem == null) onConfirm(value.text)
     }
-    AlertDialog(
+    // 文件名 / 文件夹名：用终端键盘面板（对话框底部），Enter = 确认；要打中文名时点输入框尾部的 ⌨ 切到系统键盘
+    PanelAlertDialog(
         onDismissRequest = onDismiss,
         title = { Text(title) },
         text = {
             Column {
-                OutlinedTextField(
-                    value = value,
-                    onValueChange = { value = it },
-                    singleLine = true,
-                    isError = problem != null,
-                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
-                    keyboardActions = KeyboardActions(onDone = { submit() }),
-                    modifier = Modifier.fillMaxWidth().focusRequester(focus).inAppTextMenu(),
-                )
+                // 必须在对话框里面建：面板的位置（PanelHost）是对话框这个窗口给的
+                val field = rememberPanelField(value, { value = it }, onDone = ::submit)
+                field.Host {
+                    OutlinedTextField(
+                        value = value,
+                        onValueChange = { value = it },
+                        singleLine = true,
+                        isError = problem != null,
+                        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+                        keyboardActions = KeyboardActions(onDone = { submit() }),
+                        trailingIcon = { field.Toggle() },
+                        modifier = Modifier.fillMaxWidth().focusRequester(focus).then(field.modifier).inAppTextMenu(),
+                    )
+                }
                 if (problem != null) {
                     Text(problem, modifier = Modifier.padding(top = 6.dp), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
                 }

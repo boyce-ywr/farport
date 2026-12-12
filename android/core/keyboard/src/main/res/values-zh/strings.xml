@@ -1,0 +1,37 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="kb_a11y_panel">终端键盘</string>
+    <string name="kb_a11y_strip_page">符号行，第 %1$d 页，共 %2$d 页。点按翻到下一页</string>
+    <string name="kb_a11y_capital">大写 %1$s</string>
+    <string name="kb_a11y_esc">Esc</string>
+    <string name="kb_a11y_tab">Tab</string>
+    <string name="kb_a11y_ctrl">Ctrl</string>
+    <string name="kb_a11y_alt">Alt</string>
+    <string name="kb_a11y_shift">Shift</string>
+    <string name="kb_a11y_left">左方向键</string>
+    <string name="kb_a11y_up">上方向键</string>
+    <string name="kb_a11y_down">下方向键</string>
+    <string name="kb_a11y_right">右方向键</string>
+    <string name="kb_a11y_home">Home，行首</string>
+    <string name="kb_a11y_end">End，行尾</string>
+    <string name="kb_a11y_pgup">上翻页</string>
+    <string name="kb_a11y_pgdn">下翻页</string>
+    <string name="kb_a11y_ins">Insert</string>
+    <string name="kb_a11y_del">Delete，向后删除</string>
+    <string name="kb_a11y_backspace">退格</string>
+    <string name="kb_a11y_enter">回车，提交</string>
+    <string name="kb_a11y_newline">换行</string>
+    <string name="kb_a11y_space">空格</string>
+    <string name="kb_a11y_paste">粘贴</string>
+    <string name="kb_a11y_copy">复制选中的文字</string>
+    <string name="kb_a11y_ime">切换到系统键盘</string>
+    <string name="kb_a11y_symbols">符号与数字</string>
+    <string name="kb_a11y_letters">字母</string>
+    <string name="kb_a11y_ctrl_r">Ctrl R，搜索历史</string>
+    <string name="kb_a11y_mod_off">未按下</string>
+    <string name="kb_a11y_mod_armed">已点亮，作用于下一个键</string>
+    <string name="kb_a11y_mod_locked">已锁存</string>
+    <string name="kb_a11y_insert">输入 %1$s</string>
+    <string name="kb_a11y_newline_mode">换行方式：%1$s</string>
+    <string name="kb_a11y_use_panel">切换到终端键盘</string>
+</resources>

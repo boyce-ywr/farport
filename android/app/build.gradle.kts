@@ -94,6 +94,7 @@ dependencies {
     implementation(project(":core:files"))
     implementation(project(":core:wol"))
     implementation(project(":core:mux"))
+    implementation(project(":core:keyboard"))
     implementation(project(":feature:terminal"))
     implementation(project(":feature:files"))
     implementation(project(":feature:remote"))

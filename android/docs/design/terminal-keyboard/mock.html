@@ -1,0 +1,28 @@
+<!doctype html>
+<html lang="zh">
+<head>
+<meta charset="utf-8">
+<title>Farport · 终端键盘视觉稿（单屏 1080 × 2400）</title>
+<link rel="stylesheet" href="kb.css">
+<style>body { background:#000; }</style>
+</head>
+<body>
+<!-- 一屏真机比例的效果图。参数：
+       ?scheme=A|B|C   方案（默认 C）
+       &theme=dark|light
+       &scene=base|ai|selection|ctrlc|repeat|popup|joystick
+       &anno=0         不画粉色标注
+     出图：./render.sh（无头 Chromium，窗口 1080 × 2400）。 -->
+<div id="host"></div>
+<script src="kb.js"></script>
+<script>
+  const q = new URLSearchParams(location.search);
+  FarportKb.phone(document.getElementById('host'), {
+    scheme: q.get('scheme') || 'C',
+    theme: q.get('theme') || 'dark',
+    scene: q.get('scene') || 'base',
+    noAnno: q.get('anno') === '0',
+  });
+</script>
+</body>
+</html>

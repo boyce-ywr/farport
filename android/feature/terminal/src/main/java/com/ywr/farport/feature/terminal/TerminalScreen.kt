@@ -17,6 +17,8 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -46,6 +48,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
@@ -57,6 +60,13 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.ywr.farport.core.keyboard.Chord
+import com.ywr.farport.core.keyboard.Fn
+import com.ywr.farport.core.keyboard.KbColors
+import com.ywr.farport.core.keyboard.KeySink
+import com.ywr.farport.core.keyboard.KeyboardPanel
+import com.ywr.farport.core.keyboard.PanelOptions
+import com.ywr.farport.core.keyboard.rememberPasteEnabled
 import com.ywr.farport.core.session.SessionState
 import kotlinx.coroutines.delay
 
@@ -68,7 +78,10 @@ data class TerminalChromeColors(
 )
 
 /**
- * 一个会话的完整界面：顶部状态条（连接状态、延迟、重连）+ 终端（选中文字后的手柄与浮层在终端里）+ 底部快捷键条。
+ * 一个会话的完整界面：顶部状态条（连接状态、延迟、重连）+ 终端（选中文字后的手柄与浮层在终端里）+ 底部的键盘。
+ *
+ * 底部默认是应用内的终端键盘面板（[KeyboardPanel]），与系统键盘互斥；面板右上角的 ⌨ 切到原来的
+ * 「快捷键栏 + 系统键盘」，快捷键栏上的 ⌨ 再切回来（规则见 [KeyboardDock]）。
  */
 @Composable
 fun TerminalScreen(
@@ -103,6 +116,11 @@ fun TerminalScreen(
     onPasteImage: ((Uri) -> Unit)? = null,
     /** 压在终端底部的浮层（上传进度 / 失败原因），由 App 给。 */
     overlay: (@Composable () -> Unit)? = null,
+    /** 用哪套键盘（App 存在设置里：切过一次就记住）。 */
+    keyboard: TerminalKeyboard = TerminalKeyboard.Panel,
+    onKeyboard: (TerminalKeyboard) -> Unit = {},
+    /** 终端键盘面板的取色（深 / 浅），由 App 主题给。 */
+    keyColors: KbColors = KbColors.Dark,
 ) {
     val context = LocalContext.current
     val clipboard = remember(context) { context.getSystemService(ClipboardManager::class.java) }
@@ -157,6 +175,9 @@ fun TerminalScreen(
         if (uri != null && onPasteImage != null && clip.description.hasMimeType("image/*")) return onPasteImage(uri)
         item.coerceToText(context)?.toString()?.takeIf { it.isNotEmpty() }?.let(input::paste)
     }
+
+    // Paste 键：剪贴板为空时禁用（剪贴板变了、从别的应用复制完回来都重新看一眼；只看有没有，不读内容）
+    val pasteEnabled = rememberPasteEnabled()
 
     // 选区浮层上的「复制」「分享」。文字是过 Binder 交出去的，上限 1 MB 左右：全选了几万行 scrollback 时系统会抛异常，
     // 接住、说一声，不能让它把应用带崩
@@ -249,6 +270,7 @@ fun TerminalScreen(
                 onBack = onBack,
                 onFontSize = ::setFontSize,
                 selectionActions = selectionActions,
+                softKeyboard = KeyboardDock.softKeyboard(keyboard),
             )
             hud?.let { text ->
                 // 只是给眼睛看的回执：不进无障碍树（读屏用户用 A−/A+，那两个按钮的说法不变）
@@ -288,10 +310,71 @@ fun TerminalScreen(
         }
 
         val landscape = LocalConfiguration.current.orientation == Configuration.ORIENTATION_LANDSCAPE
-        KeyBar(keyBar.shownRows(availableHeight), input, fontFamily, landscape, onPaste = ::pasteFromClipboard, onKeyboard = viewState::showKeyboard)
+        val imeVisible = WindowInsets.ime.getBottom(LocalDensity.current) > 0
+        // 用户点了面板上的 ⌨：切过去之后把系统键盘弹出来（进会话时本来就是系统键盘模式的不主动弹）
+        var showImeAfterSwitch by remember { mutableStateOf(false) }
+        LaunchedEffect(keyboard, showImeAfterSwitch) {
+            if (keyboard == TerminalKeyboard.System && showImeAfterSwitch) {
+                // 等输入连接建起来（终端节点这一帧才挂上输入法会话）
+                delay(IME_AFTER_SWITCH_MS)
+                viewState.showKeyboard()
+                showImeAfterSwitch = false
+            }
+        }
+        when (KeyboardDock.dock(keyboard, imeVisible)) {
+            Dock.Panel -> {
+                val decision = input.newline.decision
+                val sink = run {
+                    object : KeySink {
+                        override fun text(text: String, chord: Chord) = input.panelText(text, chord)
+                        override fun key(fn: Fn, chord: Chord) = input.panelKey(fn, chord)
+                        override fun newline() {
+                            val d = input.pressNewline()
+                            if (!d.enabled) flash(tx(NewlineTexts.hint(d.state)))
+                        }
+                        override fun newlineMode(index: Int) {
+                            val mode = NewlineMode.entries[index]
+                            input.chooseNewline(mode)
+                            flash(tx(R.string.term_newline_set, mode.label))
+                        }
+                        override fun paste() = pasteFromClipboard()
+                        override fun copy() {
+                            if (viewState.selectedText(controller)?.let(selectionActions.copy) != false) viewState.selection = null
+                        }
+                        override fun ime() {
+                            showImeAfterSwitch = true
+                            onKeyboard(TerminalKeyboard.System)
+                        }
+                    }
+                }
+                KeyboardPanel(
+                    state = input.keyboard,
+                    sink = sink,
+                    colors = keyColors,
+                    fontFamily = fontFamily,
+                    options = PanelOptions(
+                        pasteEnabled = pasteEnabled,
+                        copyEnabled = viewState.selection != null,
+                        newlineEnabled = decision.enabled,
+                        newlineMenu = NewlineMode.entries.map { it.label },
+                        newlineChoice = input.newline.manual.ordinal,
+                        newlineSpoken = tx(NewlineTexts.spoken(decision)),
+                    ),
+                    availableHeight = availableHeight,
+                )
+            }
+            Dock.KeyBar -> KeyBar(
+                KeyboardDock.withKeyboardKey(keyBar.shownRows(availableHeight)), input, fontFamily, landscape,
+                onPaste = ::pasteFromClipboard, onKeyboard = { onKeyboard(TerminalKeyboard.Panel) },
+            )
+            Dock.None -> {}
+        }
     }
     }
 }
+
+/** 切到系统键盘后等这么久再弹它。 */
+private const val IME_AFTER_SWITCH_MS = 120L
 
 /** 附件来源。 */
 enum class AttachSource { Files, Camera, Gallery }

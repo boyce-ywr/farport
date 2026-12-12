@@ -24,7 +24,7 @@
     <string name="term_a11y_font_smaller">Decrease font size</string>
     <string name="term_a11y_font_larger">Increase font size</string>
     <string name="term_a11y_close_session">Close this session</string>
-    <string name="term_a11y_keyboard">Show keyboard</string>
+    <string name="term_a11y_keyboard">Switch to the terminal keyboard</string>
     <string name="term_a11y_left">Left arrow</string>
     <string name="term_a11y_up">Up arrow</string>
     <string name="term_a11y_down">Down arrow</string>
@@ -62,4 +62,10 @@
     <string name="term_keys_text_empty">Text is empty</string>
     <string name="term_keys_text_too_long">Text is longer than %1$d characters</string>
     <string name="term_keys_text_bad_escape">Invalid escape at character %1$d</string>
+    <string name="term_newline_set">Newline: %1$s</string>
+    <string name="term_newline_unknown">Unknown app — hold Newline to pick</string>
+    <string name="term_newline_no_info">Nothing to send a newline to yet</string>
+    <string name="term_newline_off">Newline is off — hold it to change</string>
+    <string name="term_a11y_newline_ai">inserts a line break without submitting</string>
+    <string name="term_a11y_newline_line">continues the command on the next line</string>
 </resources>

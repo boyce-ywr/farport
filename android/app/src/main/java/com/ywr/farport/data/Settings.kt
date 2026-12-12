@@ -9,6 +9,7 @@ import com.ywr.farport.core.mux.OpenMode
 import com.ywr.farport.feature.terminal.KeyBarCodec
 import com.ywr.farport.feature.terminal.KeyBarConfig
 import com.ywr.farport.feature.terminal.KeyBarPreset
+import com.ywr.farport.feature.terminal.TerminalKeyboard
 import kotlin.reflect.KProperty
 
 /** 设置的落盘接口：真机上是 SharedPreferences（[PrefsStore]），单测里是内存表。 */
@@ -110,6 +111,12 @@ class Settings(private val store: KeyValueStore) {
     /** 终端底部快捷键盘的布局（[KeyBarCodec] 的 JSON）；没存过 / 存坏了 = 默认（升级前那一排）。 */
     var keyBar: KeyBarConfig by Pref("key_bar", { KeyBarCodec.decode(it) }, { if (it == KeyBarPreset.DEFAULT) null else KeyBarCodec.encode(it) })
 
+    /**
+     * 终端页用哪套键盘：应用内的终端键盘面板（出厂），还是「快捷键栏 + 系统键盘」。
+     * 面板 / 快捷键栏上的 ⌨ 切一次就记住。
+     */
+    var terminalKeyboard: TerminalKeyboard by enumPref("terminal_keyboard", TerminalKeyboard.Panel)
+
     // ── 远程桌面 ──
     /** RDP 默认画质：`Low`（出厂，D14）或 `High`。连接没有单独选过画质时用它。 */
     var rdpDefaultQuality: String by Pref("rdp_quality", { if (it == "High") "High" else "Low" }, { it })
@@ -148,6 +155,7 @@ class Settings(private val store: KeyValueStore) {
         openMode = OpenMode.GLOBAL_DEFAULT
         uploadDir = UploadPaths.DEFAULT_DIR
         keyBar = KeyBarPreset.DEFAULT
+        terminalKeyboard = TerminalKeyboard.Panel
         rdpDefaultQuality = "Low"
         proxyType = ProxyType.None
         proxyHost = ""

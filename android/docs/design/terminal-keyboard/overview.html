@@ -1,0 +1,42 @@
+<!doctype html>
+<html lang="zh">
+<head>
+<meta charset="utf-8">
+<title>Farport · 终端键盘三方案并排（A / B / C）</title>
+<link rel="stylesheet" href="kb.css">
+<style>
+  body { width:1860px; height:1500px; overflow:hidden; font-family:var(--sans); }
+  body.dark { background:#1B1F24; color:#E6EDF3; }
+  body.light { background:#DDD9D2; color:#1C1A17; }
+  h1 { margin:0; padding:34px 60px 0; font-size:34px; font-weight:500; }
+  h1 small { font-size:20px; font-weight:400; opacity:.7; margin-left:14px; }
+  .rowp { display:flex; gap:60px; padding:26px 60px 0; }
+  .col .host { border-radius:18px; box-shadow:0 0 0 3px rgba(128,128,128,.45), 0 14px 40px rgba(0,0,0,.35); }
+  .col h2 { margin:18px 0 4px; font-size:24px; font-weight:500; }
+  .col p { margin:0; font-size:18px; line-height:26px; opacity:.78; width:540px; }
+</style>
+</head>
+<body>
+<!-- 三个方案同一比例并排（每屏 540 × 1200，是真机图的一半）。参数：?theme=dark|light -->
+<h1>Farport 终端键盘 · 三个方案<small>同一终端内容、同一比例；键盘高度的差别就是终端多出来的行数</small></h1>
+<div class="rowp" id="row"></div>
+<script src="kb.js"></script>
+<script>
+  const theme = new URLSearchParams(location.search).get('theme') || 'dark';
+  document.body.className = theme;
+  const INFO = {
+    A: ['方案 A｜全键盘 + 两条工具行', '键盘 361dp（屏高 39.5%），终端剩 25 行。数字行常驻，所有键一眼可见。'],
+    B: ['方案 B｜终端紧凑型', '键盘 210dp（23.0%），终端剩 34 行。右侧竖排修饰键 + 滑动摇杆，偏单手。'],
+    C: ['方案 C｜全键盘 + 可翻页符号行（推荐）', '键盘 316dp（34.6%），终端剩 27 行。符号一下到位，功能行与字母十列对齐。'],
+  };
+  for (const s of ['A', 'B', 'C']) {
+    const col = document.createElement('div'); col.className = 'col';
+    const host = document.createElement('div'); host.className = 'host';
+    col.appendChild(host);
+    col.insertAdjacentHTML('beforeend', `<h2>${INFO[s][0]}</h2><p>${INFO[s][1]}</p>`);
+    document.getElementById('row').appendChild(col);
+    FarportKb.phone(host, { scheme: s, theme, scale: 1.3125 });
+  }
+</script>
+</body>
+</html>

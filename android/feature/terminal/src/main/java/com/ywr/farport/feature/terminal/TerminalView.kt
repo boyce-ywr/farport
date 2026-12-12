@@ -137,6 +137,11 @@ fun TerminalView(
     onFontSize: ((Float) -> Unit)? = null,
     /** 选区浮层（复制 / 全选 / 粘贴 / 分享）；null = 只有高亮和手柄，不出浮层。 */
     selectionActions: SelectionActions? = null,
+    /**
+     * 这块终端收不收系统输入法。false（应用内的终端键盘面板在用）：不建输入连接、点按不弹键盘、已经弹着的收起来——
+     * 面板与系统键盘互斥。硬件键盘不受影响（按键事件走 onPreviewKeyEvent，不经过输入法）。
+     */
+    softKeyboard: Boolean = true,
 ) {
     val density = LocalDensity.current
     val resolver = LocalFontFamilyResolver.current
@@ -203,6 +208,12 @@ fun TerminalView(
     // 系统返回（手势导航 / Android 16 起不再发 KEYCODE_BACK 的那条路）：选择态里先退出选择态
     BackHandler(enabled = state.selection != null) { state.selection = null }
 
+    val softKeyboardNow by rememberUpdatedState(softKeyboard)
+    // 切到面板：把系统键盘收起来（输入连接随下面的 terminalTextInput 一起拆掉）
+    LaunchedEffect(softKeyboard) {
+        if (!softKeyboard) view.context.getSystemService(InputMethodManager::class.java)?.hideSoftInputFromWindow(view.windowToken, 0)
+    }
+
     DisposableEffect(controller, input, renderer) {
         controller.onScreenUpdate = { scrolled ->
             if (state.scrollPx > 0f && scrolled > 0) {
@@ -222,7 +233,7 @@ fun TerminalView(
         }
         state.requestKeyboard = {
             focusRequester.requestFocus()
-            view.post {
+            if (softKeyboardNow) view.post {
                 view.context.getSystemService(InputMethodManager::class.java)?.showSoftInput(view, 0)
             }
         }
@@ -349,7 +360,7 @@ fun TerminalView(
                     else -> false
                 }
             }
-            .terminalTextInput(input)
+            .then(if (softKeyboard) Modifier.terminalTextInput(input) else Modifier)
             .focusRequester(focusRequester)
             .focusable()
             // 排在 scrollable 前面、看 Initial 这一趟：比滚动 / 点按 / 长按都先看到事件。判成捏合后把事件吃掉，那三个就都停手

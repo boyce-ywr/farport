@@ -35,6 +35,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
+import com.ywr.farport.core.keyboard.PathTextField
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -280,7 +281,8 @@ fun SettingsScreen(
                 var path by rememberSaveable { mutableStateOf(settings.localShell) }
                 val usable = remember(path) { path.startsWith("/") && File(path).let { it.isFile && it.canExecute() } }
                 SettingBlock(tx(R.string.settings_shell), tx(R.string.settings_shell_detail)) {
-                    OutlinedTextField(
+                    // 路径：用终端键盘面板（/ ~ . - _ 一下到位），不弹系统键盘
+                    PathTextField(
                         value = path,
                         onValueChange = {
                             path = it.trim()
@@ -288,7 +290,6 @@ fun SettingsScreen(
                             if (path.startsWith("/") && File(path).let { f -> f.isFile && f.canExecute() }) settings.localShell = path
                         },
                         label = { Text(tx(R.string.shell_path_label)) },
-                        singleLine = true,
                         isError = !usable,
                         textStyle = MaterialTheme.typography.bodyMedium.copy(fontFamily = MonoFamily),
                         modifier = Modifier.fillMaxWidth().padding(top = 6.dp),
@@ -312,13 +313,12 @@ fun SettingsScreen(
             }
             SettingItem.UploadDir -> SettingBlock(tx(R.string.settings_upload_dir), tx(R.string.settings_upload_dir_detail)) {
                 var dir by rememberSaveable { mutableStateOf(settings.uploadDir) }
-                OutlinedTextField(
+                PathTextField(
                     value = dir,
                     onValueChange = {
                         dir = it
                         if (it.isNotBlank()) settings.uploadDir = it
                     },
-                    singleLine = true,
                     textStyle = MaterialTheme.typography.bodyMedium.copy(fontFamily = MonoFamily),
                     modifier = Modifier.fillMaxWidth().padding(top = 6.dp),
                 )

@@ -73,6 +73,8 @@ import com.ywr.farport.data.Protocol
 import com.ywr.farport.data.ThemeMode
 import com.ywr.farport.feature.files.FileTab
 import com.ywr.farport.feature.files.StorageAccess
+import com.ywr.farport.core.keyboard.KbColors
+import com.ywr.farport.core.keyboard.PanelHostBox
 import com.ywr.farport.feature.files.inAppTextMenu
 import com.ywr.farport.feature.remote.RemoteChrome
 import com.ywr.farport.feature.remote.RemoteScreen
@@ -198,7 +200,8 @@ class MainActivity : ComponentActivity() {
                     modifier = Modifier.fillMaxSize(),
                     color = MaterialTheme.colorScheme.background,
                 ) {
-                    FarportRoot(app, onRecreate = ::recreate)
+                    // 路径类输入框（设置里的目录、shell 路径）拿到焦点时，终端键盘面板出现在屏幕底部
+                    PanelHostBox(Modifier.fillMaxSize()) { FarportRoot(app, onRecreate = ::recreate) }
                 }
             }
         }
@@ -211,6 +214,9 @@ class MainActivity : ComponentActivity() {
     private fun applySystemBars(dark: Boolean, mode: ThemeMode) {
         val style = if (dark) SystemBarStyle.dark(Color.TRANSPARENT) else SystemBarStyle.light(Color.TRANSPARENT, Color.TRANSPARENT)
         enableEdgeToEdge(statusBarStyle = style, navigationBarStyle = style)
+        // 三键导航下系统会给透明的导航条垫一层对比度遮罩（浅色主题里是一片发白的底）。应用自己的内容从不伸到导航条后面，
+        // 那里画的就是页面 / 键盘面板的底色，用不着遮罩；关掉后浅色主题的导航条才与终端键盘面板同色（深色本来就没有）
+        if (Build.VERSION.SDK_INT >= 29) window.isNavigationBarContrastEnforced = false
         if (Build.VERSION.SDK_INT >= 31) {
             val night = when (mode) {
                 ThemeMode.System -> UiModeManager.MODE_NIGHT_AUTO
@@ -988,6 +994,9 @@ private fun FarportRoot(app: FarportApp, onRecreate: () -> Unit) {
                                 fontSizeSp = app.settings.fontSizeSp,
                                 onFontSize = { app.settings.fontSizeSp = it },
                                 keyBar = app.settings.keyBar,
+                                keyboard = app.settings.terminalKeyboard,
+                                onKeyboard = { app.settings.terminalKeyboard = it },
+                                keyColors = KbColors.of(extras.isDark),
                                 onAttach = attach.takeIf { sshHost != null },
                                 onPasteImage = if (sshHost != null) { uri -> upload(AttachSources.clipboard(context, uri)) } else null,
                                 overlay = { UploadOverlay(uploads) },
