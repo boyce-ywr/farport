@@ -43,7 +43,7 @@ dependencies {
     // 读屏语义的真机测试（靶机上没有 TalkBack，用 Compose 的测试规则直接触发语义动作）；只进测试 APK
     androidTestImplementation(composeBom)
     androidTestImplementation("androidx.compose.ui:ui-test-junit4")
-    debugImplementation("androidx.compose.ui:ui-test-manifest")
+    androidTestImplementation("androidx.compose.ui:ui-test-manifest")
     androidTestImplementation("androidx.test:runner:1.6.2")
     androidTestImplementation("androidx.test.ext:junit:1.2.1")
 }
