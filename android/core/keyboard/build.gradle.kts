@@ -29,6 +29,8 @@ dependencies {
     implementation("androidx.compose.ui:ui")
     implementation("androidx.compose.foundation:foundation")
     implementation("androidx.compose.material3:material3")
+    // 屏幕级面板出现时的系统返回（BackHandler）；App 与两个 feature 模块已经在用，不是新依赖
+    implementation("androidx.activity:activity-compose:1.13.0")
 
     testImplementation(project(":testing"))
     testImplementation("junit:junit:4.13.2")

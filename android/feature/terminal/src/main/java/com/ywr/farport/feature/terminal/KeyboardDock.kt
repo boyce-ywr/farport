@@ -40,10 +40,4 @@ object KeyboardDock {
         if (rows.isEmpty()) return listOf(listOf(BarKey(KeyAction.Keyboard)))
         return rows.dropLast(1) + listOf(rows.last() + BarKey(KeyAction.Keyboard))
     }
-
-    /**
-     * Paste 键能不能用：剪贴板里有东西才行。只看「有没有」和类型数，不读内容——
-     * 读内容会让系统弹「已从剪贴板粘贴」的提示，画一个键不该有这种副作用。
-     */
-    fun pasteEnabled(hasClip: Boolean, mimeTypes: Int): Boolean = hasClip && mimeTypes > 0
 }

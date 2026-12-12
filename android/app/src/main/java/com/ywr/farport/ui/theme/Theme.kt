@@ -18,6 +18,9 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.sp
+import com.ywr.farport.core.keyboard.KbColors
+import com.ywr.farport.core.keyboard.KbStyle
+import com.ywr.farport.core.keyboard.LocalKbStyle
 import com.ywr.farport.feature.files.FilesColors
 import com.ywr.farport.feature.files.FilesStyle
 import com.ywr.farport.feature.files.LocalFilesStyle
@@ -204,7 +207,9 @@ fun FarportTheme(
 ) {
     val extras = if (darkTheme) WpExtras(TermDark, ChromeDark, true) else WpExtras(TermLight, ChromeLight, false)
     val files = FilesStyle(if (darkTheme) FilesDark else FilesLight, MonoFamily)
-    CompositionLocalProvider(LocalWpExtras provides extras, LocalFilesStyle provides files) {
+    // 终端键盘面板（终端页、路径类输入框共用）的取色与字体
+    val keyboard = KbStyle(KbColors.of(darkTheme), MonoFamily)
+    CompositionLocalProvider(LocalWpExtras provides extras, LocalFilesStyle provides files, LocalKbStyle provides keyboard) {
         MaterialTheme(
             colorScheme = if (darkTheme) WpDark else WpLight,
             typography = WpTypography,

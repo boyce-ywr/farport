@@ -49,7 +49,6 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
@@ -67,6 +66,7 @@ import com.ywr.farport.core.keyboard.KbColors
 import com.ywr.farport.core.keyboard.KeySink
 import com.ywr.farport.core.keyboard.KeyboardPanel
 import com.ywr.farport.core.keyboard.PanelOptions
+import com.ywr.farport.core.keyboard.rememberPasteEnabled
 import com.ywr.farport.core.session.SessionState
 import kotlinx.coroutines.delay
 
@@ -176,19 +176,8 @@ fun TerminalScreen(
         item.coerceToText(context)?.toString()?.takeIf { it.isNotEmpty() }?.let(input::paste)
     }
 
-    // Paste 键：剪贴板为空时禁用。剪贴板变了、窗口重新拿到焦点（从别的应用复制完回来）都重新看一眼
-    var clipChanges by remember { mutableIntStateOf(0) }
-    DisposableEffect(clipboard) {
-        val listener = ClipboardManager.OnPrimaryClipChangedListener { clipChanges++ }
-        clipboard?.addPrimaryClipChangedListener(listener)
-        onDispose { clipboard?.removePrimaryClipChangedListener(listener) }
-    }
-    val windowFocused = LocalWindowInfo.current.isWindowFocused
-    val pasteEnabled = remember(clipChanges, windowFocused) {
-        runCatching {
-            KeyboardDock.pasteEnabled(clipboard?.hasPrimaryClip() == true, clipboard?.primaryClipDescription?.mimeTypeCount ?: 0)
-        }.getOrDefault(false)
-    }
+    // Paste 键：剪贴板为空时禁用（剪贴板变了、从别的应用复制完回来都重新看一眼；只看有没有，不读内容）
+    val pasteEnabled = rememberPasteEnabled()
 
     // 选区浮层上的「复制」「分享」。文字是过 Binder 交出去的，上限 1 MB 左右：全选了几万行 scrollback 时系统会抛异常，
     // 接住、说一声，不能让它把应用带崩

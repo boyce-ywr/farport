@@ -74,6 +74,7 @@ import com.ywr.farport.data.ThemeMode
 import com.ywr.farport.feature.files.FileTab
 import com.ywr.farport.feature.files.StorageAccess
 import com.ywr.farport.core.keyboard.KbColors
+import com.ywr.farport.core.keyboard.PanelHostBox
 import com.ywr.farport.feature.files.inAppTextMenu
 import com.ywr.farport.feature.remote.RemoteChrome
 import com.ywr.farport.feature.remote.RemoteScreen
@@ -199,7 +200,8 @@ class MainActivity : ComponentActivity() {
                     modifier = Modifier.fillMaxSize(),
                     color = MaterialTheme.colorScheme.background,
                 ) {
-                    FarportRoot(app, onRecreate = ::recreate)
+                    // 路径类输入框（设置里的目录、shell 路径）拿到焦点时，终端键盘面板出现在屏幕底部
+                    PanelHostBox(Modifier.fillMaxSize()) { FarportRoot(app, onRecreate = ::recreate) }
                 }
             }
         }

@@ -42,6 +42,8 @@ tasks.withType<Test>().configureEach {
 
 dependencies {
     api(project(":core:files"))
+    // 文件名 / 路径输入框复用终端键盘面板
+    implementation(project(":core:keyboard"))
 
     val composeBom = platform("androidx.compose:compose-bom:2026.09.00")
     implementation(composeBom)

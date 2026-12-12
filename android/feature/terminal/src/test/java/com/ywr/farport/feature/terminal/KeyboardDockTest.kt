@@ -37,10 +37,4 @@ class KeyboardDockTest {
         assertEquals(listOf(KeyAction.Up, KeyAction.Down, KeyAction.Keyboard), fixed[1].map { it.action })
         assertEquals(listOf(listOf(BarKey(KeyAction.Keyboard))), KeyboardDock.withKeyboardKey(emptyList()))
     }
-
-    @Test fun `剪贴板为空时 Paste 禁用；有内容（文字或图片）才可用`() {
-        assertFalse(KeyboardDock.pasteEnabled(hasClip = false, mimeTypes = 0))
-        assertFalse(KeyboardDock.pasteEnabled(hasClip = true, mimeTypes = 0))
-        assertTrue(KeyboardDock.pasteEnabled(hasClip = true, mimeTypes = 1))
-    }
 }
