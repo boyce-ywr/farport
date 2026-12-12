@@ -624,6 +624,14 @@
     <string name="settings_upload_dir">附件上传目录</string>
     <string name="settings_upload_dir_detail">终端里的附件（回形针、粘贴的图片）经会话自己的 SSH 连接传到远端这个目录。~ 是登录目录。</string>
     <string name="settings_section_keybar">快捷键盘</string>
+    <string name="settings_keyboard">终端键盘</string>
+    <string name="settings_keyboard_detail">点一下终端或顶栏的键盘按钮打开键盘时用哪一种。键盘上的 ⌨ 会切到另一种并记在这里；路径输入框跟着用同一种。</string>
+    <string name="keyboard_panel">内置键盘</string>
+    <string name="keyboard_system">系统键盘</string>
+    <string name="settings_keyboard_ask">打开键盘时询问</string>
+    <string name="settings_keyboard_ask_never">已选「不再问」，直接用上面这一种。打开这个开关，下次打开键盘时再问一次。</string>
+    <string name="settings_keyboard_ask_first">下次打开键盘时会问一次用哪种。</string>
+    <string name="settings_keyboard_ask_always">每次打开键盘都问用哪种。</string>
     <string name="settings_key_rows">排数</string>
     <string name="settings_key_rows_detail">软键盘上方的快捷键：一排横滑，或像键盘一样排两排。</string>
     <string name="key_rows_one">一排</string>

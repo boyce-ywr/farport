@@ -62,6 +62,8 @@ import com.ywr.farport.core.base.copyText
 import com.ywr.farport.feature.files.Selectable
 import com.ywr.farport.feature.remote.PredictiveScroll
 import com.ywr.farport.feature.remote.ScrollSpeed
+import com.ywr.farport.feature.terminal.KeyboardAsk
+import com.ywr.farport.feature.terminal.TerminalKeyboard
 import com.ywr.farport.feature.terminal.steppedFontSp
 import com.ywr.farport.ui.settings.SettingItem
 import com.ywr.farport.core.mux.OpenMode
@@ -328,6 +330,25 @@ fun SettingsScreen(
                         settings.uploadDir = UploadPaths.DEFAULT_DIR
                     }
                 }
+            }
+            SettingItem.Keyboard -> SettingBlock(tx(R.string.settings_keyboard), tx(R.string.settings_keyboard_detail)) {
+                ChoiceRow(
+                    listOf(TerminalKeyboard.Panel to tx(R.string.keyboard_panel), TerminalKeyboard.System to tx(R.string.keyboard_system)),
+                    settings.terminalKeyboard,
+                ) { settings.terminalKeyboard = it }
+                // 选择条上勾过「不再问」之后这里是关着的：打开 = 重置，下次打开键盘时再问一次
+                val ask = settings.keyboardAsk
+                InlineSwitch(
+                    tx(R.string.settings_keyboard_ask),
+                    tx(
+                        when (ask) {
+                            KeyboardAsk.Never -> R.string.settings_keyboard_ask_never
+                            KeyboardAsk.Always -> R.string.settings_keyboard_ask_always
+                            KeyboardAsk.First -> R.string.settings_keyboard_ask_first
+                        },
+                    ),
+                    ask != KeyboardAsk.Never,
+                ) { settings.keyboardAsk = if (it) KeyboardAsk.First else KeyboardAsk.Never }
             }
             SettingItem.KeyRows -> SettingBlock(tx(R.string.settings_key_rows), tx(R.string.settings_key_rows_detail)) {
                 ChoiceRow(listOf(1 to tx(R.string.key_rows_one), 2 to tx(R.string.key_rows_two)), settings.keyBar.rows) {

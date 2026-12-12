@@ -37,13 +37,14 @@ class SettingsCatalogTest {
         assertEquals("枚举里的每一项都画出来了", SettingItem.entries.toSet(), shown.toSet())
     }
 
-    @Test fun `提升为一级页之后，原有分区里的项目与顺序原样不动（只多了快捷键盘一区与上传目录）`() {
+    @Test fun `提升为一级页之后，原有分区里的项目与顺序原样不动（只多了快捷键盘一区、上传目录、终端键盘）`() {
         // 设置从「⋯」菜单挪到底栏（进入方式变了、内容不变）：这张表是挪之前（v1.5.1）的清单，
-        // 加上 owner 要求的「快捷键盘」分区与终端区末尾的「附件上传目录」；名字就是设置页 LazyColumn 的 key
+        // 加上 owner 要求的「快捷键盘」分区与终端区末尾的「附件上传目录」，以及快捷键盘区开头的「终端键盘」
+        // （内置 / 系统、打开时问不问——v1.6.0 真机反馈后加的）；名字就是设置页 LazyColumn 的 key
         val before = listOf(
             "Appearance" to listOf("Theme", "Language"),
             "Terminal" to listOf("Font", "FontSize", "Scrollback", "LocalShell", "OpenMode", "UploadDir"),
-            "KeyBar" to listOf("KeyRows", "KeyLayout"),
+            "KeyBar" to listOf("Keyboard", "KeyRows", "KeyLayout"),
             "Remote" to listOf("RdpQuality", "AutoQuality", "FrameRate", "PointerMode", "Landscape", "RdpComponent"),
             "Network" to listOf("Proxy", "JumpHosts", "Permissions"),
             "Backup" to listOf("ExportHosts", "Logs", "ClearCredentials", "ResetSettings"),
@@ -60,7 +61,7 @@ class SettingsCatalogTest {
         assertTrue(SettingItem.Proxy in of(SettingsSection.Network))
         assertTrue(SettingItem.RdpComponent in of(SettingsSection.Remote))
         assertTrue(SettingItem.Logs in of(SettingsSection.Backup))
-        assertEquals(listOf(SettingItem.KeyRows, SettingItem.KeyLayout), of(SettingsSection.KeyBar))
+        assertEquals(listOf(SettingItem.Keyboard, SettingItem.KeyRows, SettingItem.KeyLayout), of(SettingsSection.KeyBar))
         assertTrue(SettingItem.UploadDir in of(SettingsSection.Terminal))
     }
 
