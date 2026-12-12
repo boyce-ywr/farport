@@ -1,5 +1,6 @@
 package com.ywr.farport.core.keyboard
 
+import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -30,8 +31,12 @@ interface KeySink {
     fun ime()
 }
 
-/** 面板上随外界变化的那几样：哪些键置灰、Newline 的长按菜单。 */
-class PanelOptions(
+/**
+ * 面板上随外界变化的那几样：哪些键置灰、Newline 的长按菜单。
+ * 值相等就算没变（宿主每次重组都会新建一个，内容一样时面板里的读屏节点不用跟着重组）。
+ */
+@Immutable
+data class PanelOptions(
     /** 剪贴板里有东西。 */
     val pasteEnabled: Boolean = true,
     /** 有选区可复制。 */
