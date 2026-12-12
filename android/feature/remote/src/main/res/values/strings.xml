@@ -30,6 +30,8 @@
     <string name="remote_high_quality_gives_a_higher_frame">High quality gives a higher frame rate, but roughly doubles memory and data usage; when memory is tight the system may kill the app.</string>
     <string name="remote_changing_quality_reconnects_once">Changing quality reconnects once.</string>
     <string name="remote_close">Close</string>
+    <string name="remote_copy_error">Copy error</string>
+    <string name="remote_copy_stats">Copy stats</string>
     <string name="remote_hint_vnc_lossless">" (ZRLE, 32-bit; sharpest, most data)"</string>
     <string name="remote_hint_vnc_high">" (Tight + JPEG quality 8)"</string>
     <string name="remote_hint_vnc_medium">" (Tight + JPEG quality 6)"</string>

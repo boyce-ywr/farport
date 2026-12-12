@@ -1,5 +1,7 @@
 package com.ywr.farport.feature.remote
 
+import com.ywr.farport.core.base.ClipText
+import com.ywr.farport.core.base.copyText
 import com.ywr.farport.core.base.fmt
 import com.ywr.farport.core.base.tx
 
@@ -26,6 +28,8 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.contextmenu.data.TextContextMenuKeys
+import androidx.compose.foundation.text.contextmenu.modifier.filterTextContextMenuComponents
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
@@ -50,6 +54,7 @@ import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
@@ -281,19 +286,30 @@ internal fun FailureCard(
     onOpenRdpSettings: (() -> Unit)?,
     onClose: () -> Unit,
     art: @Composable () -> Unit = {},
+    /** 是哪条连接（协议 + 名字）：「复制报错」会带上。 */
+    where: String,
     modifier: Modifier,
 ) {
+    val context = LocalContext.current
     StatusCard(modifier) {
         Column(verticalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.widthIn(min = 240.dp, max = 380.dp)) {
             Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) { art() }
-            Text(f.kind.title, color = chrome.error, style = MaterialTheme.typography.bodyLarge)
-            Text(f.reason, color = MaterialTheme.colorScheme.onSurface, style = MaterialTheme.typography.bodyMedium)
-            Text(tx(R.string.remote_next_step, f.kind.nextStep), color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
+            // 报错原文可以长按选中；右下还有一个「复制报错」一次拿全（原因 + 是哪条连接 + 版本环境）
+            Selectable {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(f.kind.title, color = chrome.error, style = MaterialTheme.typography.bodyLarge)
+                    Text(f.reason, color = MaterialTheme.colorScheme.onSurface, style = MaterialTheme.typography.bodyMedium)
+                    Text(tx(R.string.remote_next_step, f.kind.nextStep), color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
+                }
+            }
             Row(Modifier.horizontalScroll(rememberScrollState())) {
                 if (onOpenRdpSettings != null) Action(tx(R.string.remote_import_rdp_component), emphasized = true, onClick = onOpenRdpSettings)
                 if (f.kind != FailureKind.MissingComponent && f.kind != FailureKind.OutdatedComponent) Action(tx(R.string.remote_retry), emphasized = true, onClick = onRetry)
                 if (onEdit != null) Action(tx(R.string.remote_edit_connection), onClick = onEdit)
                 Action(tx(R.string.remote_close_session), onClick = onClose)
+                Action(tx(R.string.remote_copy_error)) {
+                    context.copyText("error", ClipText.errorReport(f.kind.title, f.reason, where), tx(R.string.remote_copied))
+                }
             }
         }
     }
@@ -335,7 +351,18 @@ internal fun BannerBar(b: Banner, chrome: RemoteChrome, onReconnect: () -> Unit,
 
 @Composable
 internal fun StatsOverlay(live: LiveStats?, desktop: RemoteDesktop, fontFamily: FontFamily, modifier: Modifier) {
-    val text = if (live == null) tx(R.string.remote_stats_waiting) else buildString {
+    val text = statsText(live, desktop)
+    Text(
+        text,
+        modifier.clip(RoundedCornerShape(8.dp)).background(Color(0xB0000000)).padding(horizontal = 8.dp, vertical = 6.dp),
+        style = MaterialTheme.typography.bodySmall.copy(fontFamily = fontFamily),
+        color = Color(0xFFE6EDF3),
+    )
+}
+
+/** 统计浮层上的那几行字（「更多 › 复制统计」复制的也是它）。 */
+internal fun statsText(live: LiveStats?, desktop: RemoteDesktop): String =
+    if (live == null) tx(R.string.remote_stats_waiting) else buildString {
         append(tx(R.string.remote_stats_line1, live.fps, live.updatesPerSecond))
         append("\nRTT ").append(live.rttMs?.let { "$it ms" + if (desktop.protocolLabel == "RDP") "≈" else "" } ?: "—")
         append(" · ").append(live.kilobytesPerSecond?.let { if (it >= 1024) fmt("%.1f MB/s", it / 1024) else fmt("%.0f KB/s", it) } ?: "— KB/s")
@@ -351,13 +378,6 @@ internal fun StatsOverlay(live: LiveStats?, desktop: RemoteDesktop, fontFamily: 
             },
         )
     }
-    Text(
-        text,
-        modifier.clip(RoundedCornerShape(8.dp)).background(Color(0xB0000000)).padding(horizontal = 8.dp, vertical = 6.dp),
-        style = MaterialTheme.typography.bodySmall.copy(fontFamily = fontFamily),
-        color = Color(0xFFE6EDF3),
-    )
-}
 
 // ───────────────────────── 软键盘上方的实体键行 ─────────────────────────
 
@@ -540,6 +560,8 @@ internal fun MoreDialog(
     onMonitor: () -> Unit,
     onFiles: () -> Unit,
     onRefresh: () -> Unit,
+    /** 把当前的连接信息 + 统计数值复制出去（报问题时用）；没连上时为 null。 */
+    onCopyStats: (() -> Unit)?,
     onDismiss: () -> Unit,
 ) {
     AlertDialog(
@@ -553,6 +575,8 @@ internal fun MoreDialog(
                     Action(tx(R.string.remote_extra_key_row), onClick = onExtraKeys)
                 }
                 ToggleRow(tx(R.string.remote_stats_overlay), tx(R.string.remote_stats_overlay_detail), statsOn, onStats)
+                // 浮层不拦触摸（要把手势留给远端桌面），没法长按选中：开着的时候在这里一键复制
+                if (statsOn && onCopyStats != null) Action(tx(R.string.remote_copy_stats), onClick = onCopyStats)
                 ToggleRow(tx(R.string.remote_immersive), tx(R.string.remote_immersive_detail), landscape, onLandscape)
                 ToggleRow(
                     tx(R.string.remote_keymap),
@@ -658,7 +682,7 @@ internal fun ClipboardDialog(
                 Text(tx(R.string.remote_last_copied_on_the_remote_side), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 Surface(shape = RoundedCornerShape(8.dp), color = MaterialTheme.colorScheme.surfaceVariant) {
                     Box(Modifier.fillMaxWidth().height(96.dp).verticalScroll(rememberScrollState()).padding(8.dp)) {
-                        SelectionContainer {
+                        Selectable {
                             Text(
                                 remoteText ?: tx(R.string.remote_nothing_yet),
                                 style = MaterialTheme.typography.bodySmall.copy(fontFamily = fontFamily),
@@ -676,6 +700,18 @@ internal fun ClipboardDialog(
                 TextButton(onDismiss) { Text(tx(R.string.remote_close)) }
             }
         },
+    )
+}
+
+/**
+ * 长按可以选中这块文字，浮层只有 复制 / 全选——不出现系统的「智能文本操作」（把日期、网址、电话交给别的应用）。
+ * 和 `:feature:files` 的 `Selectable` 是同一个口径；这个模块不依赖它，所以这里自己带一份。
+ */
+@Composable
+internal fun Selectable(content: @Composable () -> Unit) {
+    SelectionContainer(
+        Modifier.filterTextContextMenuComponents { it.key == TextContextMenuKeys.CopyKey || it.key == TextContextMenuKeys.SelectAllKey },
+        content = content,
     )
 }
 
