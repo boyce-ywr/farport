@@ -38,7 +38,8 @@ M4 之后：剪贴板贴图、音频重定向、驱动器映射、多显示器�
 
 ## 当前版本
 
-**v1.0.0**（versionCode 100）—— M1–M4 与远控体验 v2、WoL 全部合入 `master`，release APK 约 5.2 MB（红线 15 MB）。
+**v1.6.0**（versionCode 160）—— 终端键盘面板（方案 C）、终端选中手柄与复制浮层、全场可复制性、复制路径 / cd 命令；release APK 7,510,878 B（约 7.2 MiB，红线 15 MB）。
+各版本的改动见 [CHANGELOG.md](CHANGELOG.md)，安装包在 [GitHub Releases](https://github.com/boyce-ywr/farport/releases/tag/android-v1.6.0)（`farport-1.6.0-release.apk`）。
 仍未验证/待办见 [docs/m5-backlog.md](docs/m5-backlog.md)（真机项、真实 Windows 的 RDP、协议覆盖与 M5 功能）。
 
 ## 里程碑
@@ -64,6 +65,7 @@ M4 打磨（设置、引导、国际化、日志、代理、无障碍）见 [doc
 远控体验 v2（连接流程、自适应画质、触摸板手感、会话内界面、断线重连）见 [docs/ux-remote.md](docs/ux-remote.md)。
 远程开机（Wake-on-LAN，本机广播 / 经 SSH 主机中继、等待开机状态机）见 [docs/wol.md](docs/wol.md)。
 文件管理的「复制路径 / 复制为 cd 命令 / 在终端中插入路径」与引号规则见 [docs/copy-path.md](docs/copy-path.md)。
+终端键盘面板（方案 C）见 [docs/terminal-keyboard.md](docs/terminal-keyboard.md)，终端选择态（手柄 / 浮层）见 [docs/terminal-selection.md](docs/terminal-selection.md)，全场可复制性审计见 [docs/text-copy-audit.md](docs/text-copy-audit.md)。
 写涉及端口 / 连接的测试前先看 [docs/testing.md](docs/testing.md)（回环监听口会被别的进程探测）。
 
 工程约定、代理与依赖获取方式见 [AGENTS.md](AGENTS.md)；技术决策见 [DECISIONS.md](DECISIONS.md)；第三方代码见 [THIRD_PARTY.md](THIRD_PARTY.md)。
