@@ -261,13 +261,13 @@ fun TerminalScreen(
                 ChromeButton(tx(R.string.term_reconnect), emphasized = true) { controller.reconnect() }
             }
             if (onOpenFiles != null) {
-                ChromeButton(tx(R.string.term_files), description = tx(R.string.term_a11y_files), onClick = onOpenFiles)
+                ChromeButton(tx(R.string.term_files), description = tx(R.string.term_a11y_files), compact = true, onClick = onOpenFiles)
             }
             if (onAttach != null) AttachButton(onAttach)
             KeyboardButton(keyboard)
             ChromeButton("A−", description = tx(R.string.term_a11y_font_smaller), compact = true) { setFontSize(steppedFontSp(fontSizeSp, -1)) }
             ChromeButton("A+", description = tx(R.string.term_a11y_font_larger), compact = true) { setFontSize(steppedFontSp(fontSizeSp, 1)) }
-            ChromeButton(tx(R.string.term_close), description = tx(R.string.term_a11y_close_session), onClick = onCloseSession)
+            ChromeButton(tx(R.string.term_close), description = tx(R.string.term_a11y_close_session), compact = true, onClick = onCloseSession)
         }
 
         Box(Modifier.weight(1f).fillMaxWidth()) {
@@ -573,7 +573,8 @@ private fun DisconnectedCard(
 
 /**
  * 状态条 / 卡片上的文字按钮：可点范围不小于 48dp；[description] 给读屏（「‹」「A−」这种符号要说人话）。
- * [compact]：状态条上只有一两个字符的按钮（‹ A− A+）宽 40dp、高仍是 48dp——多了键盘按钮之后给标题留地方。
+ * [compact]：状态条上的按钮最窄 40dp（‹ A− A+ 就是 40dp，两个汉字的「文件」「关闭」是 44dp）、高仍是 48dp——
+ * 多了一个 40dp 的键盘按钮之后，中文界面下 SSH 会话（有文件、回形针）的标题宽度和以前一样。
  */
 @Composable
 private fun ChromeButton(text: String, emphasized: Boolean = false, description: String? = null, compact: Boolean = false, onClick: () -> Unit) {
