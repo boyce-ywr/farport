@@ -1,0 +1,37 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="kb_a11y_panel">Terminal keyboard</string>
+    <string name="kb_a11y_strip_page">Symbol row, page %1$d of %2$d. Activate for the next page</string>
+    <string name="kb_a11y_capital">Capital %1$s</string>
+    <string name="kb_a11y_esc">Escape</string>
+    <string name="kb_a11y_tab">Tab</string>
+    <string name="kb_a11y_ctrl">Control</string>
+    <string name="kb_a11y_alt">Alt</string>
+    <string name="kb_a11y_shift">Shift</string>
+    <string name="kb_a11y_left">Left arrow</string>
+    <string name="kb_a11y_up">Up arrow</string>
+    <string name="kb_a11y_down">Down arrow</string>
+    <string name="kb_a11y_right">Right arrow</string>
+    <string name="kb_a11y_home">Home</string>
+    <string name="kb_a11y_end">End</string>
+    <string name="kb_a11y_pgup">Page up</string>
+    <string name="kb_a11y_pgdn">Page down</string>
+    <string name="kb_a11y_ins">Insert</string>
+    <string name="kb_a11y_del">Delete</string>
+    <string name="kb_a11y_backspace">Backspace</string>
+    <string name="kb_a11y_enter">Enter, submit</string>
+    <string name="kb_a11y_newline">Newline</string>
+    <string name="kb_a11y_space">Space</string>
+    <string name="kb_a11y_paste">Paste</string>
+    <string name="kb_a11y_copy">Copy selection</string>
+    <string name="kb_a11y_ime">Switch to system keyboard</string>
+    <string name="kb_a11y_symbols">Symbols and numbers</string>
+    <string name="kb_a11y_letters">Letters</string>
+    <string name="kb_a11y_ctrl_r">Control R, search history</string>
+    <string name="kb_a11y_mod_off">Off</string>
+    <string name="kb_a11y_mod_armed">On for the next key</string>
+    <string name="kb_a11y_mod_locked">Locked</string>
+    <string name="kb_a11y_insert">Insert %1$s</string>
+    <string name="kb_a11y_newline_mode">Newline mode: %1$s</string>
+    <string name="kb_a11y_use_panel">Switch to the terminal keyboard</string>
+</resources>
