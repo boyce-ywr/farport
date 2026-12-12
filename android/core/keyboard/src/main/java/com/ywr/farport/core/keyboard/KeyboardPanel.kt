@@ -4,7 +4,9 @@ import android.graphics.Paint
 import android.view.HapticFeedbackConstants
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.key
 import androidx.compose.runtime.remember
@@ -104,6 +106,8 @@ fun KeyboardPanel(
     val styles = remember(fontFamily, density) { KeyStyles(fontFamily, density) }
     val engine = remember(state) { PanelEngine(scope, state) }
     val shadowPaint = remember { Paint(Paint.ANTI_ALIAS_FLAG) }
+    // 面板贴着屏幕底：底色一直铺到导航条后面（规格：导航条与面板同色）。面板自己不占那块地方，只是往下多画一截
+    val navBar = WindowInsets.navigationBars.getBottom(density)
 
     BoxWithConstraints(modifier.fillMaxWidth()) {
         val width = maxWidth.value
@@ -161,7 +165,7 @@ fun KeyboardPanel(
                 }
                 .drawBehind {
                     engine.tick
-                    drawPanel(pages, state, options, engine, colors, styles, measurer, shadowPaint)
+                    drawPanel(pages, state, options, engine, colors, styles, measurer, shadowPaint, navBar)
                 },
         ) { measurables, constraints ->
             val d = this.density
@@ -222,10 +226,11 @@ private fun DrawScope.drawPanel(
     styles: KeyStyles,
     measurer: TextMeasurer,
     shadowPaint: Paint,
+    navBar: Int,
 ) {
     val layout = pages[state.page]
     val d = density
-    drawRect(colors.panel)
+    drawRect(colors.panel, size = Size(size.width, size.height + navBar))
     drawRect(colors.edge, size = Size(size.width, 1f * d))
 
     val shift = state.mods.shift.on
