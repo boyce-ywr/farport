@@ -83,12 +83,13 @@ internal fun NameDialog(
         if (problem == null) onConfirm(value.text)
     }
     // 文件名 / 文件夹名：用终端键盘面板（对话框底部），Enter = 确认；要打中文名时点输入框尾部的 ⌨ 切到系统键盘
-    val field = rememberPanelField(value, { value = it }, onDone = ::submit)
     PanelAlertDialog(
         onDismissRequest = onDismiss,
         title = { Text(title) },
         text = {
             Column {
+                // 必须在对话框里面建：面板的位置（PanelHost）是对话框这个窗口给的
+                val field = rememberPanelField(value, { value = it }, onDone = ::submit)
                 field.Host {
                     OutlinedTextField(
                         value = value,
