@@ -15,6 +15,7 @@
 | FreeRDP | RDP 协议栈（`libwaypoint-rdp.so` 的主体） | 3.34.2（GitHub tag 源码包，sha256 `257b0a89…d187`） | Apache-2.0 | `third_party/freerdp/build.sh` 交叉编译、静态链进 JNI so；release 默认随 APK 打包（arm64，压缩存放，D14），组件包导入只作覆盖（见 `third_party/freerdp/README.md`） |
 | OpenSSL | FreeRDP 的 TLS / NLA（含 legacy provider 里的 MD4/RC4，NTLM 要用） | 3.5.10 LTS（sha256 `809c7302…ca03`） | Apache-2.0 | 同上，只编静态 libssl/libcrypto，裁掉用不到的算法 |
 | JSON-java（org.json） | **只给 JVM 单测**：`:core:mux` 解析 herdr 的 JSON 用平台自带的 `org.json`，单测类路径上的 android.jar 只是桩，用它补上真实现 | `org.json:json:20240303` | Public Domain（JSON License 已于 2023 年改为公有领域） | `testImplementation`（`:core:mux`），**不进 APK** |
+| Compose UI Test（ui-test-junit4 / ui-test-manifest） | **只给设备端测试**：`:core:keyboard` 用它直接触发读屏语义动作，验证终端键盘面板的无障碍节点（靶机上没有 TalkBack） | `androidx.compose.ui:ui-test-junit4`、`ui-test-manifest`（版本随 compose-bom 2026.09.00） | Apache-2.0 | `androidTestImplementation` / `debugImplementation`（只进 `:core:keyboard` 的测试 APK，不进应用） |
 | AndroidX Core SplashScreen | 启动画面（M4；Android 12 以前也是同一套启动画面） | `androidx.core:core-splashscreen:1.0.1` | Apache-2.0 | 直接依赖（`:app`） |
 | PdfBox-Android（含 fontbox） | PDF 目录 / 文本层 / 字形坐标 / 全文搜索（渲染仍走平台 `PdfRenderer`） | `com.tom-roush:pdfbox-android:2.0.27.0`（阿里云 Nexus） | Apache-2.0 | 直接依赖（`:feature:files`）；**排除了传递依赖 BouncyCastle**（只用于证书加密 / 数字签名），可选的 JPEG2000 解码器也不引入，两者在 `feature/files/consumer-rules.pro` 里 `-dontwarn`；AAR 自带的 assets（字形表、AFM、CMap、LiberationSans）原样打包 |
 | JetBrains Mono | 终端等宽字体 | 待引入 | OFL-1.1 | 子集化后打包，保留许可证 |

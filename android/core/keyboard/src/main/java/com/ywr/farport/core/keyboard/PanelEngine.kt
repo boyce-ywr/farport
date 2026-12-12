@@ -32,7 +32,14 @@ internal class Badge(val slot: Slot, val label: String)
  * - 有备选的键、Newline：按住 300 ms 弹气泡，不抬手横滑选，松手才输入。
  * - 符号行：横滑翻页（跟手，松手吸附）；竖向先动了 12dp 就不算。
  */
-internal class PanelEngine(private val scope: CoroutineScope, val state: KeyboardState) {
+internal class PanelEngine(
+    private val scope: CoroutineScope,
+    val state: KeyboardState,
+    /** 单调时钟（毫秒）。 */
+    private val now: () -> Long = SystemClock::uptimeMillis,
+    /** 符号行松手后滑到位的动画：从第一个值到第二个值，每一帧回调一次。单测里换成一步到位的。 */
+    private val glide: suspend (Float, Float, (Float) -> Unit) -> Unit = { from, to, step -> animate(from, to) { v, _ -> step(v) } },
+) {
     lateinit var layout: PanelLayout
     var sink: KeySink? = null
     var options: PanelOptions = PanelOptions()
@@ -63,6 +70,7 @@ internal class PanelEngine(private val scope: CoroutineScope, val state: Keyboar
         var popup: Popup? = null
         var popupX = 0f
         var moved = false
+        var chord: Chord? = null
         var x = x0
         val velocity = VelocityTracker()
     }
@@ -72,8 +80,6 @@ internal class PanelEngine(private val scope: CoroutineScope, val state: Keyboar
     private var settleJob: Job? = null
 
     fun pressed(key: PanelKey): Boolean = touches.values.any { it.slot?.key === key && (it.mode == Mode.Press || it.mode == Mode.Repeat || it.mode == Mode.Popup) }
-
-    private fun now() = SystemClock.uptimeMillis()
 
     fun down(id: Long, x: Float, y: Float) {
         val s = sink ?: return
@@ -93,20 +99,16 @@ internal class PanelEngine(private val scope: CoroutineScope, val state: Keyboar
         haptic()
         when {
             key.kind == KeyKind.Mod -> key.mod?.let { state.mods.down(it, now()) }
+            // 符号行上会连发的键（第 3 页的 PgUp / PgDn / Del）：落指时还分不清是点它还是横滑翻页，
+            // 所以不在按下时发——抬手发一次，或者按住不动到了连发的起点再开始发
+            key.repeats && onStrip -> t.job = scope.launch {
+                delay(KeyTiming.REPEAT_DELAY_MS)
+                if (t.mode == Mode.Press) repeat(t, slot, s, firstNow = true)
+            }
             key.repeats -> {
+                t.job = scope.launch { repeat(t, slot, s, firstNow = false) }
                 t.mode = Mode.Repeat
-                val chord = state.fire(key, s, options, now())
-                t.job = scope.launch {
-                    var n = 1
-                    delay(KeyRepeat.fireAt(1))
-                    while (true) {
-                        state.fire(key, s, options, now(), chord)
-                        n++
-                        badge = Badge(slot, repeatLabel(key) + " ×" + n)
-                        tick++
-                        delay(KeyRepeat.fireAt(n) - KeyRepeat.fireAt(n - 1))
-                    }
-                }
+                t.chord = state.fire(key, s, options, now())
             }
             else -> {
                 if (key.previews) showPreview(slot)
@@ -121,6 +123,27 @@ internal class PanelEngine(private val scope: CoroutineScope, val state: Keyboar
             }
         }
         tick++
+    }
+
+    /** 连发循环。[firstNow]：进来先发一次（符号行上的键等到这时才发第一次），否则第一次已经在按下时发过了。 */
+    private suspend fun repeat(t: Touch, slot: Slot, s: KeySink, firstNow: Boolean) {
+        val key = slot.key
+        var n = 1
+        if (firstNow) {
+            t.mode = Mode.Repeat
+            t.chord = state.fire(key, s, options, now())
+            tick++
+            delay(KeyTiming.REPEAT_INTERVAL_MS)
+        } else {
+            delay(KeyRepeat.fireAt(1))
+        }
+        while (true) {
+            state.fire(key, s, options, now(), t.chord)
+            n++
+            badge = Badge(slot, repeatLabel(key) + " ×" + n)
+            tick++
+            delay(KeyTiming.REPEAT_INTERVAL_MS)
+        }
     }
 
     private fun showPreview(slot: Slot) {
@@ -254,7 +277,7 @@ internal class PanelEngine(private val scope: CoroutineScope, val state: Keyboar
         settleJob?.cancel()
         settleJob = scope.launch {
             try {
-                animate(stripDx, end) { v, _ -> stripDx = v }
+                glide(stripDx, end) { stripDx = it }
             } finally {
                 state.page = to
                 stripDx = 0f

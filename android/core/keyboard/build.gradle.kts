@@ -37,6 +37,8 @@ dependencies {
 
     testImplementation(project(":testing"))
     testImplementation("junit:junit:4.13.2")
+    // 触摸逻辑里的长按 / 连发定时器：单测里用虚拟时间走
+    testImplementation("org.jetbrains.kotlinx:kotlinx-coroutines-test:1.10.2")
 
     // 读屏语义的真机测试（靶机上没有 TalkBack，用 Compose 的测试规则直接触发语义动作）；只进测试 APK
     androidTestImplementation(composeBom)
