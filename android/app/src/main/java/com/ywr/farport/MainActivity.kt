@@ -214,6 +214,9 @@ class MainActivity : ComponentActivity() {
     private fun applySystemBars(dark: Boolean, mode: ThemeMode) {
         val style = if (dark) SystemBarStyle.dark(Color.TRANSPARENT) else SystemBarStyle.light(Color.TRANSPARENT, Color.TRANSPARENT)
         enableEdgeToEdge(statusBarStyle = style, navigationBarStyle = style)
+        // 三键导航下系统会给透明的导航条垫一层对比度遮罩（浅色主题里是一片发白的底）。应用自己的内容从不伸到导航条后面，
+        // 那里画的就是页面 / 键盘面板的底色，用不着遮罩；关掉后浅色主题的导航条才与终端键盘面板同色（深色本来就没有）
+        if (Build.VERSION.SDK_INT >= 29) window.isNavigationBarContrastEnforced = false
         if (Build.VERSION.SDK_INT >= 31) {
             val night = when (mode) {
                 ThemeMode.System -> UiModeManager.MODE_NIGHT_AUTO
