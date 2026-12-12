@@ -191,6 +191,29 @@ class TextDocument(
         return (pageIndex * PAGE_SEGMENTS + inPage).coerceAtMost((segmentCount - 1).coerceAtLeast(0))
     }
 
+    /**
+     * 文件开头的文字，最多 [maxChars] 个字符（给「复制全文」用）：按页读，被硬切的长行接回去，行与行之间是 `\n`。
+     * 返回文字，以及它是不是整篇（没被 [maxChars] 截断、索引也建完了）。阻塞 IO。
+     */
+    fun head(maxChars: Int): Pair<String, Boolean> {
+        val sb = StringBuilder()
+        val pages = synchronized(lock) { pageCount }
+        var first = true
+        for (p in 0 until pages) {
+            for (seg in page(p)) {
+                if (!first && !seg.continuation) sb.append('\n')
+                first = false
+                sb.append(seg.text)
+                if (sb.length > maxChars) {
+                    // 不把代理对切成两半
+                    val end = if (Character.isHighSurrogate(sb[maxChars - 1])) maxChars - 1 else maxChars
+                    return sb.substring(0, end) to false
+                }
+            }
+        }
+        return sb.toString() to indexComplete
+    }
+
     override fun close() = reader.close()
 
     companion object {
