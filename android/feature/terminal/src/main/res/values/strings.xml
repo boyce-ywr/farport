@@ -15,6 +15,10 @@
     <string name="term_reconnect">Reconnect</string>
     <string name="term_close">Close</string>
     <string name="term_paste">Paste</string>
+    <string name="term_select_all">Select all</string>
+    <string name="term_share">Share</string>
+    <string name="term_copied">Copied</string>
+    <string name="term_selection_too_large">Selection is too large. Select less and try again.</string>
     <string name="term_reconnecting">reconnecting…</string>
     <string name="term_a11y_back">Back</string>
     <string name="term_a11y_font_smaller">Decrease font size</string>

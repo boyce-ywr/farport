@@ -15,6 +15,10 @@
     <string name="term_reconnect">重连</string>
     <string name="term_close">关闭</string>
     <string name="term_paste">粘贴</string>
+    <string name="term_select_all">全选</string>
+    <string name="term_share">分享</string>
+    <string name="term_copied">已复制</string>
+    <string name="term_selection_too_large">选区太大，请缩小选区后再试</string>
     <string name="term_reconnecting">重新连接…</string>
     <string name="term_a11y_back">返回</string>
     <string name="term_a11y_font_smaller">减小字号</string>
