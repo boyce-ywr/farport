@@ -38,8 +38,8 @@ M4 之后：剪贴板贴图、音频重定向、驱动器映射、多显示器�
 
 ## 当前版本
 
-**v1.6.0**（versionCode 160）—— 终端键盘面板（方案 C）、终端选中手柄与复制浮层、全场可复制性、复制路径 / cd 命令；release APK 7,510,878 B（约 7.2 MiB，红线 15 MB）。
-各版本的改动见 [CHANGELOG.md](CHANGELOG.md)，安装包在 [GitHub Releases](https://github.com/boyce-ywr/farport/releases/tag/android-v1.6.0)（`farport-1.6.0-release.apk`）。
+**v1.6.1**（versionCode 161）—— 终端键盘可以打开 / 关闭，打开时选内置键盘还是系统键盘（[docs/keyboard-toggle.md](docs/keyboard-toggle.md)）；其余与 [v1.6.0](https://github.com/boyce-ywr/farport/releases/tag/android-v1.6.0) 相同。release APK 7,520,318 B（约 7.2 MiB，红线 15 MB）。
+各版本的改动见 [CHANGELOG.md](CHANGELOG.md)，安装包在 [GitHub Releases](https://github.com/boyce-ywr/farport/releases/tag/android-v1.6.1)（`farport-1.6.1-release.apk`）。
 仍未验证/待办见 [docs/m5-backlog.md](docs/m5-backlog.md)（真机项、真实 Windows 的 RDP、协议覆盖与 M5 功能）。
 
 ## 里程碑
