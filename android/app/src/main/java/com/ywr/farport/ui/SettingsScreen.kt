@@ -474,10 +474,10 @@ fun SettingsScreen(
                     // 贴进聊天 / 工单用：环境信息 + 最近一段日志（导出的 zip 才是完整的）
                     TextAction(tx(R.string.logs_copy)) {
                         scope.launch {
-                            val text = withContext(Dispatchers.IO) { runCatching { app.diagnostics.recentText() }.getOrNull() }
-                            val ok = text != null && context.copyText("farport logs", text)
-                            WpLog.event("app", "logs.copy", "chars" to text?.length, "ok" to ok)
-                            logNotice = if (ok) tx(R.string.logs_copied, fmt("%,d", text?.length ?: 0)) to false else tx(R.string.logs_copy_failed) to true
+                            val text = withContext(Dispatchers.IO) { runCatching { app.diagnostics.recentText() }.getOrDefault("") }
+                            val ok = text.isNotEmpty() && context.copyText("farport logs", text)
+                            WpLog.event("app", "logs.copy", "chars" to text.length, "ok" to ok)
+                            logNotice = if (ok) tx(R.string.logs_copied, fmt("%,d", text.length)) to false else tx(R.string.logs_copy_failed) to true
                         }
                     }
                     TextAction(tx(R.string.logs_clear)) {
