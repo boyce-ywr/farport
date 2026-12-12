@@ -118,8 +118,14 @@ class TerminalInput(private val controller: TerminalController) {
         onUserInput?.invoke()
     }
 
+    /**
+     * 粘贴。结尾的换行去掉：换行到了终端就是回车，剪贴板里的命令末尾常带一个，原样粘进去等于替用户按了回车。
+     * 粘贴只把字放到光标处，执行不执行由用户自己按。中间的换行不动（多行内容本来就是多行）。
+     */
     fun paste(text: String) {
-        controller.paste(text)
+        val body = text.trimEnd('\n', '\r')
+        if (body.isEmpty()) return
+        controller.paste(body)
         onUserInput?.invoke()
     }
 
