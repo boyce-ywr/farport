@@ -3,8 +3,10 @@ package com.ywr.farport.feature.terminal
 import com.ywr.farport.core.base.tx
 import android.content.ClipData
 import android.content.ClipboardManager
+import android.content.Intent
 import android.content.res.Configuration
 import android.net.Uri
+import android.os.Build
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
@@ -66,7 +68,7 @@ data class TerminalChromeColors(
 )
 
 /**
- * 一个会话的完整界面：顶部状态条（连接状态、延迟、复制/粘贴/重连）+ 终端 + 底部快捷键条。
+ * 一个会话的完整界面：顶部状态条（连接状态、延迟、重连）+ 终端（选中文字后的手柄与浮层在终端里）+ 底部快捷键条。
  */
 @Composable
 fun TerminalScreen(
@@ -119,18 +121,32 @@ fun TerminalScreen(
         }
     }
 
+    // 在终端上闪一下的回执（现在的字号、「已复制」、选区太大）
+    var hud by remember { mutableStateOf<String?>(null) }
+    var hudShown by remember { mutableIntStateOf(0) }
+    fun flash(text: String) {
+        hud = text
+        hudShown++
+    }
+    LaunchedEffect(hudShown) {
+        delay(HUD_MS)
+        hud = null
+    }
+
     // 字号只有这一个入口：A−/A+ 和双指捏合都走它，改的是 App 传进来的同一个设置项（立刻落盘）。
-    // 顺手在终端上闪一下现在的字号；已经在上 / 下界时值不变，也闪，说明到头了
-    var fontHud by remember { mutableStateOf<Float?>(null) }
-    var fontHudShown by remember { mutableIntStateOf(0) }
+    // 顺手闪一下现在的字号；已经在上 / 下界时值不变，也闪，说明到头了
     fun setFontSize(sp: Float) {
         if (sp != fontSizeSp) onFontSize(sp)
-        fontHud = sp
-        fontHudShown++
-    }
-    LaunchedEffect(fontHudShown) {
-        delay(FONT_HUD_MS)
-        fontHud = null
+        flash(
+            tx(
+                when {
+                    sp <= MIN_FONT_SP -> R.string.term_font_size_min
+                    sp >= MAX_FONT_SP -> R.string.term_font_size_max
+                    else -> R.string.term_font_size
+                },
+                sp.toInt(),
+            ),
+        )
     }
 
     fun pasteFromClipboard() {
@@ -141,6 +157,24 @@ fun TerminalScreen(
         if (uri != null && onPasteImage != null && clip.description.hasMimeType("image/*")) return onPasteImage(uri)
         item.coerceToText(context)?.toString()?.takeIf { it.isNotEmpty() }?.let(input::paste)
     }
+
+    // 选区浮层上的「复制」「分享」。文字是过 Binder 交出去的，上限 1 MB 左右：全选了几万行 scrollback 时系统会抛异常，
+    // 接住、说一声，不能让它把应用带崩
+    val selectionActions = SelectionActions(
+        copy = { text ->
+            val ok = runCatching { clipboard?.setPrimaryClip(ClipData.newPlainText("terminal", text)) }.isSuccess
+            // Android 13 起系统自己会弹剪贴板预览，不重复提示
+            if (!ok) flash(tx(R.string.term_selection_too_large)) else if (Build.VERSION.SDK_INT < 33) flash(tx(R.string.term_copied))
+            ok
+        },
+        paste = ::pasteFromClipboard,
+        share = { text ->
+            val send = Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, text)
+            val ok = runCatching { context.startActivity(Intent.createChooser(send, null)) }.isSuccess
+            if (!ok) flash(tx(R.string.term_selection_too_large))
+            ok
+        },
+    )
 
     BoxWithConstraints(modifier.fillMaxSize()) {
     val availableHeight = maxHeight.value
@@ -191,12 +225,6 @@ fun TerminalScreen(
                     overflow = TextOverflow.Ellipsis,
                 )
             }
-            if (viewState.selection != null) {
-                ChromeButton(tx(R.string.term_copy)) {
-                    viewState.selectedText(controller)?.let { clipboard?.setPrimaryClip(ClipData.newPlainText("terminal", it)) }
-                    viewState.selection = null
-                }
-            }
             if (state is SessionState.Disconnected) {
                 ChromeButton(tx(R.string.term_reconnect), emphasized = true) { controller.reconnect() }
             }
@@ -220,18 +248,12 @@ fun TerminalScreen(
                 modifier = Modifier.fillMaxSize().padding(horizontal = 2.dp),
                 onBack = onBack,
                 onFontSize = ::setFontSize,
+                selectionActions = selectionActions,
             )
-            fontHud?.let { sp ->
+            hud?.let { text ->
                 // 只是给眼睛看的回执：不进无障碍树（读屏用户用 A−/A+，那两个按钮的说法不变）
                 Text(
-                    tx(
-                        when {
-                            sp <= MIN_FONT_SP -> R.string.term_font_size_min
-                            sp >= MAX_FONT_SP -> R.string.term_font_size_max
-                            else -> R.string.term_font_size
-                        },
-                        sp.toInt(),
-                    ),
+                    text,
                     modifier = Modifier
                         .align(Alignment.TopCenter)
                         .padding(top = 12.dp)
@@ -378,8 +400,8 @@ private fun ChromeButton(text: String, emphasized: Boolean = false, description:
     }
 }
 
-/** 字号回执在终端上停多久。 */
-private const val FONT_HUD_MS = 900L
+/** 回执在终端上停多久。 */
+private const val HUD_MS = 900L
 
 /**
  * 软键盘上方的快捷键盘：一行或两行（[rows]），放得下就等分宽度，放不下就横滑。

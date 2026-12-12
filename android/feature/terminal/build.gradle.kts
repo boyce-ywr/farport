@@ -31,6 +31,8 @@ dependencies {
     implementation("androidx.compose.ui:ui")
     implementation("androidx.compose.foundation:foundation")
     implementation("androidx.compose.material3:material3")
+    // 选择态里的系统返回（BackHandler）；App 与 :feature:files 已经在用，不是新依赖
+    implementation("androidx.activity:activity-compose:1.13.0")
 
     testImplementation(project(":testing"))
     testImplementation("junit:junit:4.13.2")
