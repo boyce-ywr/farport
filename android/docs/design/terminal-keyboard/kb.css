@@ -1,0 +1,163 @@
+/* Farport 终端键盘视觉稿 —— 样式。
+ * 1 CSS px = 1 dp；手机框是 411.43 × 914.29 dp，再整体放大 2.625 倍得到 1080 × 2400。
+ * 应用已有的颜色全部取自 app/.../ui/theme/Theme.kt（WpDark / WpLight / TermDark / TermLight / Chrome*）；
+ * 以 --key / --kb / --mod / --pop 开头的是这块键盘新增的派生色，清单见 README 的取色表。 */
+
+.dark {
+  --bg:#0A0C0F; --surface:#12161B; --surfaceVariant:#181D24; --onSurface:#E6EDF3; --onSurfaceVariant:#8B98A5;
+  --outline:#1E252D; --primary:#E0964A; --onPrimary:#1A1206; --error:#E5484D; --ok:#3FB950;
+  --inverseSurface:#E6EDF3; --inverseOnSurface:#12161B;
+  --termBg:#0A0C0F; --termFg:#E6EDF3; --cursor:#E0964A; --sel:rgba(224,150,74,.35);
+  --aGreen:#3FB950; --aBlue:#58A6FF; --aDim:#6E7681; --aYellow:#D29922; --aRed:#E5484D; --aCyan:#39C5CF; --aMag:#BC8CFF;
+
+  --kbPanel:#12161B; --kbEdge:#1E252D; --navIcon:#C9D1D9;
+  --keyLtr:#222A33; --keyLtrPressed:#33404D;
+  --keyFn:#181D24; --keyFnPressed:#27313B;
+  --keyFg:#E6EDF3; --keyHint:#8B98A5; --keyDisabledFg:#4A5561; --keyDisabledBg:#151A20;
+  --keyShadow:rgba(0,0,0,.42);
+  --modFill:#40352C; --modFg:#E0964A; --modStroke:#E0964A;
+  --enterBg:#E0964A; --enterFg:#1A1206; --enterPressed:#C27F3A;
+  --popBg:#2B343E; --popEdge:#3B4753; --popShadow:rgba(0,0,0,.55);
+}
+.light {
+  --bg:#F6F4F0; --surface:#FFFFFF; --surfaceVariant:#EFEBE4; --onSurface:#1C1A17; --onSurfaceVariant:#7C736A;
+  --outline:#E3DED6; --primary:#B4552D; --onPrimary:#FFFFFF; --error:#B3261E; --ok:#1A7F37;
+  --inverseSurface:#1C1A17; --inverseOnSurface:#F6F4F0;
+  --termBg:#F6F4F0; --termFg:#1C1A17; --cursor:#B4552D; --sel:rgba(180,85,45,.25);
+  --aGreen:#116329; --aBlue:#0969DA; --aDim:#6E7781; --aYellow:#7D4E00; --aRed:#CF222E; --aCyan:#1B7C83; --aMag:#8250DF;
+
+  --kbPanel:#EFEBE4; --kbEdge:#E3DED6; --navIcon:#5F5A53;
+  --keyLtr:#FFFFFF; --keyLtrPressed:#E3DCD0;
+  --keyFn:#DCD6CC; --keyFnPressed:#C9C2B6;
+  --keyFg:#1C1A17; --keyHint:#7C736A; --keyDisabledFg:#B5AEA3; --keyDisabledBg:#E6E1D9;
+  --keyShadow:rgba(60,48,30,.16);
+  --modFill:#F6D5C3; --modFg:#8F3F1F; --modStroke:#B4552D;
+  --enterBg:#B4552D; --enterFg:#FFFFFF; --enterPressed:#9A4623;
+  --popBg:#FFFFFF; --popEdge:#D8D2C8; --popShadow:rgba(60,48,30,.28);
+}
+
+:root {
+  --mono:"Roboto Mono","Droid Sans Mono","DejaVu Sans Mono",monospace;
+  --sans:"Roboto","Noto Sans SC","Noto Sans CJK SC","PingFang SC",sans-serif;
+  --anno:#FF5CA8;
+}
+* { box-sizing:border-box; }
+html, body { margin:0; padding:0; }
+
+/* ── 手机框 ── */
+.phone { width:411.4286px; height:914.2857px; position:relative; overflow:hidden; display:flex; flex-direction:column;
+  background:var(--bg); color:var(--onSurface); font:13.5px/20px var(--sans); transform-origin:0 0; }
+.sys { height:24px; flex:none; display:flex; align-items:center; justify-content:space-between; padding:0 12px 0 14px;
+  font:500 12px/1 var(--sans); color:var(--onSurface); background:var(--bg); }
+.sys .l, .sys .r { display:flex; align-items:center; gap:6px; }
+.sys svg { display:block; }
+
+/* 会话状态条：TerminalScreen.kt 里的那一行（padding 4/2，按钮最小 48 × 48，bodyMedium 13.5sp） */
+.chrome { height:52px; flex:none; display:flex; align-items:center; padding:2px 4px; background:var(--surface); }
+.chrome .btn { min-width:48px; height:48px; flex:none; display:flex; align-items:center; justify-content:center; padding:0 8px;
+  font:13.5px/20px var(--sans); color:var(--onSurface); white-space:nowrap; }
+.chrome .lead { position:relative; margin:0 10px 0 2px; width:24px; height:24px; flex:none; color:var(--onSurface); }
+.chrome .lead .dot { position:absolute; right:-3px; bottom:-2px; width:9px; height:9px; border-radius:50%; background:var(--ok); box-shadow:0 0 0 2px var(--surface); }
+.chrome .ttl { flex:1; min-width:0; }
+.chrome .ttl b { display:block; font:13.5px/20px var(--sans); font-weight:400; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+.chrome .ttl i { display:block; font:normal 11.5px/16px var(--mono); color:var(--onSurfaceVariant); white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+.chrome .btn.em { color:var(--primary); }
+
+/* 终端：13sp 等宽，行高 17dp，左右各留 2dp */
+.term { flex:1; min-height:0; position:relative; overflow:hidden; background:var(--termBg); color:var(--termFg);
+  font:13px/17px var(--mono); padding:0 2px; }
+.term .ln { height:17px; white-space:pre; }
+.term i { font-style:normal; }
+.term .ln.over { background:#ff00ff; }
+.term .g { color:var(--aGreen); } .term .b { color:var(--aBlue); } .term .d { color:var(--aDim); }
+.term .y { color:var(--aYellow); } .term .r { color:var(--aRed); } .term .c { color:var(--aCyan); } .term .m { color:var(--aMag); }
+.term .p { color:var(--primary); } .term .bd { font-weight:700; }
+.term .cur { background:var(--cursor); color:var(--termBg); }
+.term .sel { background:var(--sel); }
+.term .box { border:1px solid var(--aDim); border-radius:4px; margin:0 3px; padding:0 4px; }
+.term .box.p { border-color:var(--primary); color:inherit; }
+
+/* 三键导航条 */
+.nav { height:48px; flex:none; background:var(--kbPanel); display:flex; align-items:center; justify-content:space-around; padding:0 58px; color:var(--navIcon); }
+
+/* ── 键盘面板 ── */
+.kb { flex:none; background:var(--kbPanel); box-shadow:inset 0 1px 0 var(--kbEdge); padding:5px 4px 6px; display:flex; flex-direction:column; position:relative; }
+.row { display:flex; gap:4px; flex:none; }
+.row.center { justify-content:center; }
+.key { position:relative; min-width:0; height:100%; border-radius:8px; display:flex; align-items:center; justify-content:center; gap:4px;
+  background:var(--keyFn); color:var(--keyFg); font:500 11px/1 var(--mono); box-shadow:0 1px 0 var(--keyShadow); white-space:nowrap; }
+.key svg { display:block; }
+.key.stack { flex-direction:column; gap:3px; }
+.key .sub { font:400 8px/1 var(--mono); color:var(--keyHint); letter-spacing:.1px; }
+.key .hint { position:absolute; top:4px; right:5px; font:400 9px/1 var(--mono); color:var(--keyHint); }
+
+.key.ltr { background:var(--keyLtr); font:400 19px/1 var(--mono); }
+.key.ltr.num { font-size:16px; }
+.key.ltr.small { font-size:18px; }
+.key.space .lb { font:400 10px/1 var(--mono); color:var(--keyHint); letter-spacing:.6px; }
+.key.strip { border-radius:6px; font:400 15px/1 var(--mono); background:var(--keyFn); }
+.key.enter { background:var(--enterBg); color:var(--enterFg); }
+.key.ime { background:transparent; box-shadow:inset 0 0 0 1px var(--keyHint); color:var(--keyFg); }
+.key.big { font-size:12px; }
+
+/* 状态 */
+.key.pressed { background:var(--keyFnPressed); box-shadow:none; transform:translateY(1px); }
+.key.ltr.pressed { background:var(--keyLtrPressed); }
+.key.enter.pressed { background:var(--enterPressed); }
+.key.armed, .key.locked { background:var(--modFill); color:var(--modFg); }
+.key.armed .sub, .key.locked .sub { color:var(--modFg); }
+.key.locked { box-shadow:inset 0 0 0 1.5px var(--modStroke); }
+.key.locked::after { content:""; position:absolute; left:50%; bottom:4px; width:12px; height:2px; margin-left:-6px; border-radius:1px; background:var(--modStroke); }
+.key.disabled { background:var(--keyDisabledBg); color:var(--keyDisabledFg); box-shadow:none; }
+.key.disabled .sub, .key.disabled .hint { color:var(--keyDisabledFg); }
+
+/* 方案 A：两条工具行 + 倒 T 方向键簇 */
+.toolA { display:flex; gap:8px; height:84px; flex:none; }
+.toolA .left { flex:1; min-width:0; display:flex; flex-direction:column; gap:4px; }
+.toolA .left .row { height:40px; }
+.toolA .cluster { width:116px; flex:none; display:grid; grid-template-columns:repeat(3,1fr); grid-template-rows:40px 40px; gap:4px; }
+
+/* 方案 B：左边 QWERTY，右边竖排修饰键 */
+.bwrap { display:flex; gap:6px; flex:none; }
+.bwrap .left { flex:1; min-width:0; display:flex; flex-direction:column; gap:5px; }
+.bwrap .rcol { width:52px; flex:none; display:flex; flex-direction:column; gap:5px; }
+.bwrap .rcol .key { height:46px; flex:none; font-size:12px; }
+.key.joy { background:var(--keyFn); border-radius:23px; }
+
+/* 方案 C：符号行 + 页码点 */
+.strip { display:flex; gap:3px; height:36px; flex:none; }
+.dots { height:8px; flex:none; display:flex; align-items:center; justify-content:center; gap:5px; }
+.dots i { width:4px; height:4px; border-radius:50%; background:var(--keyHint); opacity:.45; }
+.dots i.on { opacity:1; background:var(--primary); width:10px; border-radius:2px; }
+
+/* ── 浮在键盘上的东西：按下预览、长按备选、连发计数、摇杆 ── */
+.ovl { position:absolute; inset:0; pointer-events:none; }
+.pop { position:absolute; background:var(--popBg); border:1px solid var(--popEdge); border-radius:12px; box-shadow:0 6px 18px var(--popShadow);
+  display:flex; align-items:center; justify-content:center; color:var(--keyFg); font:400 22px/1 var(--mono); }
+.pop.alts { padding:4px; gap:2px; font-size:17px; }
+.pop.alts span { min-width:40px; height:44px; padding:0 8px; border-radius:8px; display:flex; align-items:center; justify-content:center; }
+.pop.alts span.on { background:var(--enterBg); color:var(--enterFg); }
+.pop.badge { border-radius:10px; font:500 12px/1 var(--mono); padding:0 9px; height:26px; color:var(--modFg); }
+.joyhud { position:absolute; border-radius:50%; background:var(--popBg); border:1px solid var(--popEdge); box-shadow:0 6px 18px var(--popShadow); color:var(--keyHint); }
+.joyhud .dir { position:absolute; width:30px; height:30px; display:flex; align-items:center; justify-content:center; }
+.joyhud .dir.on { color:var(--enterFg); background:var(--enterBg); border-radius:50%; }
+.joyhud .knob { position:absolute; width:34px; height:34px; border-radius:50%; background:var(--keyLtrPressed); box-shadow:inset 0 0 0 1.5px var(--modStroke); }
+.finger { position:absolute; width:46px; height:46px; border-radius:50%; background:rgba(255,255,255,.16); box-shadow:inset 0 0 0 1.5px rgba(255,255,255,.5); }
+.light .finger { background:rgba(28,26,23,.10); box-shadow:inset 0 0 0 1.5px rgba(28,26,23,.38); }
+
+/* 选择手柄 + 复制浮层 */
+.handle { position:absolute; width:18px; height:18px; background:var(--primary); }
+.handle.s { border-radius:50% 0 50% 50%; }
+.handle.e { border-radius:0 50% 50% 50%; }
+.float { position:absolute; height:40px; border-radius:20px; background:var(--inverseSurface); color:var(--inverseOnSurface); display:flex; align-items:center;
+  padding:0 6px; font:13.5px/20px var(--sans); box-shadow:0 4px 14px rgba(0,0,0,.4); }
+.float span { padding:0 12px; height:40px; display:flex; align-items:center; }
+.float i { width:1px; height:18px; background:currentColor; opacity:.25; }
+
+/* 设计标注（粉色，不是界面） */
+.anno { position:absolute; inset:0; pointer-events:none; }
+.anno svg { position:absolute; inset:0; width:100%; height:100%; overflow:visible; }
+.chip { position:absolute; background:var(--anno); color:#1A0610; border-radius:6px; padding:4px 7px; font:500 10.5px/14.5px var(--sans); max-width:230px; box-shadow:0 2px 8px rgba(0,0,0,.35); }
+.chip b { font-weight:700; }
+.chip code { font:500 10px/1 var(--mono); background:rgba(0,0,0,.14); border-radius:3px; padding:1px 3px; }
+.chip.legend { white-space:nowrap; background:transparent; color:var(--anno); box-shadow:none; border:1px dashed var(--anno); font-size:9.5px; line-height:13px; padding:2px 6px; }

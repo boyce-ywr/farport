@@ -1,0 +1,316 @@
+<!doctype html>
+<html lang="zh">
+<head>
+<meta charset="utf-8">
+<title>Farport · 终端键盘规格板</title>
+<link rel="stylesheet" href="kb.css">
+<style>
+  body { width:2400px; background:#F3F1EC; color:#1C1A17; font:24px/36px var(--sans); }
+  .sheet { padding:64px 70px 70px; }
+  h1 { margin:0; font-size:54px; line-height:66px; font-weight:500; }
+  .lead { margin:10px 0 0; font-size:25px; color:#5F5A53; max-width:2100px; }
+  h2 { margin:58px 0 20px; font-size:36px; line-height:44px; font-weight:500; padding-top:22px; border-top:3px solid #1C1A17; }
+  h2 small { font-size:23px; font-weight:400; color:#5F5A53; margin-left:16px; }
+  code, .mono { font-family:var(--mono); font-size:.9em; }
+  .cards { display:flex; gap:12px; align-items:stretch; }
+  .card { border-radius:16px; padding:60px 58px 22px 22px; flex:1 1 auto; display:flex; flex-direction:column; align-items:center; }
+  .card.dark { background:#12161B; color:#E6EDF3; } .card.light { background:#EFEBE4; color:#1C1A17; box-shadow:inset 0 0 0 2px #E3DED6; }
+  .card .cap { margin:22px -36px 0 0; white-space:nowrap; font-size:20px; line-height:28px; text-align:center; opacity:.86; }
+  .card .cap b { display:block; font-size:22px; font-weight:500; opacity:1; }
+  .spec { position:relative; }
+  .spec .dw { position:absolute; left:0; right:0; top:-30px; height:12px; border:2px solid #FF5CA8; border-bottom:0; }
+  .spec .dw span, .spec .dh span { position:absolute; font:500 19px/22px var(--mono); color:#FF5CA8; background:inherit; white-space:nowrap; }
+  .spec .dw span { left:50%; top:-26px; transform:translateX(-50%); }
+  .spec .dh { position:absolute; top:0; bottom:0; right:-22px; width:12px; border:2px solid #FF5CA8; border-left:0; }
+  .spec .dh span { left:20px; top:50%; transform:translateY(-50%); }
+  .scaled { transform-origin:0 0; }
+
+  table { border-collapse:collapse; width:100%; font-size:22px; line-height:32px; }
+  th { text-align:left; font-weight:500; color:#5F5A53; border-bottom:2px solid #1C1A17; padding:8px 14px 8px 0; white-space:nowrap; }
+  td { border-bottom:1px solid #D5D0C7; padding:9px 14px 9px 0; vertical-align:middle; }
+  td .sw { display:inline-block; width:54px; height:32px; border-radius:6px; vertical-align:middle; margin-right:12px; box-shadow:inset 0 0 0 1px rgba(128,128,128,.45); }
+  td.new { color:#B4552D; }
+  .two { display:flex; gap:60px; align-items:flex-start; }
+  .two > div { flex:1; min-width:0; }
+
+  .states { display:grid; grid-template-columns:200px repeat(5, 1fr); gap:0; border-radius:16px; padding:18px 26px 22px; }
+  .states.dark { background:#12161B; color:#E6EDF3; } .states.light { background:#EFEBE4; color:#1C1A17; box-shadow:inset 0 0 0 2px #E3DED6; }
+  .states .h { font-size:19px; line-height:26px; opacity:.7; padding:6px 0 14px; text-align:center; }
+  .states .rn { font-size:21px; display:flex; align-items:center; }
+  .states .cell { display:flex; flex-direction:column; align-items:center; padding:12px 0 14px; border-top:1px solid rgba(128,128,128,.28); }
+  .states .rn { border-top:1px solid rgba(128,128,128,.28); }
+  .states .cell .hx { margin-top:10px; font:400 16px/21px var(--mono); opacity:.8; text-align:center; white-space:pre; }
+  .states .na { opacity:.3; font-size:28px; justify-content:center; }
+
+  .kbrow { display:flex; gap:22px; align-items:flex-start; }
+  .kbcol h3 { margin:0 0 10px; font-size:26px; font-weight:500; }
+  .kbcol .meta { font-size:20px; line-height:29px; color:#5F5A53; margin-top:12px; }
+  .ruler { position:relative; display:flex; }
+  .ruler .gut { width:62px; flex:none; position:relative; }
+  .ruler .gut span { position:absolute; right:8px; left:0; border-right:3px solid #FF5CA8; font:500 17px/1 var(--mono); color:#C2327A; display:flex; align-items:center; justify-content:flex-end; padding-right:7px; }
+  .flow { display:flex; align-items:center; gap:14px; flex-wrap:wrap; font-size:22px; }
+  .flow .st { border-radius:12px; padding:14px 20px; background:#fff; box-shadow:inset 0 0 0 2px #D5D0C7; text-align:center; line-height:30px; }
+  .flow .st b { display:block; font-weight:500; }
+  .flow .st.on { background:#F6D5C3; box-shadow:inset 0 0 0 2px #B4552D; }
+  .flow .st.lock { background:#F6D5C3; box-shadow:inset 0 0 0 5px #B4552D; }
+  .flow .ar { color:#5F5A53; font-size:20px; line-height:26px; text-align:center; }
+  .flow .ar i { display:block; font-style:normal; font-size:34px; line-height:30px; color:#1C1A17; }
+  .note { font-size:21px; line-height:31px; color:#5F5A53; margin-top:14px; }
+</style>
+</head>
+<body>
+<div class="sheet">
+  <h1>Farport 终端键盘 · 规格板</h1>
+  <p class="lead">单位 dp / sp（字体缩放 1.0）。基准屏 411 × 914 dp（1080 × 2400 @ 420dpi，三键导航 48dp）。粉色是尺寸标注，不是界面。
+    本页的键、颜色和尺寸都由 <code>kb.css</code> / <code>kb.js</code> 实时画出并量出来，与效果图是同一份数据。</p>
+
+  <h2>1 · 键的尺寸<small>下图按 3 倍放大；圆角、间距两套主题相同</small></h2>
+  <div class="cards" id="anatomy"></div>
+  <p class="note">键间距 4dp（符号行 3dp）· 行间距 5dp（工具行之间 4dp，工具区与字母区之间 6dp）· 面板内边距 左右 4dp / 上 5dp / 下 6dp · 面板顶部 1dp 分隔线 ·
+    键帽圆角 8dp（符号行 6dp，摇杆 23dp 胶囊）· 键帽底边 1dp 阴影线（按下时消失并下沉 1dp）· 触摸热区向四周各扩 2dp，行与行之间不留死区。</p>
+
+  <h2>2 · 状态<small>默认 / 按下 / 单击点亮（只作用下一个键）/ 双击锁存（描边 + 下横线）/ 禁用</small></h2>
+  <div class="two">
+    <div class="states dark" id="st-dark"></div>
+    <div class="states light" id="st-light"></div>
+  </div>
+  <div class="two" style="margin-top:22px">
+    <div><div id="ctx-dark"></div><p class="note">放回键盘里看（方案 C 深色）：<b>Ctrl 锁存</b>、<b>Alt 单击点亮</b>、<b>Paste 禁用</b>（剪贴板为空）。</p></div>
+    <div><div id="ctx-light"></div><p class="note">同一状态的浅色。锁存与点亮的差别只在「描边 + 下横线」，颜色不变，色弱用户也分得清。</p></div>
+  </div>
+
+  <h2>3 · 取色<small>黑字 = 应用里已有的 token（Theme.kt）；<span style="color:#B4552D">赭色字 = 键盘新增的派生色</span></small></h2>
+  <table id="colors"></table>
+
+  <h2>4 · 字体字号</h2>
+  <table>
+    <tr><th>用在哪</th><th>字体</th><th>字号 / 字重</th><th>颜色</th><th>备注</th></tr>
+    <tr><td>字母键</td><td class="mono">MonoFamily</td><td>19sp Regular（方案 B 18sp）</td><td class="mono">keyFg</td><td>小写显示；Shift 点亮后整排变大写</td></tr>
+    <tr><td>数字键（方案 A 数字行）</td><td class="mono">MonoFamily</td><td>16sp Regular</td><td class="mono">keyFg</td><td>—</td></tr>
+    <tr><td>符号行键（方案 C）</td><td class="mono">MonoFamily</td><td>15sp Regular</td><td class="mono">keyFg</td><td>导航页（第 3 页）用 11sp Medium</td></tr>
+    <tr><td>功能键文字 Esc / Tab / Ctrl / Alt / PgUp …</td><td class="mono">MonoFamily</td><td>11sp Medium（Sym 与方案 B 右列 12sp）</td><td class="mono">keyFg</td><td>首字母大写，不用全大写</td></tr>
+    <tr><td>角标（长按能出的字符）</td><td class="mono">MonoFamily</td><td>9sp Regular</td><td class="mono">keyHint</td><td>右上角，距顶 4dp、距右 5dp</td></tr>
+    <tr><td>副标签 history / space</td><td class="mono">MonoFamily</td><td>8sp / 10sp Regular</td><td class="mono">keyHint</td><td>—</td></tr>
+    <tr><td>按下预览气泡</td><td class="mono">MonoFamily</td><td>22sp Regular</td><td class="mono">keyFg</td><td>修饰键点亮时显示组合，如 ^C</td></tr>
+    <tr><td>长按备选</td><td class="mono">MonoFamily</td><td>17sp Regular</td><td class="mono">keyFg / enterFg</td><td>每格最小 40 × 44dp</td></tr>
+    <tr><td>图标</td><td>线框 24dp 网格</td><td>描边 1.8，显示 18–22dp</td><td class="mono">同文字</td><td>与 ic_term_attach 同一画法</td></tr>
+  </table>
+  <p class="note">等宽字体只通过 <code>MonoFamily</code> 取（工程约定）；效果图里用 Roboto Mono 代替设备上的系统等宽，字宽同为 0.6em。</p>
+
+  <h2>5 · 三个方案的行尺寸<small>左侧数字是每一行的高度（dp）；按 1.65 倍放大</small></h2>
+  <div class="kbrow" id="rows"></div>
+
+  <h2>6 · 方案 C 的符号行三页 与 长按备选</h2>
+  <div class="two">
+    <div>
+      <div id="pages"></div>
+      <p class="note">整行横滑翻页（滑过 24dp 或快速一甩即吸附到下一页），下方的页码点跟着走。第 1、2 页是拍板的 26 个符号；
+        <b>第 3 页是本稿补的</b>：方案 C 没有常驻的 Home / End / PgUp / PgDn，收在这里。</p>
+    </div>
+    <div>
+      <table>
+        <tr><th>长按这个键</th><th>弹出的备选（按顺序，第一个在手指正上方）</th></tr>
+        <tr><td class="mono">q w e r t y u i o p</td><td class="mono">1 2 3 4 5 6 7 8 9 0<span style="font-family:var(--sans)">（方案 B / C；角标已标出）</span></td></tr>
+        <tr><td class="mono">1 … 0<span style="font-family:var(--sans)">（方案 A 数字行）</span></td><td class="mono">! @ # $ % ^ &amp; * ( )</td></tr>
+        <tr><td class="mono">/</td><td class="mono">./ &nbsp; ../ &nbsp; ~/ &nbsp; //</td></tr>
+        <tr><td class="mono">-</td><td class="mono">-- &nbsp; _ &nbsp; -&gt;</td></tr>
+        <tr><td class="mono">|</td><td class="mono">|| &nbsp; |&amp; &nbsp; | grep </td></tr>
+        <tr><td class="mono">&amp;</td><td class="mono">&amp;&amp; &nbsp; 2&gt;&amp;1 &nbsp; &amp;&gt;</td></tr>
+        <tr><td class="mono">&gt; &nbsp; &lt;</td><td class="mono">&gt;&gt; &nbsp; 2&gt; &nbsp; &gt;&amp;2 &nbsp;/&nbsp; &lt;&lt; &nbsp; &lt;(</td></tr>
+        <tr><td class="mono">$</td><td class="mono">$( ) &nbsp; ${ } &nbsp; $? &nbsp; $!</td></tr>
+        <tr><td class="mono">.</td><td class="mono">, &nbsp; ' &nbsp; " &nbsp; ` &nbsp; ..</td></tr>
+      </table>
+    </div>
+  </div>
+
+  <h2>7 · Newline 键随前台程序自适应<small>Enter 永远发 0D（提交 / 执行），不参与自适应</small></h2>
+  <div class="two">
+    <div style="flex:0 0 620px"><div class="cards" id="nlstates"></div>
+      <p class="note">每次按下 Newline 时当场判定，不用定时器。<br>手动指定：长按 Newline 弹出「Auto / AI CLI / Shell / Off」，只对当前会话生效，前台程序退出后回到 Auto。</p></div>
+    <div>
+      <table>
+        <tr><th>判定顺序</th><th>条件</th><th>Newline 发出的字节</th><th>键的样子</th></tr>
+        <tr><td>① 手动指定</td><td>用户长按选过 AI CLI / Shell / Off</td><td class="mono">按所选</td><td>正常（Off 时置灰）</td></tr>
+        <tr><td>② AI CLI</td><td>前台是 claude / codex（白名单）</td><td class="mono">1B 0D &nbsp;(ESC CR)</td><td>正常</td></tr>
+        <tr><td>③ 行模式</td><td>没有任何全屏程序迹象（shell 提示符、REPL）</td><td class="mono">5C 0D &nbsp;(\ + CR，续行)</td><td>正常</td></tr>
+        <tr><td>④ 认不出</td><td>有全屏程序迹象，但不在白名单</td><td>不发任何字节</td><td>置灰；点一下提示「长按可指定」</td></tr>
+        <tr><td>⑤ 没有信息</td><td>未连接、刚连上还没有输出</td><td>不发任何字节</td><td>置灰</td></tr>
+      </table>
+      <p class="note"><b>为什么这么定</b>（字节级实测，Claude Code 2.1.330 / Codex 0.174）：ESC CR 在 AI CLI 里是换行不提交，在 bash 里什么也不做；LF（Ctrl-J）在 bash 里会直接执行，所以 Newline <b>任何状态都不发 LF、也不发单独的 CR</b>。
+        v1.5.2 的 Shift+Enter 发的是 0D，在 AI CLI 里会误提交——新键盘不再提供这条路。<br>
+        <b>怎么认前台</b>：本地 shell 读 pty 的前台进程名；SSH 只能看字节流——OSC 0/2 标题、备用屏、鼠标跟踪、光标隐藏、键盘协议开关。这些迹象对 claude / codex 各自成立哪几条，要在实现那单里抓字节确认。</p>
+    </div>
+  </div>
+
+  <h2>8 · 修饰键怎么点、按住多久算长按</h2>
+  <div class="flow">
+    <div class="st"><b>熄灭</b>默认态</div>
+    <div class="ar">单击<i>→</i></div>
+    <div class="st on"><b>点亮</b>只作用下一个键</div>
+    <div class="ar">按任意键 / 再点一次<i>→</i></div>
+    <div class="st"><b>熄灭</b></div>
+    <div class="ar" style="margin-left:40px">300 ms 内双击<i>→</i></div>
+    <div class="st lock"><b>锁存</b>一直生效（描边）</div>
+    <div class="ar">再点一次<i>→</i></div>
+    <div class="st"><b>熄灭</b></div>
+  </div>
+  <div class="two" style="margin-top:26px">
+    <div>
+      <table>
+        <tr><th>动作</th><th>时间 / 距离</th><th>说明</th></tr>
+        <tr><td>按下预览气泡</td><td>按下即出，抬手后 60 ms 消失</td><td>只有字母、数字、符号键有；功能键没有</td></tr>
+        <tr><td>长按弹出备选</td><td>300 ms</td><td>有角标或上表列出的键才弹</td></tr>
+        <tr><td>长按连发</td><td>350 ms 后开始，每 50 ms 一次</td><td>Backspace、方向键、PgUp / PgDn、摇杆</td></tr>
+      </table>
+    </div>
+    <div>
+      <table>
+        <tr><th>动作</th><th>时间 / 距离</th><th>说明</th></tr>
+        <tr><td>修饰键双击判定</td><td>300 ms</td><td>Ctrl / Alt / Shift 相同；多个修饰键可同时点亮</td></tr>
+        <tr><td>摇杆触发（方案 B）</td><td>滑离中心 12dp</td><td>四个方向各 90°；回到中心即停</td></tr>
+        <tr><td>符号行翻页（方案 C）</td><td>横滑 24dp 或一甩</td><td>逐页吸附；竖向移动超过 12dp 不算翻页</td></tr>
+      </table>
+    </div>
+  </div>
+</div>
+
+<script src="kb.js"></script>
+<script>
+  const K = FarportKb, $ = (id) => document.getElementById(id);
+  const mk = (tag, cls, html) => { const e = document.createElement(tag); if (cls) e.className = cls; if (html != null) e.innerHTML = html; return e; };
+  const tok = (theme, name) => {   // 直接从 kb.css 读色值，规格板不另抄一份
+    const probe = mk('div', theme); document.body.appendChild(probe);
+    const v = getComputedStyle(probe).getPropertyValue('--' + name).trim(); probe.remove(); return v;
+  };
+  // 一个按 s 倍放大的键
+  function specimen(def, w, h, s, cls) {
+    const box = mk('div', 'spec'); box.style.width = w * s + 'px'; box.style.height = h * s + 'px';
+    const inner = mk('div', 'scaled'); inner.style.width = w + 'px'; inner.style.height = h + 'px'; inner.style.transform = `scale(${s})`;
+    const k = K.mkKey(Object.assign({ w }, def)); k.style.width = w + 'px'; k.style.height = h + 'px'; k.style.flex = 'none';
+    if (cls) k.classList.add(...cls.split(' '));
+    inner.appendChild(k); box.appendChild(inner); return box;
+  }
+  const r1 = (n) => (Math.round(n * 10) / 10).toString();
+
+  // 1 · 尺寸
+  const U = (K.W - 8 - 36) / 10, UB = (K.W - 8 - 58 - 36) / 10, US = (K.W - 8 - 36) / 13;
+  [
+    [{ t: 'g', k: 'ltr' }, U, 50, '字母键（A / C）', '方案 B：' + r1(UB) + ' × 46'],
+    [{ t: '7', k: 'ltr num', hint: '&' }, U, 40, '数字键（A）', '角标 9sp'],
+    [{ t: 'Ctrl' }, U, 40, '功能键 / 修饰键', 'A 工具行 34–41 宽'],
+    [{ t: '|', k: 'strip' }, US, 36, '符号行键（C）', '圆角 6，间距 3'],
+    [{ icon: 'up', is: 18 }, 36, 40, '方向键簇（A）', '簇宽 116，倒 T'],
+    [{ t: 'Esc', k: 'big' }, 52, 46, '右列修饰键（B）', '12sp'],
+    [{ icon: 'joy', is: 24, k: 'joy' }, 58, 46, '摇杆（B）', '胶囊，圆角 23'],
+    [{ icon: 'newline', is: 19 }, 1.25 * U + 1, 50, 'Newline（C）', 'A：文字键 · B：40 × 46'],
+    [{ icon: 'enter', is: 22, k: 'enter' }, 1.9 * U + 3.6, 50, 'Enter（A / C）', '方案 B：46 × 46'],
+  ].forEach(([def, w, h, name, extra]) => {
+    const c = mk('div', 'card dark'); const sp = specimen(def, w, h, 3);
+    sp.insertAdjacentHTML('beforeend', `<div class="dw"><span style="background:#12161B">${r1(w)}</span></div><div class="dh"><span style="background:#12161B">${r1(h)}</span></div>`);
+    c.appendChild(sp); c.insertAdjacentHTML('beforeend', `<div class="cap"><b>${name}</b>${r1(w)} × ${r1(h)} dp<br>${extra}</div>`);
+    $('anatomy').appendChild(c);
+  });
+
+  // 7 · Newline 三种样子
+  [['AI CLI', '', '发 1B 0D'], ['行模式', '', '发 5C 0D'], ['认不出', 'disabled', '不发字节']].forEach(([name, cls, what]) => {
+    const c = mk('div', 'card dark'); c.style.padding = '34px 30px 22px';
+    c.appendChild(specimen({ icon: 'newline', is: 19 }, 1.25 * U + 1, 50, 2.4, cls));
+    c.insertAdjacentHTML('beforeend', `<div class="cap" style="margin-right:0"><b>${name}</b>${what}</div>`);
+    $('nlstates').appendChild(c);
+  });
+
+  // 2 · 状态
+  const ROWS = [
+    ['字母键', { t: 'c', k: 'ltr' }, U, 50, ['', 'pressed', null, null, 'disabled'], ['keyLtr', 'keyLtrPressed', , , 'keyDisabledBg']],
+    ['功能键', { t: 'Tab' }, U, 40, ['', 'pressed', null, null, 'disabled'], ['keyFn', 'keyFnPressed', , , 'keyDisabledBg']],
+    ['修饰键', { t: 'Ctrl' }, U, 40, ['', 'pressed', 'armed', 'locked', 'disabled'], ['keyFn', 'keyFnPressed', 'modFill', 'modFill', 'keyDisabledBg']],
+    ['Enter', { icon: 'enter', is: 22, k: 'enter' }, 1.9 * U + 3.6, 50, ['', 'pressed', null, null, 'disabled'], ['enterBg', 'enterPressed', , , 'keyDisabledBg']],
+    ['切系统键盘', { icon: 'kbd', is: 21, k: 'ime' }, U, 40, ['', 'pressed', null, null, null], ['1dp keyHint 描边', 'keyFnPressed']],
+  ];
+  const FG = { '': 'keyFg', pressed: 'keyFg', armed: 'modFg', locked: 'modFg', disabled: 'keyDisabledFg' };
+  for (const theme of ['dark', 'light']) {
+    const g = $('st-' + theme);
+    ['', '默认', '按下', '单击点亮', '双击锁存', '禁用'].forEach((h) => g.appendChild(mk('div', 'h', h)));
+    ROWS.forEach(([name, def, w, h, states, fills]) => {
+      g.appendChild(mk('div', 'rn', name));
+      states.forEach((st, i) => {
+        if (st == null) return g.appendChild(mk('div', 'cell na', '—'));
+        const cell = mk('div', 'cell ' + theme); cell.appendChild(specimen(def, w, h, 2, st));
+        const fill = fills[i].startsWith('1dp') ? '透明 + 1dp 描边' : tok(theme, fills[i]);
+        let fg = def.k === 'enter' && st !== 'disabled' ? tok(theme, 'enterFg') : tok(theme, FG[st]);
+        cell.appendChild(mk('div', 'hx', `底 ${fill}\n字 ${fg}` + (st === 'locked' ? `\n描边 1.5dp ${tok(theme, 'modStroke')}` : '')));
+        g.appendChild(cell);
+      });
+    });
+    // 放回键盘里看
+    const host = $('ctx-' + theme), s = (2260 - 60) / 2 / K.W;
+    const wrap = mk('div'); wrap.style.cssText = `width:${K.W * s}px;overflow:hidden;border-radius:14px`;
+    const inner = mk('div', 'scaled'); inner.style.transform = `scale(${s})`; inner.style.width = K.W + 'px';
+    K.keyboard(inner, { scheme: 'C', theme, state: { locked: ['ctrl'], armed: ['alt'], disabled: ['paste'] } });
+    wrap.appendChild(inner); host.appendChild(wrap);
+    wrap.style.height = inner.firstChild.offsetHeight * s + 'px';
+  }
+
+  // 3 · 取色
+  const COLORS = [
+    ['kbPanel', '键盘面板底色（导航条同色）', '深：surface；浅：surfaceVariant'],
+    ['kbEdge', '面板顶部 1dp 分隔线', 'outline'],
+    ['keyLtr', '字母 / 数字 / 空格键底', '新增'],
+    ['keyLtrPressed', '字母键按下', '新增'],
+    ['keyFn', '功能键、符号行键底', '深：surfaceVariant（与现有快捷键栏相同）；浅：新增'],
+    ['keyFnPressed', '功能键按下', '新增'],
+    ['keyFg', '键帽文字与图标', 'onSurface'],
+    ['keyHint', '角标、副标签、切系统键盘的描边', 'onSurfaceVariant'],
+    ['modFill', '修饰键点亮 / 锁存的底', '新增（深色 = primary 20% 叠在 keyFn 上）'],
+    ['modFg', '修饰键点亮 / 锁存的文字', '深：primary；浅：新增（加深的 primary，保证对比度）'],
+    ['modStroke', '锁存描边 1.5dp 与下横线', 'primary'],
+    ['enterBg', 'Enter 底、长按备选的选中格', 'primary'],
+    ['enterFg', 'Enter 图标', 'onPrimary'],
+    ['enterPressed', 'Enter 按下', '新增'],
+    ['keyDisabledBg', '禁用键底', '新增'],
+    ['keyDisabledFg', '禁用键文字', '新增'],
+    ['popBg', '预览气泡 / 备选气泡 / 摇杆盘底', '新增'],
+    ['popEdge', '气泡 1dp 描边', '新增'],
+  ];
+  const ct = $('colors');
+  ct.innerHTML = '<tr><th>名字</th><th>用在哪</th><th>深色</th><th>浅色</th><th>来源</th></tr>' + COLORS.map(([n, use, src]) => {
+    const d = tok('dark', n), l = tok('light', n), isNew = src.includes('新增');
+    return `<tr><td class="mono${isNew ? ' new' : ''}">${n}</td><td>${use}</td><td class="mono"><i class="sw" style="background:${d}"></i>${d}</td>` +
+      `<td class="mono"><i class="sw" style="background:${l}"></i>${l}</td><td${isNew ? ' class="new"' : ''}>${src}</td></tr>`;
+  }).join('');
+
+  // 5 · 行尺寸
+  const META = {
+    A: ['方案 A｜全键盘 + 两条工具行', '终端剩 25 行（13sp）。字母键 36.7 × 50。比现在「快捷键栏两行 + 系统键盘」（约 352dp）高 9dp。'],
+    B: ['方案 B｜终端紧凑型', '终端剩 34 行。字母键 30.9 × 46，右列 52dp。比现在矮 142dp。'],
+    C: ['方案 C｜全键盘 + 可翻页符号行', '终端剩 27 行。字母键 36.7 × 50，功能行与字母十列对齐。比现在矮 36dp。'],
+  };
+  const S = 1.65;
+  for (const sc of ['A', 'B', 'C']) {
+    const col = mk('div', 'kbcol'); col.appendChild(mk('h3', '', META[sc][0]));
+    const ruler = mk('div', 'ruler'), gut = mk('div', 'gut');
+    const wrap = mk('div'); wrap.style.cssText = `width:${K.W * S}px;overflow:hidden;border-radius:12px`;
+    const inner = mk('div', 'scaled'); inner.style.transform = `scale(${S})`; inner.style.width = K.W + 'px';
+    K.keyboard(inner, { scheme: sc, theme: 'dark' });
+    wrap.appendChild(inner); ruler.appendChild(gut); ruler.appendChild(wrap); col.appendChild(ruler); $('rows').appendChild(col);
+    const kb = inner.querySelector('.kb'); wrap.style.height = kb.offsetHeight * S + 'px';
+    kb.querySelectorAll('.row, .strip').forEach((r) => {
+      const lab = mk('span', '', r1(r.offsetHeight)); lab.style.top = r.offsetTop * S + 'px'; lab.style.height = r.offsetHeight * S + 'px'; gut.appendChild(lab);
+    });
+    const pct = (kb.offsetHeight / K.H * 100).toFixed(1);
+    col.appendChild(mk('div', 'meta', `<b style="color:#1C1A17">键盘总高 ${kb.offsetHeight}dp，占屏高 ${pct}%</b><br>${META[sc][1]}`));
+    col.querySelector('.meta').style.width = K.W * S + 62 + 'px';
+  }
+
+  // 6 · 符号行三页
+  const SP = (2260 - 60) / 2 / K.W;
+  ['第 1 页', '第 2 页', '第 3 页（本稿补充：导航与剪贴板）'].forEach((name, i) => {
+    $('pages').appendChild(mk('div', 'note', name)).style.margin = '0 0 6px';
+    const wrap = mk('div'); wrap.style.cssText = `width:${K.W * SP}px;height:${46 * SP}px;overflow:hidden;border-radius:12px;margin-bottom:14px`;
+    const inner = mk('div', 'scaled dark'); inner.style.transform = `scale(${SP})`; inner.style.width = K.W + 'px';
+    const pad = mk('div'); pad.style.cssText = 'background:var(--kbPanel);padding:5px 4px;';
+    pad.appendChild(K.stripRow(i)); inner.appendChild(pad); wrap.appendChild(inner); $('pages').appendChild(wrap);
+  });
+</script>
+</body>
+</html>

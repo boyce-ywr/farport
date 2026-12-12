@@ -1,0 +1,27 @@
+# Claude Code 2.1.330，tmux send-keys -H 逐段注入（未回车提交）
+# aaa 0a bbb | 1b 0d | ccc\ 0d | ddd 0a | 1b[200~ p1 0d p2 0d p3 1b[201~ | e1 1b[13;2u e2 1b[27;2;13~ e3
+❯ aaa
+  bbb
+  ccc
+  ddd
+  p1
+  p2
+  p3e1
+  e2
+  e3
+
+# Codex CLI 0.174.0，同法注入
+# aaa 0a bbb | 1b 0d | ccc 1b[13;2u ddd 1b[27;2;13~ eee 0a | 1b[200~ p1 0d p2 1b[201~
+› aaa
+  bbb
+  ccc
+  dddeee
+  p1
+  p2
+
+# bash 5.3（--norc，交互）
+# 'echo A' 1b 0d 'B' 0a | 'echo P1' 1b[200~ 0d 'echo P2' 1b[201~
+$ echo AB
+AB
+$ echo P1
+echo P2
