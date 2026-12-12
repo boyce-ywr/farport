@@ -23,6 +23,7 @@ class PanelEngineTest {
         override fun newlineMode(index: Int) { log += "<mode $index>" }
         override fun paste() { log += "<paste>" }
         override fun ime() { log += "<ime>" }
+        override fun hide() { log += "<hide>" }
         fun take(): List<String> = log.toList().also { log.clear() }
     }
 

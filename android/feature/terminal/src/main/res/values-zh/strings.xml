@@ -24,7 +24,14 @@
     <string name="term_a11y_font_smaller">减小字号</string>
     <string name="term_a11y_font_larger">增大字号</string>
     <string name="term_a11y_close_session">关闭这个会话</string>
-    <string name="term_a11y_keyboard">切换到终端键盘</string>
+    <string name="term_a11y_keyboard">切换到内置键盘</string>
+    <string name="term_a11y_keyboard_show">打开键盘</string>
+    <string name="term_a11y_keyboard_hide">收起键盘</string>
+    <string name="term_keyboard_choose">选择用哪种键盘</string>
+    <string name="term_keyboard_which">用哪种键盘？</string>
+    <string name="term_keyboard_panel">内置键盘</string>
+    <string name="term_keyboard_system">系统键盘</string>
+    <string name="term_keyboard_dont_ask">不再问</string>
     <string name="term_a11y_left">左方向键</string>
     <string name="term_a11y_up">上方向键</string>
     <string name="term_a11y_down">下方向键</string>

@@ -41,6 +41,9 @@ class FarportApp : Application() {
         private set
     lateinit var settings: Settings
         private set
+    /** 终端键盘的开关（全应用一份：切会话、转屏、切语言重建界面都不变；偏好存在 [settings] 里）。 */
+    lateinit var keyboard: com.ywr.farport.feature.terminal.KeyboardToggle
+        private set
     lateinit var gate: BiometricGate
         private set
     lateinit var sessions: SessionManager
@@ -100,6 +103,7 @@ class FarportApp : Application() {
         diagnostics = Diagnostics(this).also { it.install() }
         SshEnvironment.init(File(filesDir, "ssh-home"))
         settings = Settings(PrefsStore(getSharedPreferences(AppLocale.PREFS, MODE_PRIVATE)))
+        keyboard = com.ywr.farport.feature.terminal.KeyboardToggle(settings.keyboardPrefs)
         applyFont()
         creds = androidCredentialStore(this).also { it.protectNewSecrets = settings.biometricLock }
         hosts = HostRepository(this)

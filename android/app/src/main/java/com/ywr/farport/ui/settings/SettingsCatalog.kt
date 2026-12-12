@@ -19,7 +19,8 @@ enum class SettingItem(val section: SettingsSection?) {
     OpenMode(SettingsSection.Terminal),
     UploadDir(SettingsSection.Terminal),
 
-    // 快捷键盘
+    // 快捷键盘（终端键盘用哪种、打开时问不问；系统键盘上方那排快捷键的布局）
+    Keyboard(SettingsSection.KeyBar),
     KeyRows(SettingsSection.KeyBar),
     KeyLayout(SettingsSection.KeyBar),
 

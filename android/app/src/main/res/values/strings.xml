@@ -624,6 +624,14 @@
     <string name="settings_upload_dir">Attachment upload folder</string>
     <string name="settings_upload_dir_detail">Files attached in a terminal (paperclip, pasted images) go here on the host, over the session\'s own SSH connection. ~ is the login folder.</string>
     <string name="settings_section_keybar">Key bar</string>
+    <string name="settings_keyboard">Terminal keyboard</string>
+    <string name="settings_keyboard_detail">Which keyboard opens when you tap the terminal or the keyboard button in the top bar. The ⌨ key switches to the other one and remembers it here; path fields use the same one.</string>
+    <string name="keyboard_panel">Built-in</string>
+    <string name="keyboard_system">System</string>
+    <string name="settings_keyboard_ask">Ask when opening the keyboard</string>
+    <string name="settings_keyboard_ask_never">You chose \"Don\'t ask again\", so the one above opens directly. Turn this on to be asked once more.</string>
+    <string name="settings_keyboard_ask_first">You\'ll be asked which keyboard to use the next time you open it.</string>
+    <string name="settings_keyboard_ask_always">You\'re asked which keyboard to use every time you open it.</string>
     <string name="settings_key_rows">Rows</string>
     <string name="settings_key_rows_detail">The key bar above the soft keyboard: one scrolling row, or two rows like a keyboard.</string>
     <string name="key_rows_one">One row</string>

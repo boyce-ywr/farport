@@ -21,7 +21,8 @@ def layout():
     ks = STRIP[PAGE]; sw = (W - 8 - 3 * (len(ks) - 1)) / len(ks)
     for i, k in enumerate(ks): out[k] = (4 + i * (sw + 3), 5, sw, 36)
     y = 49
-    for i, k in enumerate(['esc', 'tab', 'ctrl', 'alt', 'left', 'up', 'down', 'right', 'paste', 'ime']): out[k] = (4 + i * (kw + 4), y, kw, 40)
+    fn = ['esc', 'tab', 'ctrl', 'alt', 'left', 'up', 'down', 'right', 'paste', 'ime', 'hide']; fw = (W - 8 - 4 * (len(fn) - 1)) / len(fn)
+    for i, k in enumerate(fn): out[k] = (4 + i * (fw + 4), y, fw, 40)
     rows = ['1234567890', '@#%^&*-+=', '`,;:\'"_'] if SYM else ['qwertyuiop', 'asdfghjkl', 'zxcvbnm']
     y = 95
     for i, k in enumerate(rows[0]): out.setdefault(k, (4 + i * (kw + 4), y, kw, 50))

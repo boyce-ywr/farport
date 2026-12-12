@@ -14,6 +14,7 @@ internal object KeySpeech {
         KeyKind.Paste -> tx(R.string.kb_a11y_paste)
         KeyKind.Copy -> tx(R.string.kb_a11y_copy)
         KeyKind.Ime -> tx(R.string.kb_a11y_ime)
+        KeyKind.Hide -> tx(R.string.kb_a11y_hide)
         KeyKind.Sym -> tx(if (key.label == "ABC") R.string.kb_a11y_letters else R.string.kb_a11y_symbols)
         KeyKind.Mod -> when (key.mod) {
             Mod.Ctrl -> tx(R.string.kb_a11y_ctrl)

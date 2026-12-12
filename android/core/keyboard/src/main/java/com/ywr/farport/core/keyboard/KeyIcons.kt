@@ -8,10 +8,11 @@ import androidx.compose.ui.graphics.vector.PathParser
  * 那边的 `<rect rx>` 在这里展开成了等价的路径。
  */
 internal object KeyIcons {
-    /** 图标画多大（dp）：方向 18，粘贴 / Newline 19，⇧ ⌫ 20，键盘 21，Enter 22。 */
+    /** 图标画多大（dp）：方向 18，粘贴 / Newline 19，⇧ ⌫ 收起 20，键盘 21，Enter 22。 */
     fun size(icon: KeyIcon): Float = when (icon) {
         KeyIcon.Left, KeyIcon.Right, KeyIcon.Up, KeyIcon.Down -> 18f
         KeyIcon.Paste, KeyIcon.Newline -> 19f
+        KeyIcon.Hide -> 20f
         KeyIcon.Shift, KeyIcon.Backspace -> 20f
         KeyIcon.Keyboard -> 21f
         KeyIcon.Enter -> 22f
@@ -33,6 +34,8 @@ internal object KeyIcons {
         KeyIcon.Right -> "M5 12h13.5M13 6.5l5.5 5.5-5.5 5.5"
         KeyIcon.Up -> "M12 19V5.5M6.5 11 12 5.5l5.5 5.5"
         KeyIcon.Down -> "M12 5v13.5M6.5 13l5.5 5.5 5.5-5.5"
+        // 收起：V 形的下箭头（没有箭杆，和同一排的「↓ 方向键」区分开）
+        KeyIcon.Hide -> "M5.5 9l6.5 6.5L18.5 9"
     }
 
     private val cache = arrayOfNulls<Path>(KeyIcon.entries.size)

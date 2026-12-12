@@ -65,7 +65,7 @@ M4 打磨（设置、引导、国际化、日志、代理、无障碍）见 [doc
 远控体验 v2（连接流程、自适应画质、触摸板手感、会话内界面、断线重连）见 [docs/ux-remote.md](docs/ux-remote.md)。
 远程开机（Wake-on-LAN，本机广播 / 经 SSH 主机中继、等待开机状态机）见 [docs/wol.md](docs/wol.md)。
 文件管理的「复制路径 / 复制为 cd 命令 / 在终端中插入路径」与引号规则见 [docs/copy-path.md](docs/copy-path.md)。
-终端键盘面板（方案 C）见 [docs/terminal-keyboard.md](docs/terminal-keyboard.md)，终端选择态（手柄 / 浮层）见 [docs/terminal-selection.md](docs/terminal-selection.md)，全场可复制性审计见 [docs/text-copy-audit.md](docs/text-copy-audit.md)。
+终端键盘面板（方案 C）见 [docs/terminal-keyboard.md](docs/terminal-keyboard.md)（键盘的打开 / 关闭、选内置还是系统键盘见 [docs/keyboard-toggle.md](docs/keyboard-toggle.md)），终端选择态（手柄 / 浮层）见 [docs/terminal-selection.md](docs/terminal-selection.md)，全场可复制性审计见 [docs/text-copy-audit.md](docs/text-copy-audit.md)。
 写涉及端口 / 连接的测试前先看 [docs/testing.md](docs/testing.md)（回环监听口会被别的进程探测）。
 
 工程约定、代理与依赖获取方式见 [AGENTS.md](AGENTS.md)；技术决策见 [DECISIONS.md](DECISIONS.md)；第三方代码见 [THIRD_PARTY.md](THIRD_PARTY.md)。

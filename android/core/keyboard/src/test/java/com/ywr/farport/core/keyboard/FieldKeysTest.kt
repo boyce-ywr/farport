@@ -106,6 +106,7 @@ class FieldKeysTest {
             override fun newline() {}
             override fun paste() = apply(FieldKeys.paste(b, "pasted"))
             override fun ime() {}
+            override fun hide() {}
         }
         val state = KeyboardState()
         // 输入框里没有换行：Newline 置灰

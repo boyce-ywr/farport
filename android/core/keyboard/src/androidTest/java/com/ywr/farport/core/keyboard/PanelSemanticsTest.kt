@@ -45,6 +45,7 @@ class PanelSemanticsTest {
         override fun newlineMode(index: Int) { log += "mode:$index" }
         override fun paste() { log += "paste" }
         override fun ime() { log += "ime" }
+        override fun hide() { log += "hide" }
     }
     private val state = KeyboardState()
     private var options by mutableStateOf(
@@ -77,7 +78,7 @@ class PanelSemanticsTest {
         // 面板有区域标签
         rule.onNodeWithContentDescription(text(R.string.kb_a11y_panel)).assertExists()
         // 图标键说人话
-        for (id in listOf(R.string.kb_a11y_left, R.string.kb_a11y_backspace, R.string.kb_a11y_enter, R.string.kb_a11y_ime, R.string.kb_a11y_shift)) {
+        for (id in listOf(R.string.kb_a11y_left, R.string.kb_a11y_backspace, R.string.kb_a11y_enter, R.string.kb_a11y_ime, R.string.kb_a11y_hide, R.string.kb_a11y_shift)) {
             rule.onNodeWithContentDescription(text(id)).assertExists()
         }
     }
@@ -89,6 +90,14 @@ class PanelSemanticsTest {
         click(text(R.string.kb_a11y_enter))
         click(text(R.string.kb_a11y_left))
         rule.runOnIdle { assertEquals(listOf("text:q", "text:~", "text: ", "key:Enter", "key:Left"), log) }
+    }
+
+    @Test fun hideKeyAsksTheHostToCollapseAndKeepsModifiers() {
+        val ctrl = text(R.string.kb_a11y_ctrl)
+        click(ctrl)
+        click(text(R.string.kb_a11y_hide))
+        rule.onNodeWithContentDescription(ctrl).assert(SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, text(R.string.kb_a11y_mod_armed)))
+        rule.runOnIdle { assertEquals(listOf("hide"), log) }
     }
 
     @Test fun modifierAnnouncesItsStateAndAppliesToTheNextKey() {

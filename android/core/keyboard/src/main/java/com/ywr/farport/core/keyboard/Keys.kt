@@ -26,11 +26,14 @@ enum class KeyKind {
 
     /** 切系统键盘：全键盘唯一的空心描边键。 */
     Ime,
+
+    /** 收起面板（功能行最右）。 */
+    Hide,
     Sym,
 }
 
 /** 键帽上的线框图标（24 × 24 网格，描边 1.8；路径见 [KeyIcons]）。 */
-enum class KeyIcon { Shift, Backspace, Enter, Newline, Keyboard, Paste, Left, Right, Up, Down }
+enum class KeyIcon { Shift, Backspace, Enter, Newline, Keyboard, Paste, Left, Right, Up, Down, Hide }
 
 /**
  * 面板上的一个键。[id] 是稳定的名字（无障碍、测试、截图脚本都靠它定位）；
@@ -91,6 +94,7 @@ object PanelKeys {
         PanelKey.fn(Fn.Down, icon = KeyIcon.Down), PanelKey.fn(Fn.Right, icon = KeyIcon.Right),
         PanelKey("paste", KeyKind.Paste, icon = KeyIcon.Paste),
         PanelKey("ime", KeyKind.Ime, icon = KeyIcon.Keyboard),
+        PanelKey("hide", KeyKind.Hide, icon = KeyIcon.Hide),
     )
 
     val SHIFT = PanelKey.mod(Mod.Shift, KeyIcon.Shift)

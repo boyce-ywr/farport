@@ -4,6 +4,10 @@ import com.ywr.farport.core.base.ProxyConfig
 import com.ywr.farport.core.base.ProxyType
 import com.ywr.farport.core.mux.OpenMode
 import com.ywr.farport.feature.terminal.KeyBarPreset
+import com.ywr.farport.feature.terminal.KeyboardAsk
+import com.ywr.farport.feature.terminal.KeyboardPhase
+import com.ywr.farport.feature.terminal.KeyboardToggle
+import com.ywr.farport.feature.terminal.TerminalKeyboard
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertFalse
@@ -162,6 +166,8 @@ class SettingsTest {
         s.onboardingDone = true
         s.uploadDir = "/srv/in"
         s.keyBar = KeyBarPreset.Tmux.config
+        s.terminalKeyboard = TerminalKeyboard.System
+        s.keyboardAsk = KeyboardAsk.Never
         s.resetToDefaults()
         val r = reopen()
         assertEquals(ThemeMode.System, r.theme)
@@ -177,6 +183,88 @@ class SettingsTest {
         assertTrue(r.onboardingDone)
         assertEquals("~/.farport/uploads", r.uploadDir)
         assertEquals(KeyBarPreset.DEFAULT, r.keyBar)
+        assertEquals(TerminalKeyboard.Panel, r.terminalKeyboard)
+        assertEquals("恢复默认设置后，打开键盘时再问一次", KeyboardAsk.First, r.keyboardAsk)
+    }
+
+    @Test fun `终端键盘：出厂是内置键盘、打开时问一次；都不落盘`() {
+        val s = reopen()
+        assertEquals(TerminalKeyboard.Panel, s.terminalKeyboard)
+        assertEquals(KeyboardAsk.First, s.keyboardAsk)
+        assertTrue(store.map.isEmpty())
+    }
+
+    @Test fun `终端键盘：选择条上选了系统键盘 + 不再问，重启后打开键盘直接是系统键盘`() {
+        val kb = KeyboardToggle(reopen().keyboardPrefs)
+        kb.open()
+        assertEquals(KeyboardPhase.Choosing, kb.phase)
+        kb.pick(TerminalKeyboard.System, dontAsk = true)
+        assertEquals("System", store.map["terminal_keyboard"])
+        assertEquals("Never", store.map["terminal_keyboard_ask"])
+        // 重启：设置和开关都是新的实例，键盘是关着的
+        val again = reopen()
+        assertEquals(TerminalKeyboard.System, again.terminalKeyboard)
+        assertEquals(KeyboardAsk.Never, again.keyboardAsk)
+        val kb2 = KeyboardToggle(again.keyboardPrefs)
+        assertEquals(KeyboardPhase.Closed, kb2.phase)
+        kb2.open()
+        assertEquals(KeyboardPhase.Open, kb2.phase)
+        assertEquals(TerminalKeyboard.System, kb2.kind)
+    }
+
+    @Test fun `终端键盘：去掉「不再问」再选，重启后每次打开还是问；⌨ 切过去的类型也记住`() {
+        val kb = KeyboardToggle(reopen().keyboardPrefs)
+        kb.open()
+        kb.pick(TerminalKeyboard.Panel, dontAsk = false)
+        kb.switchKind()
+        val again = reopen()
+        assertEquals(KeyboardAsk.Always, again.keyboardAsk)
+        assertEquals(TerminalKeyboard.System, again.terminalKeyboard)
+        val kb2 = KeyboardToggle(again.keyboardPrefs)
+        kb2.open()
+        assertEquals(KeyboardPhase.Choosing, kb2.phase)
+        assertFalse(kb2.dontAsk)
+    }
+
+    @Test fun `终端键盘：设置里把「不再问」重置（打开「打开键盘时询问」），下次打开再问一次，类型不变`() {
+        val s = reopen()
+        s.terminalKeyboard = TerminalKeyboard.System
+        s.keyboardAsk = KeyboardAsk.Never
+        // 设置页的开关：开 = First，关 = Never
+        reopen().keyboardAsk = KeyboardAsk.First
+        val again = reopen()
+        assertEquals("First", store.map["terminal_keyboard_ask"])
+        val kb = KeyboardToggle(again.keyboardPrefs)
+        kb.open()
+        assertEquals(KeyboardPhase.Choosing, kb.phase)
+        assertTrue(kb.dontAsk)
+        assertEquals(TerminalKeyboard.System, kb.kind)
+    }
+
+    @Test fun `路径输入框与终端共用一项：默认是面板；哪边的 ⌨ 切过去，另一边跟着是同一种，重启后还在`() {
+        val s = reopen()
+        assertFalse("没选过：路径输入框默认弹内置面板", s.keyboardChoice.system)
+        // 在路径输入框上点 ⌨ 切到系统键盘
+        s.keyboardChoice.system = true
+        assertEquals(TerminalKeyboard.System, s.keyboardPrefs.kind)
+        assertEquals("打开时问不问不受影响", KeyboardAsk.First, s.keyboardAsk)
+        assertTrue(reopen().keyboardChoice.system)
+        // 在终端里用 ⌨ 切回面板
+        val again = reopen()
+        again.keyboardAsk = KeyboardAsk.Never
+        val kb = KeyboardToggle(again.keyboardPrefs)
+        kb.open()
+        kb.switchKind()
+        assertFalse(again.keyboardChoice.system)
+        assertFalse(reopen().keyboardChoice.system)
+    }
+
+    @Test fun `终端键盘：存坏了的值回落出厂值`() {
+        store.putString("terminal_keyboard", "Dvorak")
+        store.putString("terminal_keyboard_ask", "maybe")
+        val s = reopen()
+        assertEquals(TerminalKeyboard.Panel, s.terminalKeyboard)
+        assertEquals(KeyboardAsk.First, s.keyboardAsk)
     }
 
     @Test fun `快捷键盘：没存过是默认（不写盘），套用预设后重开还在，存坏了回默认`() {
