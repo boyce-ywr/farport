@@ -73,6 +73,7 @@ import com.ywr.farport.data.Protocol
 import com.ywr.farport.data.ThemeMode
 import com.ywr.farport.feature.files.FileTab
 import com.ywr.farport.feature.files.StorageAccess
+import com.ywr.farport.core.keyboard.KbColors
 import com.ywr.farport.feature.files.inAppTextMenu
 import com.ywr.farport.feature.remote.RemoteChrome
 import com.ywr.farport.feature.remote.RemoteScreen
@@ -988,6 +989,9 @@ private fun FarportRoot(app: FarportApp, onRecreate: () -> Unit) {
                                 fontSizeSp = app.settings.fontSizeSp,
                                 onFontSize = { app.settings.fontSizeSp = it },
                                 keyBar = app.settings.keyBar,
+                                keyboard = app.settings.terminalKeyboard,
+                                onKeyboard = { app.settings.terminalKeyboard = it },
+                                keyColors = KbColors.of(extras.isDark),
                                 onAttach = attach.takeIf { sshHost != null },
                                 onPasteImage = if (sshHost != null) { uri -> upload(AttachSources.clipboard(context, uri)) } else null,
                                 overlay = { UploadOverlay(uploads) },

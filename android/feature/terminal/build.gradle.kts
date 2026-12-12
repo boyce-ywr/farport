@@ -24,6 +24,8 @@ android {
 
 dependencies {
     api(project(":core:session"))
+    // 终端键盘面板（键位、修饰键状态机、绘制）；:feature:files 的路径输入框也用它
+    api(project(":core:keyboard"))
     implementation(project(":third_party:termux-terminal"))
 
     val composeBom = platform("androidx.compose:compose-bom:2026.09.00")
