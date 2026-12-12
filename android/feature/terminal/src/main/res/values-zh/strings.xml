@@ -24,7 +24,7 @@
     <string name="term_a11y_font_smaller">减小字号</string>
     <string name="term_a11y_font_larger">增大字号</string>
     <string name="term_a11y_close_session">关闭这个会话</string>
-    <string name="term_a11y_keyboard">显示键盘</string>
+    <string name="term_a11y_keyboard">切换到终端键盘</string>
     <string name="term_a11y_left">左方向键</string>
     <string name="term_a11y_up">上方向键</string>
     <string name="term_a11y_down">下方向键</string>
@@ -62,4 +62,10 @@
     <string name="term_keys_text_empty">发送文本是空的</string>
     <string name="term_keys_text_too_long">发送文本超过 %1$d 个字符</string>
     <string name="term_keys_text_bad_escape">第 %1$d 个字符处的转义写错了</string>
+    <string name="term_newline_set">Newline：%1$s</string>
+    <string name="term_newline_unknown">认不出前台程序，长按 Newline 可指定</string>
+    <string name="term_newline_no_info">还没有可以换行的地方</string>
+    <string name="term_newline_off">这个会话的 Newline 已关闭，长按可改</string>
+    <string name="term_a11y_newline_ai">换行，不提交</string>
+    <string name="term_a11y_newline_line">续行，在下一行接着写命令</string>
 </resources>

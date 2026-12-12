@@ -31,6 +31,12 @@ interface ShellSession {
 
     /** 彻底关闭；之后不能再 [connect]。 */
     fun close()
+
+    /**
+     * 终端前台进程的 `/proc/<pid>/cmdline`（NUL 分隔的 argv）。只有本地 pty 读得到；
+     * SSH 看不到远端的进程表，返回 null（终端层改看字节流里的迹象）。
+     */
+    fun foregroundCommand(): String? = null
 }
 
 interface ShellOutput {

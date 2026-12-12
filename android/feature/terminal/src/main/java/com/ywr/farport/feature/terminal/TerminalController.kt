@@ -89,8 +89,15 @@ class TerminalController(
 
     val latency = LatencyProbe()
 
+    /** 程序有没有开键盘协议（仿真器不认那些序列，在字节流上另看）。 */
+    private val keyboardProtocol = KeyboardProtocolSniffer()
+
+    /** 每来一批输出、会话状态变了都回调一次（主线程）：Newline 键据此重新判定前台程序。 */
+    var onForegroundMayChange: (() -> Unit)? = null
+
     private val shellOutput = object : ShellOutput {
         override fun onOutput(data: ByteArray, length: Int) {
+            keyboardProtocol.feed(data, length)
             synchronized(lock) {
                 emulator.append(data, length)
                 pendingScrolled.addAndGet(emulator.scrollCounter)
@@ -112,7 +119,10 @@ class TerminalController(
                     val msg = s.reason?.let { tx(R.string.term_disconnected_reason, it) } ?: tx(R.string.term_session_ended)
                     feedLocal("\r\n\u001b[2m[$msg]\u001b[0m\r\n")
                 }
+                // 断开 / 重连：程序开过的键盘协议不作数了
+                if (s is SessionState.Connecting || s is SessionState.Disconnected) keyboardProtocol.reset()
                 last = s
+                onForegroundMayChange?.invoke()
             }
         }
     }
@@ -123,6 +133,7 @@ class TerminalController(
                 updatePosted.set(false)
                 onScreenUpdate?.invoke(pendingScrolled.getAndSet(0))
                 version++
+                onForegroundMayChange?.invoke()
             }
         }
     }
@@ -170,6 +181,34 @@ class TerminalController(
     fun paste(text: String) {
         // emulator.paste 会处理 bracketed paste 与换行归一化，并经 termOutput 写出
         synchronized(lock) { emulator.paste(text) }
+    }
+
+    /**
+     * 现在前台是什么的一份快照（Newline 键的状态机用，见 [Foreground]）。
+     * 本地 pty 读前台进程名；SSH 只有仿真器的几个模式位、窗口标题和字节流里看到的键盘协议开关。
+     */
+    fun foreground(): Foreground {
+        val live = session.state.value == SessionState.Connected && outputCounter.get() > 0
+        val alt: Boolean
+        val mouse: Boolean
+        val hidden: Boolean
+        val osc: String?
+        synchronized(lock) {
+            alt = emulator.isAlternateBufferActive
+            mouse = emulator.isMouseTrackingActive
+            hidden = !emulator.isCursorEnabled
+            osc = emulator.title
+        }
+        return Foreground(
+            live = live,
+            process = if (live) session.foregroundCommand()?.let(ProcessNames::of) else null,
+            title = osc,
+            altScreen = alt,
+            mouse = mouse,
+            cursorHidden = hidden,
+            keyboardProtocol = keyboardProtocol.active,
+            screen = { synchronized(lock) { emulator.screen.getSelectedText(0, 0, columns, rows - 1) } },
+        )
     }
 
     /** 渲染层每帧画完后调用，用来结算「按键→回显上屏」延迟。 */

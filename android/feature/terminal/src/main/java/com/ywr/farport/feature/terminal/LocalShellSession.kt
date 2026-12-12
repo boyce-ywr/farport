@@ -118,6 +118,18 @@ class LocalShellSession(
         }
     }
 
+    /**
+     * pty 的前台进程：shell 的 `/proc/<pid>/stat` 第 8 个字段是控制终端的前台进程组，组长的 cmdline 就是正在跑的程序
+     * （没有在跑别的程序时就是 shell 自己）。同一个 uid 的进程，/proc 读得到。
+     */
+    override fun foregroundCommand(): String? {
+        val p = proc ?: return null
+        return runCatching {
+            val group = ProcessNames.foregroundGroup(File("/proc/${p.pid}/stat").readText()) ?: p.pid
+            File("/proc/$group/cmdline").readText()
+        }.getOrNull()
+    }
+
     override fun resize(columns: Int, rows: Int) {
         this.columns = columns
         this.rows = rows
