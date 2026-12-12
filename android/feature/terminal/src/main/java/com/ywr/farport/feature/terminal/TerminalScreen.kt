@@ -16,11 +16,13 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.ime
+import androidx.compose.foundation.layout.isImeVisible
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -88,6 +90,7 @@ data class TerminalChromeColors(
  * （内置键盘 / 系统键盘 + 不再问），长按键盘按钮随时重选。内置键盘是应用内的面板（[KeyboardPanel]），功能行最右是「收起」，
  * ⌨ 切到「快捷键栏 + 系统键盘」；快捷键栏上的 ⌨ 再切回来，系统键盘用返回键收起（互斥规则见 [KeyboardDock]）。
  */
+@OptIn(ExperimentalLayoutApi::class) // WindowInsets.isImeVisible
 @Composable
 fun TerminalScreen(
     controller: TerminalController,
@@ -332,9 +335,11 @@ fun TerminalScreen(
             }
         }
         // 系统键盘弹出来过、现在没了 = 用户用返回键把它收起来了：键盘关闭，快捷键栏跟着走，终端回满。
-        // 等一小段再关：转屏时它会闪一下，回来了（或被抽屉盖住了）这个等待就取消
-        LaunchedEffect(wantsIme, imeVisible) {
-            if (keyboard.imeGone(imeVisible, wantsIme)) {
+        // 这里看的是「输入法窗口还在不在」而不是它占的高度：转屏时高度会掉到 0 再回来（靶机上约 200 ms），窗口一直在。
+        // 仍然稍等一下再关，等的这一小段里它回来了（或被抽屉盖住了）就取消
+        val imeShown = WindowInsets.isImeVisible
+        LaunchedEffect(wantsIme, imeShown) {
+            if (keyboard.imeGone(imeShown, wantsIme)) {
                 delay(IME_GONE_MS)
                 keyboard.close()
             }
@@ -394,7 +399,7 @@ fun TerminalScreen(
 private const val IME_AFTER_SWITCH_MS = 120L
 
 /** 系统键盘不见了之后等这么久还没回来，才当作用户把它收起来了。 */
-private const val IME_GONE_MS = 350L
+private const val IME_GONE_MS = 150L
 
 /**
  * 状态条上的键盘按钮：点一下开 / 关键盘，长按重新选用哪一种。键盘开着（或正在选）时是强调色。
