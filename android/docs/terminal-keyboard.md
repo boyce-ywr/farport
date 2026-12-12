@@ -224,7 +224,7 @@ dev@rig:~$ python3 hex.py claude         # 同上，先把标题设成 claude、
 | `11-path-dialog` | 新建文件夹对话框里用面板（`build-out`，`-` 来自符号行第 2 页） |
 | `12-path-settings` | 设置里的附件上传目录用面板 |
 | `13-bytes` | 字节级证据 |
-| `14-newline-unknown-hint` `14b-newline-menu` | vim 里 Newline 置灰、点一下的提示；长按弹出的 Auto / AI CLI / Shell / Off |
+| `14-newline-unknown-hint` `14b-newline-menu` | vim 里 Newline 置灰、点一下的提示；长按弹出的 Auto / AI CLI / Shell / Off（`14-newline-unknown-hint-dark-en.png` 是英文界面下的同一处） |
 
 ### 回归
 
@@ -255,7 +255,7 @@ dev@rig:~$ python3 hex.py claude         # 同上，先把标题设成 claude、
 | `./gradlew :app:assembleRelease :app:assembleDebug test --rerun-tasks` | BUILD SUCCESSFUL；`^w: ` 0 行，`Problem found` 0 行 |
 | 单测 | 1152 条全过，其中新增 126 条：`:core:keyboard` 82（几何 14、修饰键 9、时间与翻页 9、按键分发 15、气泡 7、触摸逻辑 18、输入框 10），`:feature:terminal` 44（Newline 23、面板到字节 16、互斥与切换 5） |
 | 设备端测试 | `:core:keyboard` 读屏语义 6 条，靶机上 OK |
-| release 体积（未签名，同一工作区对比 main `32ce041`） | 7,451,774 B → 7,498,618 B，**+46,844 B（45.7 KB）** |
+| release 体积（未签名，同一工作区对比 main `32ce041`） | 7,451,774 B → 7,498,586 B，**+46,812 B（45.7 KB）** |
 | `python3 tools/i18n_scan.py check` | OK；键帽纯英文（有单测断言键帽文字全是 ASCII），界面文字中英各一份 |
 | 新增依赖 | 应用里没有新增；测试 APK 用了 compose ui-test（已登记 `THIRD_PARTY.md`） |
 
