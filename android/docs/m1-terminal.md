@@ -113,7 +113,7 @@ adb shell dumpsys gfxinfo com.ywr.farport
 - IME 用 `VISIBLE_PASSWORD` 输入类型（逐键语义最可靠），代价是中文输入法的组词预览受限，上屏时才发送。
 - 等宽字体暂时是系统 `FontFamily.Monospace`（JetBrains Mono 子集化留给后续，只需改 `MonoFamily`）。
 - Sixel / iTerm 图片协议：解析层支持，渲染层暂不画。
-- 选区只有长按选词 + 拖动扩选，没有拖拽手柄和边缘自动滚动；10 万行里长距离跳转靠惯性滑动比较慢。
+- 10 万行里长距离跳转靠惯性滑动比较慢。（选区的手柄、浮层、边缘自动滚动后来补上了，见 `terminal-selection.md`。）
 - scrollback 每行约 10 字节 × 列数，20 万行 × 80 列约 160 MB，因此开了 `largeHeap`。
 - javac 有一条 Note：上游 `TerminalSession.java` 用了已弃用的 `Handler()` 构造函数（我们不用这个类，
   但 `TerminalSessionClient` 接口引用它，删不掉）。Kotlin 侧零 warning。
