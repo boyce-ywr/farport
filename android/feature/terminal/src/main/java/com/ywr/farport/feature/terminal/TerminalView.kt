@@ -171,7 +171,8 @@ fun TerminalView(
     /** 按手指现在的位置更新选区。 */
     fun dragSelection() {
         val sel = state.selection ?: return
-        val col = cellCol(drag.x - drag.dx, renderer.cellWidth, controller.columns)
+        val x = pointedX(drag.x, drag.dx, viewSize.width, handleRadius / 2)
+        val col = cellCol(x, renderer.cellWidth, controller.columns)
         val row = cellRow(drag.y - drag.dy, state.scrollPx, renderer.cellHeight, topRow(), controller.rows - 1)
         val end = drag.end
         select(if (end != null) sel.withEnd(end, col, row) else (drag.word ?: sel).extendedTo(col, row))

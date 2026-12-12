@@ -58,6 +58,20 @@ internal fun Selection.resized(columnsChanged: Boolean, cursorRowDelta: Int, top
 internal fun cellCol(x: Float, cellWidth: Float, columns: Int): Int =
     floor(x / cellWidth).toInt().coerceIn(0, columns - 1)
 
+/**
+ * 拖手柄时，手指的 x → 它指的那一点的 x。手柄挂在选区外侧，抓着它的手指比它指的那一格偏出去 [dx]（手指 − 格子中心）；
+ * 平时照这个偏移走。但手指到了屏幕边就没法再往外了：照原样算，起点手柄永远够不着第一列、终点手柄够不着最后一列。
+ * 所以离边不到 |dx| 的那一小段里走得快一点，手指离边还有 [margin] 时指的那一点正好到边。
+ */
+internal fun pointedX(x: Float, dx: Float, width: Int, margin: Float): Float {
+    val reach = abs(dx)
+    if (reach <= margin) return x - dx
+    val toEdge = if (dx < 0f) x else width - x
+    if (toEdge >= reach) return x - dx
+    val inward = (toEdge - margin) * 2 * reach / (reach - margin)
+    return if (dx < 0f) inward else width - inward
+}
+
 /** 触摸点的 y → 外部行号（[scrollPx] 是往回卷的像素数）。钳在 [topRow]..[bottomRow]。 */
 internal fun cellRow(y: Float, scrollPx: Float, cellHeight: Float, topRow: Int, bottomRow: Int): Int =
     floor((y - scrollPx) / cellHeight).toInt().coerceIn(topRow, bottomRow)

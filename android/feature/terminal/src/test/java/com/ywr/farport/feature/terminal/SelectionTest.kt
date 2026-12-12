@@ -170,6 +170,55 @@ class SelectionTest {
         assertEquals("拖到内容区下面去：最多到屏幕最后一行", 23, cellRow(99999f, 0f, ch, -100, 23))
     }
 
+    @Test fun `手柄挂在选区外侧：手指到了屏幕边，起点手柄够得着第一列、终点手柄够得着最后一列`() {
+        // 41 列 × 26 px = 1066，内容区宽 1070；手柄半径 26，抓在圆心上：手指比它指的格子中心偏出去 26 + 13 = 39 px
+        val cw = 26f
+        val width = 1070
+        val margin = 13f
+        fun col(x: Float, dx: Float) = cellCol(pointedX(x, dx, width, margin), cw, 41)
+
+        // 起点手柄往左挂（dx < 0）。离边远的时候就是减掉偏移
+        assertEquals(500f + 39f, pointedX(500f, -39f, width, margin), 0f)
+        assertEquals("照原样算，手指贴到最左边也只指到第 1 列", 1, cellCol(0f + 39f, cw, 41))
+        assertEquals("手指到边：第一列", 0, col(0f, -39f))
+        assertEquals("离边还有 13 px 就已经是第一列", 0, col(13f, -39f))
+        assertEquals(0, col(17f, -39f))
+        assertEquals(1, col(22f, -39f))
+        assertEquals("接上的地方不跳", 78f, pointedX(39f, -39f, width, margin), 0.001f)
+        // 一路往左拖，指到的列只减不增、一列都不跳过
+        var last = 41
+        var x = 300f
+        while (x >= 0f) {
+            val c = col(x, -39f)
+            assertTrue("x=$x: $last → $c", c == last || c == last - 1 || last == 41)
+            last = c
+            x -= 1f
+        }
+        assertEquals(0, last)
+
+        // 终点手柄往右挂（dx > 0）
+        assertEquals(500f - 39f, pointedX(500f, 39f, width, margin), 0f)
+        assertEquals("照原样算，手指贴到最右边只指到第 39 列", 39, cellCol(width - 39f, cw, 41))
+        assertEquals("手指到边：最后一列", 40, col(width.toFloat(), 39f))
+        assertEquals(40, col(width - 13f, 39f))
+        assertEquals("接上的地方不跳", width - 78f, pointedX(width - 39f, 39f, width, margin), 0.001f)
+        last = -1
+        x = 700f
+        while (x <= width) {
+            val c = col(x, 39f)
+            assertTrue("x=$x: $last → $c", c == last || c == last + 1 || last == -1)
+            last = c
+            x += 1f
+        }
+        assertEquals(40, last)
+
+        // 长按后接着拖没有偏移（手指就在字上）；抓在手柄尖上偏移很小：原样
+        assertEquals(5f, pointedX(5f, 0f, width, margin), 0f)
+        assertEquals(5f + 10f, pointedX(5f, -10f, width, margin), 0f)
+        // 贴边翻到里面的手柄（第一列的起点往右挂）：往里拖不受影响
+        assertEquals(3, col(39f + 3.5f * cw, 39f))
+    }
+
     @Test fun `长按选词后接着拖：词一直留在选区里，往哪边拖就往哪边长`() {
         val word = Selection(4, 1, 8, 1)
         assertEquals("还在词里", word, word.extendedTo(6, 1))
