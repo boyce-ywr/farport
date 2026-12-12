@@ -55,6 +55,7 @@ class PanelInputTest {
         override fun newlineMode(index: Int) = input.chooseNewline(NewlineMode.entries[index])
         override fun paste() {}
         override fun ime() {}
+        override fun hide() {}
     }
 
     @After fun tearDown() = Dispatchers.resetMain()

@@ -67,7 +67,7 @@ class PanelLayout(
 
 /**
  * 方案 C 的尺寸（README「规格」）。全部是 dp；[layout] 按面板宽度算出每个键的位置。
- * 在 411.43dp 宽（1080 px @ 420dpi）上：字母键 36.7 × 50、符号行键 28.3 × 36、总高 316。
+ * 在 411.43dp 宽（1080 px @ 420dpi）上：字母键 36.7 × 50、符号行键 28.3 × 36、功能行键 33.0 × 40、总高 316。
  */
 object PanelGeometry {
     const val PAD_H = 4f
@@ -150,7 +150,9 @@ object PanelGeometry {
             }
         }
 
-        row(PanelKeys.FUNCTION, FN_H * scale)
+        // 功能行：11 个键等分（比字母键窄一点；最右是「收起」）
+        val fw = (area - GAP * (PanelKeys.FUNCTION.size - 1)) / PanelKeys.FUNCTION.size
+        row(PanelKeys.FUNCTION, FN_H * scale) { fw }
         y += (FN_H + FN_GAP) * scale
 
         val layer = if (sym) PanelKeys.SYMBOLS else PanelKeys.LETTERS

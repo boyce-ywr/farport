@@ -25,6 +25,7 @@
     <string name="kb_a11y_paste">粘贴</string>
     <string name="kb_a11y_copy">复制选中的文字</string>
     <string name="kb_a11y_ime">切换到系统键盘</string>
+    <string name="kb_a11y_hide">收起键盘</string>
     <string name="kb_a11y_symbols">符号与数字</string>
     <string name="kb_a11y_letters">字母</string>
     <string name="kb_a11y_ctrl_r">Ctrl R，搜索历史</string>

@@ -22,17 +22,23 @@ class PanelGeometryTest {
         assertEquals(316f - 6f, slot("enter").bottom, 0.01f)
     }
 
-    @Test fun `字母键 36·7 × 50，符号行键 28·3 × 36，功能行 36·7 × 40`() {
+    @Test fun `字母键 36·7 × 50，符号行键 28·3 × 36，功能行 11 个键 33·0 × 40，最右是收起`() {
         val q = slot("q")
         assertEquals(36.7f, q.w, 0.05f)
         assertEquals(50f, q.h, 0.01f)
         val tilde = slot("~")
         assertEquals(28.3f, tilde.w, 0.05f)
         assertEquals(36f, tilde.h, 0.01f)
-        for (id in listOf("esc", "tab", "ctrl", "alt", "left", "up", "down", "right", "paste", "ime")) {
-            assertEquals(id, 36.7f, slot(id).w, 0.05f)
+        val fn = listOf("esc", "tab", "ctrl", "alt", "left", "up", "down", "right", "paste", "ime", "hide")
+        assertEquals(fn, l.keys.filter { it.y == slot("esc").y }.map { it.key.id })
+        for (id in fn) {
+            assertEquals(id, 33.0f, slot(id).w, 0.05f)
             assertEquals(id, 40f, slot(id).h, 0.01f)
         }
+        // 「收起」贴着面板右边；⌨ 紧挨在它左边，键距还是 4
+        assertEquals(w - 4f, slot("hide").right, 0.01f)
+        assertEquals(4f, slot("hide").x - slot("ime").right, 0.01f)
+        assertEquals(KeyKind.Hide, slot("hide").key.kind)
     }
 
     @Test fun `底排与第三排的定宽键：⇧ ⌫ 57·1、Sym 55·1、Newline 46·9、空格 175·3、Enter 73·4`() {

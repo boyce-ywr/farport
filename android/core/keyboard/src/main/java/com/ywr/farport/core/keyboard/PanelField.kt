@@ -101,6 +101,7 @@ internal class FieldTarget(
     private val change: (TextFieldValue) -> Unit,
     private val done: () -> Unit,
     private val toSystem: () -> Unit,
+    private val hide: () -> Unit,
     private val clipboard: ClipboardManager?,
     private val context: android.content.Context,
 ) : KeySink {
@@ -126,6 +127,7 @@ internal class FieldTarget(
     }
     override fun copy() = apply(FieldKeys.copy(buffer()))
     override fun ime() = toSystem()
+    override fun hide() = hide.invoke()
 }
 
 /** 剪贴板里现在有没有能粘贴的东西（剪贴板变了、窗口重新拿到焦点都重新看一眼）。Paste 键据此置灰。 */
@@ -206,13 +208,15 @@ fun rememberPanelField(value: TextFieldValue, onValueChange: (TextFieldValue) ->
     val host = LocalPanelHost.current.takeIf { LocalKbStyle.current != null }
     val context = LocalContext.current
     val keyboard = LocalSoftwareKeyboardController.current
+    val focus = LocalFocusManager.current
     var system by remember { mutableStateOf(false) }
     var focused by remember { mutableStateOf(false) }
     val current by rememberUpdatedState(value)
     val change by rememberUpdatedState(onValueChange)
     val done by rememberUpdatedState(onDone)
     val target = remember(host) {
-        FieldTarget({ current }, { change(it) }, { done() }, { system = true }, context.getSystemService(ClipboardManager::class.java), context)
+        // 收起 = 输入框放掉焦点（和返回键一样），再点输入框面板又出来
+        FieldTarget({ current }, { change(it) }, { done() }, { system = true }, { focus.clearFocus() }, context.getSystemService(ClipboardManager::class.java), context)
     }
     val usesPanel = FieldKeys.usesPanel(host != null, system)
     val shows = FieldKeys.showsPanel(host != null, system, focused)

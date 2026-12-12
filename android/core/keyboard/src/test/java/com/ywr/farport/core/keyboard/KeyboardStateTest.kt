@@ -16,6 +16,7 @@ class KeyboardStateTest {
         override fun paste() { log += "paste" }
         override fun copy() { log += "copy" }
         override fun ime() { log += "ime" }
+        override fun hide() { log += "hide" }
         private fun flags(c: Chord) = (if (c.ctrl) "C" else "") + (if (c.alt) "A" else "") + (if (c.shift) "S" else "")
         fun take(): List<String> = log.toList().also { log.clear() }
     }
@@ -84,6 +85,15 @@ class KeyboardStateTest {
         tap("ime")
         assertEquals(listOf("paste", "ime"), sink.take())
         assertEquals(ModState.Armed, state.mods.ctrl)
+    }
+
+    @Test fun `收起键：只告诉接收方收起，不发字，也不消耗点亮 · 锁存的修饰键`() {
+        tap("ctrl")
+        tap("shift", 1000); tap("shift", 1100)
+        tap("hide", 5000)
+        assertEquals(listOf("hide"), sink.take())
+        assertEquals(ModState.Armed, state.mods.ctrl)
+        assertEquals(ModState.Locked, state.mods.shift)
     }
 
     @Test fun `剪贴板为空时 Paste 禁用：点了什么都不发；没有选区时 Copy 同理`() {

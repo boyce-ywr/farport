@@ -27,8 +27,11 @@ interface KeySink {
 
     fun copy() {}
 
-    /** 切系统键盘。 */
+    /** ⌨：切到另一种键盘（面板 → 系统键盘），选择由接收方记住。 */
     fun ime()
+
+    /** 收起键（功能行最右的下箭头）：把面板收起来，回到没有键盘的状态。 */
+    fun hide()
 }
 
 /**
@@ -71,6 +74,8 @@ class KeyboardState(val mods: Modifiers = Modifiers()) {
             KeyKind.Mod -> key.mod?.let { mods.tap(it, nowMs) }
             KeyKind.Sym -> sym = !sym
             KeyKind.Ime -> sink.ime()
+            // 收起不是「下一个键」：点亮的修饰键留着，下次打开还在
+            KeyKind.Hide -> sink.hide()
             // 粘贴 / 复制不是「下一个键」：不消耗点亮的修饰键
             KeyKind.Paste -> if (options.pasteEnabled) sink.paste()
             KeyKind.Copy -> if (options.copyEnabled) sink.copy()

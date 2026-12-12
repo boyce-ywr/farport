@@ -45,6 +45,7 @@ class PanelSemanticsTest {
         override fun newlineMode(index: Int) { log += "mode:$index" }
         override fun paste() { log += "paste" }
         override fun ime() { log += "ime" }
+        override fun hide() { log += "hide" }
     }
     private val state = KeyboardState()
     private var options by mutableStateOf(

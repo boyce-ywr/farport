@@ -345,6 +345,7 @@ fun TerminalScreen(
                             showImeAfterSwitch = true
                             onKeyboard(TerminalKeyboard.System)
                         }
+                        override fun hide() {}
                     }
                 }
                 KeyboardPanel(
