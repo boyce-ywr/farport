@@ -16,7 +16,6 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.HorizontalDivider
@@ -205,8 +204,8 @@ internal fun PropertiesDialog(backend: FileBackend, entry: FileEntry, onDismiss:
         onDismissRequest = onDismiss,
         title = { Text(fresh.name, maxLines = 2, overflow = TextOverflow.Ellipsis) },
         text = {
-            SelectionContainer {
-                Column(Modifier.verticalScroll(rememberScrollState()).inAppTextMenu(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Selectable {
+                Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     PropertyRow(tx(R.string.fm_prop_location), "${backend.displayName}  ${PosixPath.parent(fresh.path) ?: "/"}")
                     PropertyRow(tx(R.string.fm_prop_type), if (fresh.isDirectory) tx(R.string.fm_folder) else FileKinds.of(fresh).label + fresh.extension.let { if (it.isEmpty()) "" else tx(R.string.fm_ext_suffix, it) })
                     if (fresh.isDirectory) {

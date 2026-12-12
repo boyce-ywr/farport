@@ -1,6 +1,7 @@
 package com.ywr.farport.feature.files.preview
 
 import com.ywr.farport.core.base.tx
+import com.ywr.farport.feature.files.Selectable
 import com.ywr.farport.feature.files.R
 import android.content.ClipData
 import android.content.ClipboardManager
@@ -25,7 +26,6 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -146,7 +146,7 @@ internal fun MarkdownPreview(workspace: FilesWorkspace, request: PreviewRequest)
                 CenterMessage(tx(R.string.fm_empty_document))
             } else {
                 val env = MdEnv(workspace, request, baseDir, LocalFilesStyle.current, onLink)
-                SelectionContainer {
+                Selectable {
                     LazyColumn(Modifier.fillMaxSize().padding(horizontal = 16.dp)) {
                         item { Box(Modifier.height(10.dp)) }
                         itemsIndexed(list) { _, block -> MdBlockView(block, env) }

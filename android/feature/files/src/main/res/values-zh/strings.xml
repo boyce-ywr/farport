@@ -92,6 +92,10 @@
     <string name="fm_found_in_and_subfolders">在 %1$s 及子目录里找到 %2$s 项</string>
     <string name="fm_select_all">全选</string>
     <string name="fm_copy">复制</string>
+    <string name="fm_copy_error">复制报错</string>
+    <string name="fm_copied">已复制</string>
+    <string name="fm_copy_all">复制全文</string>
+    <string name="fm_copied_partial">内容太长，一次放不进剪贴板：只复制了开头的 %1$s 个字符</string>
     <string name="fm_move">移动</string>
     <string name="fm_extract">解压</string>
     <string name="fm_download">下载</string>

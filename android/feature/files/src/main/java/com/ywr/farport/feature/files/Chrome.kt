@@ -18,6 +18,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.contextmenu.data.TextContextMenuKeys
 import androidx.compose.foundation.text.contextmenu.modifier.filterTextContextMenuComponents
+import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -27,9 +28,13 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.ywr.farport.core.base.ClipText
+import com.ywr.farport.core.base.copyText
+import com.ywr.farport.core.base.tx
 
 /** 顶栏/工具条上的文字按钮，和终端状态条的 ChromeButton 同一个长相。 */
 @Composable
@@ -108,8 +113,13 @@ internal fun CenterMessage(
     /** 第二个动作（如连不上时的「编辑主机」），排在 [action] 右边。 */
     secondary: String? = null,
     onSecondary: () -> Unit = {},
+    /** 报错发生在哪（哪台主机、哪个路径）：「复制报错」会带上，贴给别人时才知道说的是哪里。 */
+    where: String? = null,
     onAction: () -> Unit = {},
 ) {
+    // 报错：原因可以长按选中，旁边再给一个「复制报错」（标题 + 原因 + 位置 + 版本环境，一次拿全）
+    val copyable = isError && detail != null
+    val context = LocalContext.current
     Box(modifier.fillMaxSize().padding(24.dp), contentAlignment = Alignment.Center) {
         Column(horizontalAlignment = Alignment.CenterHorizontally) {
             if (art != null) FilesIllustration(art, isError, Modifier.padding(bottom = 6.dp))
@@ -120,13 +130,16 @@ internal fun CenterMessage(
                 textAlign = TextAlign.Center,
             )
             if (detail != null) {
-                Text(
-                    detail,
-                    modifier = Modifier.padding(top = 6.dp),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    textAlign = TextAlign.Center,
-                )
+                val text = @Composable {
+                    Text(
+                        detail,
+                        modifier = Modifier.padding(top = 6.dp),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        textAlign = TextAlign.Center,
+                    )
+                }
+                if (copyable) Selectable(content = text) else text()
             }
             if (progress) {
                 androidx.compose.material3.LinearProgressIndicator(
@@ -135,10 +148,11 @@ internal fun CenterMessage(
                     trackColor = MaterialTheme.colorScheme.outline,
                 )
             }
-            if (secondary != null) {
+            if (secondary != null || copyable) {
                 androidx.compose.foundation.layout.Row(Modifier.padding(top = 8.dp)) {
                     if (action != null) ChromeAction(action, emphasized = true, onClick = onAction)
-                    ChromeAction(secondary, emphasized = true, onClick = onSecondary)
+                    if (secondary != null) ChromeAction(secondary, emphasized = true, onClick = onSecondary)
+                    if (copyable) CopyErrorAction(title, detail, where, context)
                 }
             } else if (action != null) {
                 ChromeAction(action, Modifier.padding(top = 8.dp), emphasized = true, onClick = onAction)
@@ -170,6 +184,26 @@ internal fun Modifier.pinchZoom(onZoom: (factor: Float) -> Unit, onEnd: () -> Un
         }
         if (zoomed) onEnd()
     }
+}
+
+/** 「复制报错」：把 [ClipText.errorReport] 的全文放进剪贴板。 */
+@Composable
+internal fun CopyErrorAction(title: String, detail: String?, where: String?, context: android.content.Context = LocalContext.current) {
+    ChromeAction(tx(R.string.fm_copy_error)) {
+        context.copyText("error", ClipText.errorReport(title, detail, where), tx(R.string.fm_copied))
+    }
+}
+
+/**
+ * 这块内容里的文字可以长按选中，选中后的浮层只有 复制 / 全选（[inAppTextMenu]）。
+ *
+ * 凡是用户可能想抄走的文字（报错原文、指纹、公钥、地址、路径、版本号…）都包一层它；
+ * 自带菜单白名单，所以放在对话框、底部面板这些独立窗口里也不会冒出系统的「智能文本操作」。
+ * 里面的按钮照常能点；整行可点的列表行不要包（长按归行自己的菜单）。
+ */
+@Composable
+fun Selectable(modifier: Modifier = Modifier, content: @Composable () -> Unit) {
+    SelectionContainer(modifier.inAppTextMenu(), content = content)
 }
 
 /**

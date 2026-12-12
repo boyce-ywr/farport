@@ -1,10 +1,14 @@
 package com.ywr.farport.feature.files.preview
 
+import com.ywr.farport.core.base.ClipText
+import com.ywr.farport.core.base.copyText
 import com.ywr.farport.core.base.fmt
 import com.ywr.farport.core.base.tx
+import com.ywr.farport.feature.files.Selectable
 import com.ywr.farport.feature.files.R
 import android.os.SystemClock
 import android.util.Log
+import android.widget.Toast
 import androidx.compose.foundation.background
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Box
@@ -21,7 +25,6 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.text.selection.DisableSelection
-import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -43,6 +46,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
@@ -196,6 +200,7 @@ internal fun TextPreview(backend: FileBackend, entry: FileEntry, language: CodeL
     val style = LocalFilesStyle.current
     val scheme = MaterialTheme.colorScheme
     val scope = rememberCoroutineScope()
+    val context = LocalContext.current
 
     var forced by remember { mutableStateOf<TextEncoding?>(null) }
     var doc by remember { mutableStateOf<TextDocument?>(null) }
@@ -298,6 +303,15 @@ internal fun TextPreview(backend: FileBackend, entry: FileEntry, language: CodeL
             )
             ChromeAction(if (wrap) tx(R.string.fm_wrap_on) else tx(R.string.fm_wrap_off)) { wrap = !wrap }
             ChromeAction(tx(R.string.fm_goto_line)) { gotoDialog = true }
+            // 长按拖选只够得着屏幕上这几行：整篇要抄走就用它（太长的只取开头，并说明）
+            ChromeAction(tx(R.string.fm_copy_all), enabled = complete) {
+                scope.launch {
+                    val (text, whole) = withContext(Dispatchers.IO) { runCatching { d.head(ClipText.MAX_CHARS) }.getOrNull() } ?: return@launch
+                    if (context.copyText(entry.name, text, tx(R.string.fm_copied)) && !whole) {
+                        Toast.makeText(context, tx(R.string.fm_copied_partial, fmt("%,d", text.length)), Toast.LENGTH_LONG).show()
+                    }
+                }
+            }
             ChromeAction("A−") { fontSp = (fontSp - 1f).coerceAtLeast(MIN_FONT_SP) }
             ChromeAction("A+") { fontSp = (fontSp + 1f).coerceAtMost(MAX_FONT_SP) }
         }
@@ -324,7 +338,7 @@ internal fun TextPreview(backend: FileBackend, entry: FileEntry, language: CodeL
             val contentWidth = if (wrap) viewport else maxOf(viewport, gutter + charWidth * (d.longestSegmentBytes + 2) + 16.dp)
             Box(if (wrap) Modifier.fillMaxSize() else Modifier.fillMaxSize().horizontalScroll(rememberScrollState())) {
                 // 长按可以选中并复制屏幕上的文字（选区只在当前可见的这些行里有效）
-                SelectionContainer {
+                Selectable {
                 LazyColumn(state = listState, modifier = Modifier.width(contentWidth).fillMaxSize()) {
                     items(count = segments, key = { it }) { index ->
                         val page = pager.get(index / TextDocument.PAGE_SEGMENTS)
