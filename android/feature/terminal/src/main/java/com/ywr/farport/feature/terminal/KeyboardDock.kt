@@ -12,7 +12,7 @@ enum class TerminalKeyboard {
 }
 
 /** 终端底下现在放什么。 */
-enum class Dock { Panel, KeyBar, None }
+enum class Dock { Panel, KeyBar, Chooser, None }
 
 /**
  * 面板与系统键盘互斥的规则（纯函数）：
@@ -28,6 +28,18 @@ object KeyboardDock {
         imeVisible -> Dock.None
         else -> Dock.Panel
     }
+
+    /**
+     * 带开关的规则（[KeyboardToggle]）：关着 = 底下什么都没有；正在选 = 选择条；开着 = 按上面的互斥规则放面板或快捷键栏。
+     */
+    fun dock(phase: KeyboardPhase, kind: TerminalKeyboard, imeVisible: Boolean): Dock = when (phase) {
+        KeyboardPhase.Closed -> Dock.None
+        KeyboardPhase.Choosing -> Dock.Chooser
+        KeyboardPhase.Open -> dock(kind, imeVisible)
+    }
+
+    /** 带开关的：只有键盘开着、用的是系统键盘时终端才建输入连接——关着的时候点终端不会把系统键盘带出来。 */
+    fun softKeyboard(phase: KeyboardPhase, kind: TerminalKeyboard): Boolean = phase == KeyboardPhase.Open && softKeyboard(kind)
 
     /** 终端收不收系统输入法（建不建输入连接、点按弹不弹键盘）。 */
     fun softKeyboard(mode: TerminalKeyboard): Boolean = mode == TerminalKeyboard.System

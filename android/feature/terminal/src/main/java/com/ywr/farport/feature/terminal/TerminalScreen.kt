@@ -368,7 +368,7 @@ fun TerminalScreen(
                 KeyboardDock.withKeyboardKey(keyBar.shownRows(availableHeight)), input, fontFamily, landscape,
                 onPaste = ::pasteFromClipboard, onKeyboard = { onKeyboard(TerminalKeyboard.Panel) },
             )
-            Dock.None -> {}
+            Dock.Chooser, Dock.None -> {}
         }
     }
     }
