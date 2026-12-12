@@ -65,7 +65,7 @@
 
 | 位置 | 修前 | 结论 | 修后 | 截图 |
 |---|---|---|---|---|
-| 终端「会话断开了」卡片上的原因 | 不能 | **待修**：卡片在 `feature/terminal`（本单禁改），原因文字本身的选中留给 `fix/terminal-selection` | 经应用层的 `disconnectedExtra` 插槽加了「复制报错」（不动终端模块） | a07 a08 → b04 b05 b06 |
+| 终端「会话断开了」卡片上的原因 | 不能 | **待修 → 一键复制已修**；卡片在 `feature/terminal`（本单禁改），所以原因文字本身仍不能拖选 | 经应用层的 `disconnectedExtra` 插槽加了「复制报错」（不动终端模块）；合并 PR #30（终端选择）之后重测仍正常 | a07 a08 → b04 b05 b06，合并后 b39 b40 |
 | 「无法连接」弹窗（跳板配置坏了等） | 不能 | **待修 → 已修** | 正文可选中 + 「复制报错」 | b29 b30 b31 |
 | 文件页「打不开这个位置」（SFTP 连不上） | 不能 | **待修 → 已修** | 原因可选中 + 「复制报错」（带主机名和路径） | a09 → b18 b19 b20 |
 | 远控连接失败卡片（标题 / 原因 / 下一步） | 不能 | **待修 → 已修** | 三段都可选中 + 「复制报错」 | a20 → b07 b08 |
@@ -150,7 +150,7 @@
 
 ## 中英文 / 深浅色
 
-新增文案 9 条，中英各一份（`python3 tools/i18n_scan.py check` 通过）。英文 + 浅色实测：主机长按菜单
+新增字符串 11 条（三个模块里共 8 句不同的话），另改名 1 条，中英各一份（`python3 tools/i18n_scan.py check` 通过）。英文 + 浅色实测：主机长按菜单
 （Copy address / Duplicate，c01）、报错弹窗（Copy error，c02）、复制最近日志（c03）、文件页连不上（c04）、
 终端断开卡片（c05）——文字都放得下，没有截断或换行错位。
 
@@ -174,6 +174,19 @@
 - `core/files/TextDocument.head`：按页把整篇文字拼回来（被硬切的长行接回去），`TextDocumentTest` 加 2 条
 - `feature/remote`：不依赖 `:feature:files`，自带一份同口径的 `Selectable`
 - 终端：只在 `MainActivity` 里经 `disconnectedExtra` 插槽加「复制报错」，`feature/terminal/**` 一行没动
+
+## 验收数字
+
+（合并 `main` @ 50b21f3，即 PR #30 终端选择之后量的）
+
+| 项 | 结果 |
+|---|---|
+| `./gradlew :app:assembleRelease` | BUILD SUCCESSFUL，`^w: ` 0 行、`Problem found` 0 行 |
+| `./gradlew test --rerun-tasks` | BUILD SUCCESSFUL：1026 条，0 失败，0 错误，19 跳过（都是要真机 / 外部靶机的既有用例） |
+| 新增单测 | `ClipTextTest` 18 条（脱敏 / 截断 / 报错全文 / 最近日志）、`TextDocumentTest` 2 条（`head`） |
+| 体积（同一工作区的未签名 release 包） | `main` 7,444,830 B → 本分支 7,451,778 B，**+6,948 B**（红线 ≤ 20 KB） |
+| `python3 tools/i18n_scan.py check` | 通过 |
+| 改动范围 | `feature/terminal/**`、`TerminalView.kt`、`app/**/ui/terminal/**` 零改动；没碰 RDP / VNC 渲染、地址校验、收藏、tmux 功能 |
 
 ## 怎么复现
 
