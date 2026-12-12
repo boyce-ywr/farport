@@ -1013,8 +1013,9 @@ private fun FarportRoot(app: FarportApp, onRecreate: () -> Unit) {
                                 overlay = { UploadOverlay(uploads) },
                                 onEditConnection = editHost,
                                 disconnectedArt = { Illustration(Art.Disconnected, size = 88.dp) },
-                                // 返回键：先收文件抽屉，再收键盘 / 选择条，最后才离开会话
+                                // 返回键：先收文件抽屉，再收键盘 / 选择条，最后才离开会话；左上角的「‹」不管键盘，直接走
                                 onBack = { if (!drawerBack() && !app.keyboard.back()) screen = Screen.Main },
+                                onUp = { if (!drawerBack()) screen = Screen.Main },
                                 onCloseSession = { closeSession(active.id) },
                                 onOpenFiles = filesKey?.let { key -> { if (showLocation(key)) drawer = key } },
                                 title = me?.name,

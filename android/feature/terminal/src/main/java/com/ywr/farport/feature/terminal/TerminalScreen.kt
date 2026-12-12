@@ -125,6 +125,8 @@ fun TerminalScreen(
     keyboard: KeyboardToggle,
     /** 终端键盘面板的取色（深 / 浅），由 App 主题给。 */
     keyColors: KbColors = KbColors.Dark,
+    /** 状态条左上角的「‹」：离开会话。它不是返回键——键盘开着也直接走，不先收键盘（[onBack] 才是返回键）。 */
+    onUp: () -> Unit = onBack,
     /** 终端被别的东西盖住了（会话里的文件抽屉 / 预览，它会把系统键盘收走）：这期间系统键盘不见了不算用户收起，回来后重新弹。 */
     covered: Boolean = false,
 ) {
@@ -214,7 +216,7 @@ fun TerminalScreen(
                 .padding(horizontal = 4.dp, vertical = 2.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            ChromeButton("‹", description = tx(R.string.term_a11y_back), compact = true, onClick = onBack)
+            ChromeButton("‹", description = tx(R.string.term_a11y_back), compact = true, onClick = onUp)
             val (dot, label) = when (val s = state) {
                 SessionState.Connected -> chrome.ok to tx(R.string.term_state_connected)
                 is SessionState.Connecting -> chrome.busy to s.step
