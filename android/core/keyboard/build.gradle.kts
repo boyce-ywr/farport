@@ -1,0 +1,35 @@
+plugins {
+    id("com.android.library")
+    id("org.jetbrains.kotlin.plugin.compose")
+}
+
+// 应用内自绘的终端键盘面板（方案 C）：键位与几何、修饰键状态机、长按 / 连发 / 符号行翻页的判定，
+// 加上把同一块面板接到普通输入框（路径类）上的那一层。规格见 docs/design/terminal-keyboard/README.md。
+// 只依赖 Compose 与 :core:base；终端（:feature:terminal）和文件管理（:feature:files）都用它。
+android {
+    namespace = "com.ywr.farport.core.keyboard"
+    compileSdk = 37
+    buildToolsVersion = "36.0.0"
+    defaultConfig { minSdk = 26 }
+    buildFeatures { compose = true }
+    compileOptions {
+        sourceCompatibility = JavaVersion.VERSION_17
+        targetCompatibility = JavaVersion.VERSION_17
+    }
+    testOptions {
+        unitTests.isReturnDefaultValues = true
+    }
+}
+
+dependencies {
+    api(project(":core:base"))
+
+    val composeBom = platform("androidx.compose:compose-bom:2026.09.00")
+    implementation(composeBom)
+    implementation("androidx.compose.ui:ui")
+    implementation("androidx.compose.foundation:foundation")
+    implementation("androidx.compose.material3:material3")
+
+    testImplementation(project(":testing"))
+    testImplementation("junit:junit:4.13.2")
+}
