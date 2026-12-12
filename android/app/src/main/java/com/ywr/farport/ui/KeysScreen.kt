@@ -17,7 +17,6 @@ import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Checkbox
@@ -50,7 +49,7 @@ import com.ywr.farport.core.ssh.SshKeys
 import com.ywr.farport.data.SshKeyEntry
 import com.ywr.farport.feature.files.LocalPickerDialog
 import com.ywr.farport.feature.files.StorageAccess
-import com.ywr.farport.feature.files.inAppTextMenu
+import com.ywr.farport.feature.files.Selectable
 import com.ywr.farport.session.BiometricGate
 import com.ywr.farport.ui.theme.MonoFamily
 import kotlinx.coroutines.Dispatchers
@@ -346,7 +345,7 @@ private fun GenerateKeyDialog(
                     }
                 }
                 PassphraseFields(passphrase, { passphrase = it }, again, { again = it }, rememberPw, { rememberPw = it })
-                error?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
+                error?.let { Selectable { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) } }
             }
         },
         confirmButton = {
@@ -480,7 +479,7 @@ private fun ImportKeyDialog(
                     )
                     RememberRow(rememberPw) { rememberPw = it }
                 }
-                error?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
+                error?.let { Selectable { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) } }
             }
         },
         confirmButton = {
@@ -550,12 +549,12 @@ private fun KeyDetailDialog(
         onDismissRequest = onDismiss,
         title = { Text(key.name, maxLines = 1, overflow = TextOverflow.Ellipsis) },
         text = {
-            Column(Modifier.verticalScroll(rememberScrollState()).inAppTextMenu(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 Text(key.typeLabel + if (key.encrypted) tx(R.string.suffix_key_has_passphrase) else tx(R.string.suffix_key_no_passphrase), style = MaterialTheme.typography.bodySmall, color = scheme.onSurfaceVariant)
                 Text(tx(R.string.fingerprint_2), style = MaterialTheme.typography.bodySmall, color = scheme.onSurfaceVariant)
-                SelectionContainer { Text(key.fingerprint, style = MaterialTheme.typography.bodySmall.copy(fontFamily = MonoFamily), color = scheme.onSurface) }
+                Selectable { Text(key.fingerprint, style = MaterialTheme.typography.bodySmall.copy(fontFamily = MonoFamily), color = scheme.onSurface) }
                 Text(tx(R.string.public_key_append_to_ssh_authorized), style = MaterialTheme.typography.bodySmall, color = scheme.onSurfaceVariant)
-                SelectionContainer { Text(key.publicKeyLine, style = MaterialTheme.typography.bodySmall.copy(fontFamily = MonoFamily), color = scheme.onSurface) }
+                Selectable { Text(key.publicKeyLine, style = MaterialTheme.typography.bodySmall.copy(fontFamily = MonoFamily), color = scheme.onSurface) }
                 if (usedBy.isNotEmpty()) {
                     Text(tx(R.string.hosts_using_it, usedBy.joinToString(tx(R.string.list_separator))), style = MaterialTheme.typography.bodySmall, color = scheme.onSurfaceVariant)
                 }

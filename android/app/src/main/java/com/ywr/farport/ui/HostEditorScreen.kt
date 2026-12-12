@@ -1,6 +1,7 @@
 package com.ywr.farport.ui
 
 import com.ywr.farport.core.base.tx
+import com.ywr.farport.feature.files.Selectable
 import com.ywr.farport.R
 import android.content.ClipData
 import android.content.ClipboardManager
@@ -19,7 +20,6 @@ import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
@@ -463,7 +463,7 @@ fun HostEditorScreen(
             sshHosts = hosts.filter { it.protocol == Protocol.Ssh && it.id != initial?.id },
             hasTunnel = (if (protocol == Protocol.Ssh) jumpHostId else viaHostId) != null,
         )
-        errorText?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodyMedium) }
+        errorText?.let { Selectable { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodyMedium) } }
     }
     }
 }
@@ -702,12 +702,15 @@ private fun PublicKeyCard(line: String, detail: String?, onCopy: () -> Unit) {
         Column(Modifier.fillMaxWidth().padding(12.dp)) {
             Text(tx(R.string.public_key_append_to_ssh_authorized), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             Spacer(Modifier.height(6.dp))
-            SelectionContainer {
-                Text(line, style = MaterialTheme.typography.bodySmall.copy(fontFamily = MonoFamily), color = MaterialTheme.colorScheme.onSurface)
-            }
-            detail?.let {
-                Spacer(Modifier.height(6.dp))
-                Text(it, style = MaterialTheme.typography.bodySmall.copy(fontFamily = MonoFamily), color = MaterialTheme.colorScheme.onSurfaceVariant)
+            // 公钥和下面的类型 · 指纹都能长按选中（核对指纹时常要抄）
+            Selectable {
+                Column {
+                    Text(line, style = MaterialTheme.typography.bodySmall.copy(fontFamily = MonoFamily), color = MaterialTheme.colorScheme.onSurface)
+                    detail?.let {
+                        Spacer(Modifier.height(6.dp))
+                        Text(it, style = MaterialTheme.typography.bodySmall.copy(fontFamily = MonoFamily), color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                }
             }
             TextAction(tx(R.string.copy_public_key), emphasized = true, onClick = onCopy)
         }

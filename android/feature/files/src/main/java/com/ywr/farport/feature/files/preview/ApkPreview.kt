@@ -1,6 +1,7 @@
 package com.ywr.farport.feature.files.preview
 
 import com.ywr.farport.core.base.tx
+import com.ywr.farport.feature.files.Selectable
 import com.ywr.farport.feature.files.R
 import android.app.PendingIntent
 import android.content.BroadcastReceiver
@@ -30,7 +31,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
@@ -279,9 +279,12 @@ internal fun ApkPreview(workspace: FilesWorkspace, request: PreviewRequest, file
                 Box(Modifier.size(56.dp).clip(RoundedCornerShape(12.dp)).background(scheme.surfaceVariant), contentAlignment = Alignment.Center) {
                     apk.icon?.let { Image(it.asImageBitmap(), contentDescription = null, modifier = Modifier.fillMaxSize()) }
                 }
-                Column(Modifier.padding(start = 12.dp)) {
-                    Text(apk.label, style = MaterialTheme.typography.bodyLarge, color = scheme.onSurface)
-                    Text(apk.packageName, style = MaterialTheme.typography.bodySmall.copy(fontFamily = LocalFilesStyle.current.mono), color = scheme.onSurfaceVariant)
+                // 应用名、包名常要抄走（查应用商店、adb 命令）
+                Selectable(Modifier.padding(start = 12.dp)) {
+                    Column {
+                        Text(apk.label, style = MaterialTheme.typography.bodyLarge, color = scheme.onSurface)
+                        Text(apk.packageName, style = MaterialTheme.typography.bodySmall.copy(fontFamily = LocalFilesStyle.current.mono), color = scheme.onSurfaceVariant)
+                    }
                 }
             }
 
@@ -323,13 +326,13 @@ internal fun ApkPreview(workspace: FilesWorkspace, request: PreviewRequest, file
                     InstallState.WaitingForUser -> Text(tx(R.string.fm_waiting_for_you_to_confirm_in), modifier = Modifier.padding(top = 6.dp), style = MaterialTheme.typography.bodySmall, color = colors.busy)
                     InstallState.Installed -> Text(tx(R.string.fm_installed_successfully), modifier = Modifier.padding(top = 6.dp), style = MaterialTheme.typography.bodyMedium, color = colors.ok)
                     is InstallState.Failed -> {
-                        Text(tx(R.string.fm_install_failed, st.message), modifier = Modifier.padding(top = 6.dp), style = MaterialTheme.typography.bodySmall, color = colors.error)
+                        Selectable { Text(tx(R.string.fm_install_failed, st.message), modifier = Modifier.padding(top = 6.dp), style = MaterialTheme.typography.bodySmall, color = colors.error) }
                         ChromeAction(tx(R.string.fm_retry), emphasized = true, onClick = ::startInstall)
                     }
                 }
             }
 
-            SelectionContainer {
+            Selectable {
                 Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     PropertyRow(tx(R.string.fm_prop_version), tx(R.string.fm_paren_pair, apk.versionName, apk.versionCode))
                     PropertyRow("SDK", tx(R.string.fm_sdk_min_target, apk.minSdk, apk.targetSdk))

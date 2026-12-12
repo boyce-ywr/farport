@@ -1,6 +1,7 @@
 package com.ywr.farport.ui
 
 import com.ywr.farport.core.base.tx
+import com.ywr.farport.feature.files.Selectable
 import com.ywr.farport.R
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -51,6 +52,8 @@ private fun HostKeyDialog(p: UiInteraction.Prompt.HostKey) {
         properties = DialogProperties(dismissOnClickOutside = false),
         title = { Text(if (changed) tx(R.string.host_fingerprint_changed) else tx(R.string.first_connection_confirm_the_host_fingerprin)) },
         text = {
+            // 指纹要拿去和服务器上的对：可以长按选中复制
+            Selectable {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text(r.target.knownHostsName, fontFamily = MonoFamily, color = MaterialTheme.colorScheme.onSurface)
                 // 经跳板：逐跳确认，告诉用户这一跳是经哪几台连过去的
@@ -71,6 +74,7 @@ private fun HostKeyDialog(p: UiInteraction.Prompt.HostKey) {
                 }
                 Text(tx(R.string.fingerprint, r.keyType), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 Text(r.fingerprint, fontFamily = MonoFamily, style = MaterialTheme.typography.bodySmall)
+            }
             }
         },
         confirmButton = {
@@ -141,6 +145,7 @@ private fun CertificateDialog(p: UiInteraction.Prompt.Certificate) {
         properties = DialogProperties(dismissOnClickOutside = false),
         title = { Text(if (changed) tx(R.string.cert_changed_title, p.title) else tx(R.string.cert_confirm_title, p.title)) },
         text = {
+            Selectable {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 if (changed) {
                     Text(
@@ -154,6 +159,7 @@ private fun CertificateDialog(p: UiInteraction.Prompt.Certificate) {
                 Text(p.detail, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurface)
                 Text(tx(R.string.fingerprint_2), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 Text(p.fingerprint, fontFamily = MonoFamily, style = MaterialTheme.typography.bodySmall)
+            }
             }
         },
         confirmButton = { TextButton({ p.result.complete(true) }) { Text(if (changed) tx(R.string.replace_and_trust) else tx(R.string.trust_and_remember)) } },

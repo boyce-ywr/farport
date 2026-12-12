@@ -2,6 +2,7 @@ package com.ywr.farport.feature.files.preview
 
 import com.ywr.farport.core.base.fmt
 import com.ywr.farport.core.base.tx
+import com.ywr.farport.feature.files.Selectable
 import com.ywr.farport.feature.files.R
 import androidx.compose.foundation.background
 import androidx.compose.foundation.horizontalScroll
@@ -14,7 +15,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.LinearProgressIndicator
@@ -249,7 +249,7 @@ private fun UnknownPreview(workspace: FilesWorkspace, request: PreviewRequest) {
                     style = MaterialTheme.typography.bodySmall,
                     color = scheme.onSurfaceVariant,
                 )
-                SelectionContainer {
+                Selectable {
                     Column(verticalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.padding(top = 6.dp)) {
                         PropertyRow(tx(R.string.fm_prop_name), request.entry.name)
                         PropertyRow(tx(R.string.fm_prop_location), "${request.backend.displayName}  ${PosixPath.parent(request.entry.path) ?: "/"}")

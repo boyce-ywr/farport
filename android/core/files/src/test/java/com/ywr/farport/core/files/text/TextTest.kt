@@ -122,6 +122,33 @@ class TextDocumentTest {
         assertEquals(listOf(""), doc("\n".toByteArray()).all().map { it.text })
     }
 
+    @Test fun headJoinsLinesBackIncludingHardSplitOnes() {
+        // 跨页（> 64 段）、空行、被硬切成几段的长行：拼回来和原文一样（结尾的换行不算）
+        val long = "x".repeat(10_000)
+        val text = (1..200).joinToString("\n") { "line $it" } + "\n\n" + long + "\n中文 last"
+        val d = doc(text.toByteArray(), max = 4096)
+        assertTrue(d.segmentCount > 200 + 3)
+        assertEquals(text to true, d.head(1_000_000))
+        assertEquals("" to true, doc(ByteArray(0)).head(100))
+        assertEquals("\nx" to true, doc("\n\nx".toByteArray()).head(100).let { it.first.removePrefix("\n") to it.second })
+        assertEquals("a\nb" to true, doc("a\r\nb\r\n".toByteArray()).head(100))
+    }
+
+    @Test fun headStopsAtTheLimitAndSaysSo() {
+        val text = (1..5000).joinToString("\n") { "row $it" }
+        val (out, whole) = doc(text.toByteArray()).head(1000)
+        assertFalse(whole)
+        assertEquals(text.substring(0, 1000), out)
+        // 切点落在 emoji 中间：往前让一个字符
+        val (e, w) = doc(("ab" + "😀".repeat(50)).toByteArray()).head(5)
+        assertFalse(w)
+        assertEquals("ab😀", e)
+        // 索引没扫完（被取消）：给出已扫到的部分，但不说是整篇
+        val partial = TextDocument(BytesReader(text.toByteArray()), TextEncoding.Utf8)
+        partial.index(cancelled = { true })
+        assertFalse(partial.head(1_000_000).second)
+    }
+
     @Test fun crlfIsStripped() {
         val d = doc("one\r\ntwo\r\n\r\nthree".toByteArray())
         assertEquals(listOf("one", "two", "", "three"), d.all().map { it.text })

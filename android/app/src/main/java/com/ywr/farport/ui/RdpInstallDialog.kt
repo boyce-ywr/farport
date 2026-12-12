@@ -1,6 +1,7 @@
 package com.ywr.farport.ui
 
 import com.ywr.farport.core.base.tx
+import com.ywr.farport.feature.files.Selectable
 import com.ywr.farport.R
 import com.ywr.farport.feature.remote.R as RemoteR
 import android.net.Uri
@@ -95,6 +96,8 @@ fun RdpInstallDialog(library: RdpLibrary, onDismiss: () -> Unit) {
         properties = DialogProperties(dismissOnClickOutside = false),
         title = { Text(tx(R.string.rdp_replace_component)) },
         text = {
+            // 组件状态、报错原文、ABI / 包名都可以长按选中
+            Selectable {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text(
                     tx(R.string.rdp_uses_freerdp_native_library_installed, RdpLibrary.FREERDP_VERSION) +
@@ -111,6 +114,7 @@ fun RdpInstallDialog(library: RdpLibrary, onDismiss: () -> Unit) {
                 if (busy) Text(tx(R.string.verifying_and_importing), style = MaterialTheme.typography.bodySmall)
                 message?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary) }
                 error?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
+            }
             }
         },
         confirmButton = {
@@ -146,11 +150,13 @@ fun RdpUnavailableDialog(failure: RdpLibrary.Status.Failed, onOpenSettings: () -
         onDismissRequest = onDismiss,
         title = { Text(tx(if (outdated) RemoteR.string.remote_fail_outdated_component else RemoteR.string.remote_fail_missing_component)) },
         text = {
+            Selectable {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text(failure.reason, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurface)
                 // 接口对不上只能升级应用：不给「导入组件包」这条会误导人的路
                 if (!outdated) Text(tx(RemoteR.string.remote_fail_missing_component_next), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 failure.detail?.let { DetailsToggle(it) }
+            }
             }
         },
         confirmButton = {

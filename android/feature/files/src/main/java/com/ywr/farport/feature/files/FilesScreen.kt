@@ -369,6 +369,7 @@ private fun BrowserPane(
                         onAction = { if (location != null && !tab.missing) location.reconnect(tab) else tab.refresh() },
                         secondary = edit?.let { tx(R.string.fm_edit_host) },
                         onSecondary = { edit?.invoke() },
+                        where = tab.backend.displayName + "  " + tab.target,
                         art = FilesArt.Unreachable,
                     )
                 }
@@ -911,7 +912,9 @@ private fun TaskBars(workspace: FilesWorkspace) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
                     val status = task.status
-                    Text(
+                    // 失败原因要看得全、抄得走：不截成两行，可以长按选中
+                    val failed = status is FileTask.Status.Failed
+                    val line = @Composable { Text(
                         when (status) {
                             FileTask.Status.Running -> task.title + if (task.totalBytes > 0) {
                                 "  ${Formats.size(task.doneBytes)} / ${Formats.size(task.totalBytes)}"
@@ -930,9 +933,10 @@ private fun TaskBars(workspace: FilesWorkspace) {
                             is FileTask.Status.Done -> colors.ok
                             else -> scheme.onSurface
                         },
-                        maxLines = 2,
+                        maxLines = if (failed) 8 else 2,
                         overflow = TextOverflow.Ellipsis,
-                    )
+                    ) }
+                    if (failed) Selectable(content = line) else line()
                     if (task.status == FileTask.Status.Running && task.detail.isNotEmpty()) {
                         Text(
                             task.detail,

@@ -41,6 +41,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
@@ -60,6 +61,7 @@ import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
 import com.ywr.farport.core.base.WpLog
+import com.ywr.farport.core.base.copyText
 import com.ywr.farport.core.base.tx
 import com.ywr.farport.core.session.SessionState
 import com.ywr.farport.core.creds.putString
@@ -78,6 +80,8 @@ import com.ywr.farport.feature.terminal.TerminalScreen
 import com.ywr.farport.session.ActiveSession
 import com.ywr.farport.session.RdpPreflight
 import com.ywr.farport.ui.Art
+import com.ywr.farport.ui.CopyErrorAction
+import com.ywr.farport.ui.ErrorDialog
 import com.ywr.farport.ui.GrantedTree
 import com.ywr.farport.ui.HostEditorScreen
 import com.ywr.farport.ui.Illustration
@@ -750,6 +754,7 @@ private fun FarportRoot(app: FarportApp, onRecreate: () -> Unit) {
             screen = Screen.EditHost(h?.id, returnTo = if (screen == Screen.HostLibrary) Screen.HostLibrary else Screen.Main, protocol = protocol.name)
         },
         duplicateHost = ::duplicateHost,
+        copyAddress = { h -> context.copyText("address", hostAddress(h), tx(R.string.tabs_address_copied)) },
         deleteHost = ::deleteHost,
         wake = { app.wake.wake(it) },
         cancelWake = { app.wake.cancel(it.id) },
@@ -995,9 +1000,9 @@ private fun FarportRoot(app: FarportApp, onRecreate: () -> Unit) {
                                 leading = me?.let { t ->
                                     { KindIcon(t.kind, t.status, MaterialTheme.colorScheme.onSurface, MaterialTheme.colorScheme.surface) }
                                 },
-                                disconnectedExtra = active.mux?.let { m ->
-                                    host?.let { h ->
-                                        {
+                                disconnectedExtra = {
+                                    active.mux?.let { m ->
+                                        host?.let { h ->
                                             // 每次断开重新看一眼（key：断线状态对象）
                                             key(active.controller.session.state.value) {
                                                 MuxDisconnectedNote(
@@ -1007,6 +1012,10 @@ private fun FarportRoot(app: FarportApp, onRecreate: () -> Unit) {
                                                 )
                                             }
                                         }
+                                    }
+                                    // 断开原因一键复制（带上是哪台主机）；正常结束的会话没有原因，不显示
+                                    (active.controller.session.state.collectAsState().value as? SessionState.Disconnected)?.reason?.let { why ->
+                                        CopyErrorAction(tx(com.ywr.farport.feature.terminal.R.string.term_disconnected_title), why, me?.let { t -> listOfNotNull(t.name, t.address).joinToString(" · ") })
                                     }
                                 },
                                 modifier = body,
@@ -1083,12 +1092,7 @@ private fun FarportRoot(app: FarportApp, onRecreate: () -> Unit) {
 
     when (val d = dialog) {
         null -> {}
-        is RootDialog.Failed -> AlertDialog(
-            onDismissRequest = { dialog = null },
-            title = { Text(tx(R.string.can_t_connect)) },
-            text = { Text(d.message) },
-            confirmButton = { TextButton({ dialog = null }) { Text(tx(R.string.got_it)) } },
-        )
+        is RootDialog.Failed -> ErrorDialog(tx(R.string.can_t_connect), d.message) { dialog = null }
         RootDialog.RdpComponent -> RdpInstallDialog(library = sessions.rdpLibrary, onDismiss = { dialog = null })
         is RootDialog.RdpUnavailable -> RdpUnavailableDialog(
             failure = d.failure,

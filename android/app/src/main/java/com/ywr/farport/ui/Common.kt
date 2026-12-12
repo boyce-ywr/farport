@@ -16,16 +16,20 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
@@ -34,7 +38,10 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.ywr.farport.R
+import com.ywr.farport.core.base.ClipText
+import com.ywr.farport.core.base.copyText
 import com.ywr.farport.core.base.tx
+import com.ywr.farport.feature.files.Selectable
 
 /** 链路的文字形式：`本机 → A → B → 目标`（[chain] 是从本机这一侧开始的 SSH 主机，见 `routeOf`）。 */
 fun routeText(chain: List<com.ywr.farport.data.HostProfile>, target: String): String =
@@ -89,6 +96,33 @@ fun TextAction(
             maxLines = 1,
         )
     }
+}
+
+/**
+ * 「复制报错」：标题 + 原因 + 是哪条连接（[where]）+ 版本环境，一次放进剪贴板（[ClipText.errorReport]，已脱敏）。
+ * 报错旁边都放一个：拖选只能抄到屏幕上那几个字，贴给别人时缺上下文。
+ */
+@Composable
+fun CopyErrorAction(title: String, detail: String?, where: String? = null, modifier: Modifier = Modifier) {
+    val context = LocalContext.current
+    TextAction(tx(R.string.copy_error), modifier) {
+        context.copyText("error", ClipText.errorReport(title, detail, where), tx(R.string.copied))
+    }
+}
+
+/** 报错弹窗：正文可以长按选中（很长时能滚动），左下「复制报错」一次拿全。 */
+@Composable
+fun ErrorDialog(title: String, message: String, where: String? = null, onDismiss: () -> Unit) {
+    val context = LocalContext.current
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(title) },
+        text = { Selectable(Modifier.verticalScroll(rememberScrollState())) { Text(message) } },
+        confirmButton = { TextButton(onDismiss) { Text(tx(R.string.got_it)) } },
+        dismissButton = {
+            TextButton({ context.copyText("error", ClipText.errorReport(title, message, where), tx(R.string.copied)) }) { Text(tx(R.string.copy_error)) }
+        },
+    )
 }
 
 @Composable

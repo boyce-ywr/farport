@@ -30,6 +30,8 @@
     <string name="remote_high_quality_gives_a_higher_frame">高画质帧率更高，但内存与流量大约多一倍；手机内存紧张时应用可能被系统回收。</string>
     <string name="remote_changing_quality_reconnects_once">切换画质会重新连接一次。</string>
     <string name="remote_close">关闭</string>
+    <string name="remote_copy_error">复制报错</string>
+    <string name="remote_copy_stats">复制统计</string>
     <string name="remote_hint_vnc_lossless">（ZRLE，32 位，最清楚、最费流量）</string>
     <string name="remote_hint_vnc_high">（Tight + JPEG 质量 8）</string>
     <string name="remote_hint_vnc_medium">（Tight + JPEG 质量 6）</string>

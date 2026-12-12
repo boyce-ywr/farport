@@ -274,6 +274,11 @@
     <string name="logs_exported">Exported to the chosen location (files: %1$s)</string>
     <string name="logs_export_failed">Export failed: %1$s</string>
     <string name="logs_cleared">Logs cleared</string>
+    <string name="copy_error">Copy error</string>
+    <string name="copied">Copied</string>
+    <string name="logs_copy">Copy recent logs</string>
+    <string name="logs_copied">Copied the latest %1$s characters of logs, with version and device info (passwords and keys masked)</string>
+    <string name="logs_copy_failed">Couldn\'t put the logs on the clipboard; use \"Export logs…\" instead</string>
     <string name="settings_about">About</string>
     <string name="about_version_value">Version %1$s (build %2$s)</string>
     <string name="about_license_value">Farport is maintained under Apache-2.0-style terms. Third-party components keep their own licenses.</string>

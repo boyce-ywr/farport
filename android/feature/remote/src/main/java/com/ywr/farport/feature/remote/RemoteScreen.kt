@@ -1,5 +1,6 @@
 package com.ywr.farport.feature.remote
 
+import com.ywr.farport.core.base.copyText
 import com.ywr.farport.core.base.tx
 
 import android.app.Activity
@@ -276,6 +277,7 @@ fun RemoteScreen(
                     onOpenRdpSettings = if (s.failure.kind == FailureKind.MissingComponent) onOpenRdpSettings else null,
                     onClose = onClose,
                     art = disconnectedArt,
+                    where = desktop.protocolLabel + " · " + desktop.displayName,
                     modifier = Modifier.align(Alignment.Center),
                 )
             }
@@ -448,6 +450,14 @@ fun RemoteScreen(
             onRefresh = {
                 desktop.refresh()
                 dialog = null
+            },
+            onCopyStats = (state as? RemoteState.Connected)?.let { st ->
+                {
+                    // 连接信息 + 统计浮层上的那几行（浮层不拦触摸，所以没法长按选中，从这里拿）
+                    val text = "${desktop.protocolLabel} · ${desktop.displayName}\n${st.width}×${st.height} · ${st.detail}\n" + statsText(live, desktop)
+                    context.copyText("stats", text, tx(R.string.remote_copied))
+                    dialog = null
+                }
             },
             onDismiss = { dialog = null },
         )

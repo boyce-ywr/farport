@@ -92,6 +92,10 @@
     <string name="fm_found_in_and_subfolders">Found %2$s in %1$s and subfolders</string>
     <string name="fm_select_all">Select all</string>
     <string name="fm_copy">Copy</string>
+    <string name="fm_copy_error">Copy error</string>
+    <string name="fm_copied">Copied</string>
+    <string name="fm_copy_all">Copy all</string>
+    <string name="fm_copied_partial">Too long to copy in one go: copied the first %1$s characters</string>
     <string name="fm_move">Move</string>
     <string name="fm_extract">Extract</string>
     <string name="fm_download">Download</string>
