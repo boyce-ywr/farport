@@ -40,6 +40,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -74,6 +75,7 @@ import com.ywr.farport.data.ThemeMode
 import com.ywr.farport.feature.files.FileTab
 import com.ywr.farport.feature.files.StorageAccess
 import com.ywr.farport.core.keyboard.KbColors
+import com.ywr.farport.core.keyboard.LocalKeyboardChoice
 import com.ywr.farport.core.keyboard.PanelHostBox
 import com.ywr.farport.feature.files.inAppTextMenu
 import com.ywr.farport.feature.remote.RemoteChrome
@@ -200,8 +202,11 @@ class MainActivity : ComponentActivity() {
                     modifier = Modifier.fillMaxSize(),
                     color = MaterialTheme.colorScheme.background,
                 ) {
-                    // 路径类输入框（设置里的目录、shell 路径）拿到焦点时，终端键盘面板出现在屏幕底部
-                    PanelHostBox(Modifier.fillMaxSize()) { FarportRoot(app, onRecreate = ::recreate) }
+                    // 路径类输入框（设置里的目录、shell 路径）拿到焦点时，终端键盘面板出现在屏幕底部；
+                    // 用面板还是系统键盘，和终端是同一项偏好
+                    CompositionLocalProvider(LocalKeyboardChoice provides app.settings.keyboardChoice) {
+                        PanelHostBox(Modifier.fillMaxSize()) { FarportRoot(app, onRecreate = ::recreate) }
+                    }
                 }
             }
         }

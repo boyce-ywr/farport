@@ -84,6 +84,18 @@ class KbStyle(val colors: KbColors, val font: FontFamily)
 val LocalKbStyle = staticCompositionLocalOf<KbStyle?> { null }
 
 /**
+ * 用户选的是哪种键盘（内置面板 / 系统键盘）：全应用一份，终端和路径输入框共用，由 App 接到设置上。
+ * 路径输入框拿到焦点时照它出面板或系统键盘；面板上的 ⌨、输入框尾部的键盘图标切到另一种，也写回这里。
+ */
+@Stable
+interface KeyboardChoice {
+    var system: Boolean
+}
+
+/** 没提供（预览、测试）：路径输入框默认用面板，切换只在那一个输入框里临时生效。 */
+val LocalKeyboardChoice = staticCompositionLocalOf<KeyboardChoice?> { null }
+
+/**
  * 一块能给输入框用的面板位置：屏幕底部（[PanelHostBox]）或对话框底部（[PanelAlertDialog]）。
  * 同一时间只有拿着焦点的那个输入框（[target]）在用它。
  */
@@ -194,6 +206,8 @@ class PanelField internal constructor(
 /**
  * 把一个路径类输入框（文件名、目录、可执行文件路径）接到终端键盘面板上：它拿到焦点时，面板出现在最近的
  * [PanelHost]（屏幕底部或对话框底部），系统键盘不弹；面板上的 ⌨ 或输入框尾部的 [PanelField.Toggle] 切到系统键盘。
+ * 用哪种键盘是全应用的同一项偏好（[LocalKeyboardChoice]）：在终端里选了系统键盘，这里拿到焦点也直接是系统键盘；
+ * 在这里切过去，终端下次打开也是它。面板上的「收起」= 放掉焦点。
  *
  * 密码框和搜索框不要接这一层：密码交给系统键盘（及其自动填充），搜索要能打中文。
  *
@@ -209,14 +223,18 @@ fun rememberPanelField(value: TextFieldValue, onValueChange: (TextFieldValue) ->
     val context = LocalContext.current
     val keyboard = LocalSoftwareKeyboardController.current
     val focus = LocalFocusManager.current
-    var system by remember { mutableStateOf(false) }
+    // 用哪种键盘跟全应用的那一项走（默认是面板；在终端里选过系统键盘的，这里也是系统键盘）
+    val choice = LocalKeyboardChoice.current
+    var local by remember { mutableStateOf(false) }
+    val system = choice?.system ?: local
+    val setSystem: (Boolean) -> Unit = { if (choice != null) choice.system = it else local = it }
     var focused by remember { mutableStateOf(false) }
     val current by rememberUpdatedState(value)
     val change by rememberUpdatedState(onValueChange)
     val done by rememberUpdatedState(onDone)
-    val target = remember(host) {
+    val target = remember(host, choice) {
         // 收起 = 输入框放掉焦点（和返回键一样），再点输入框面板又出来
-        FieldTarget({ current }, { change(it) }, { done() }, { system = true }, { focus.clearFocus() }, context.getSystemService(ClipboardManager::class.java), context)
+        FieldTarget({ current }, { change(it) }, { done() }, { setSystem(true) }, { focus.clearFocus() }, context.getSystemService(ClipboardManager::class.java), context)
     }
     val usesPanel = FieldKeys.usesPanel(host != null, system)
     val shows = FieldKeys.showsPanel(host != null, system, focused)
@@ -238,8 +256,9 @@ fun rememberPanelField(value: TextFieldValue, onValueChange: (TextFieldValue) ->
         available = host != null,
         interceptor = interceptor,
         toggle = {
-            system = !system
-            if (!system) keyboard?.hide()
+            setSystem(!system)
+            // 切回面板：把系统键盘收起来
+            if (system) keyboard?.hide()
         },
     )
 }

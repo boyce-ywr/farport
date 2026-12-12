@@ -241,6 +241,24 @@ class SettingsTest {
         assertEquals(TerminalKeyboard.System, kb.kind)
     }
 
+    @Test fun `路径输入框与终端共用一项：默认是面板；哪边的 ⌨ 切过去，另一边跟着是同一种，重启后还在`() {
+        val s = reopen()
+        assertFalse("没选过：路径输入框默认弹内置面板", s.keyboardChoice.system)
+        // 在路径输入框上点 ⌨ 切到系统键盘
+        s.keyboardChoice.system = true
+        assertEquals(TerminalKeyboard.System, s.keyboardPrefs.kind)
+        assertEquals("打开时问不问不受影响", KeyboardAsk.First, s.keyboardAsk)
+        assertTrue(reopen().keyboardChoice.system)
+        // 在终端里用 ⌨ 切回面板
+        val again = reopen()
+        again.keyboardAsk = KeyboardAsk.Never
+        val kb = KeyboardToggle(again.keyboardPrefs)
+        kb.open()
+        kb.switchKind()
+        assertFalse(again.keyboardChoice.system)
+        assertFalse(reopen().keyboardChoice.system)
+    }
+
     @Test fun `终端键盘：存坏了的值回落出厂值`() {
         store.putString("terminal_keyboard", "Dvorak")
         store.putString("terminal_keyboard_ask", "maybe")

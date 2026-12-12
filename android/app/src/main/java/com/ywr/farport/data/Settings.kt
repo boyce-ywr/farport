@@ -5,6 +5,7 @@ import androidx.compose.runtime.mutableStateOf
 import com.ywr.farport.core.base.ProxyConfig
 import com.ywr.farport.core.base.ProxyType
 import com.ywr.farport.core.files.UploadPaths
+import com.ywr.farport.core.keyboard.KeyboardChoice
 import com.ywr.farport.core.mux.OpenMode
 import com.ywr.farport.feature.terminal.KeyBarCodec
 import com.ywr.farport.feature.terminal.KeyBarConfig
@@ -131,6 +132,13 @@ class Settings(private val store: KeyValueStore) {
         override var ask: KeyboardAsk
             get() = keyboardAsk
             set(value) { keyboardAsk = value }
+    }
+
+    /** 同一项类型给路径类输入框用的那一面：它们上面的 ⌨ 切换写的也是 [terminalKeyboard]。 */
+    val keyboardChoice: KeyboardChoice = object : KeyboardChoice {
+        override var system: Boolean
+            get() = terminalKeyboard == TerminalKeyboard.System
+            set(value) { terminalKeyboard = if (value) TerminalKeyboard.System else TerminalKeyboard.Panel }
     }
 
     // ── 远程桌面 ──
