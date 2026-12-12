@@ -12,8 +12,8 @@ android {
         applicationId = "com.ywr.farport"
         minSdk = 26
         targetSdk = 36
-        versionCode = 152
-        versionName = "1.5.2"
+        versionCode = 160
+        versionName = "1.6.0"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
 
         // 只带我们自己有的两种语言：依赖库（AndroidX）里其它几十种语言的字符串不进包
