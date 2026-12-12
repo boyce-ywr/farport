@@ -1,10 +1,5 @@
 package com.ywr.farport.feature.terminal
 
-import androidx.compose.runtime.Stable
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.setValue
-
 /** 终端页用哪一种键盘。 */
 enum class TerminalKeyboard {
     /** 内置键盘：应用内自绘的终端键盘面板（出厂）。 */
