@@ -24,7 +24,14 @@
     <string name="term_a11y_font_smaller">Decrease font size</string>
     <string name="term_a11y_font_larger">Increase font size</string>
     <string name="term_a11y_close_session">Close this session</string>
-    <string name="term_a11y_keyboard">Switch to the terminal keyboard</string>
+    <string name="term_a11y_keyboard">Switch to the built-in keyboard</string>
+    <string name="term_a11y_keyboard_show">Show keyboard</string>
+    <string name="term_a11y_keyboard_hide">Hide keyboard</string>
+    <string name="term_keyboard_choose">Choose which keyboard to use</string>
+    <string name="term_keyboard_which">Which keyboard?</string>
+    <string name="term_keyboard_panel">Built-in</string>
+    <string name="term_keyboard_system">System</string>
+    <string name="term_keyboard_dont_ask">Don\'t ask again</string>
     <string name="term_a11y_left">Left arrow</string>
     <string name="term_a11y_up">Up arrow</string>
     <string name="term_a11y_down">Down arrow</string>

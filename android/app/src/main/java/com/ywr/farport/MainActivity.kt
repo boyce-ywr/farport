@@ -774,12 +774,17 @@ private fun FarportRoot(app: FarportApp, onRecreate: () -> Unit) {
         keys = { screen = Screen.Keys(Screen.Main) },
     )
 
+    // 终端键盘只在终端会话里开着：离开（回列表、去编辑主机、切到远程桌面）就收起，下次进来是关着的；
+    // 终端会话之间互相切换不动它
+    val inTerminal = (screen as? Screen.Session)?.let { sessions.get(it.sessionId) } is ActiveSession.Terminal
+    LaunchedEffect(inTerminal) { if (!inTerminal) app.keyboard.reset() }
+
     // 系统返回键：二级页 / 会话回到进来的地方；「设置」回上一次所在的功能页；功能页交给系统（退到桌面，会话由前台服务保活）
     BackHandler(enabled = screen != Screen.Main || !shell.pillar.isFeature) {
         val s = screen
         when {
             s == Screen.Main -> Nav.backFromTab(shell.pillar, shell.lastFeature)?.let { shell.pillar = it }
-            s is Screen.Session && drawerBack() -> {}
+            s is Screen.Session && (drawerBack() || app.keyboard.back()) -> {}
             s is Screen.Permissions && s.firstRun -> finishOnboarding()
             else -> screen = Nav.back(s) ?: Screen.Main
         }
@@ -994,15 +999,17 @@ private fun FarportRoot(app: FarportApp, onRecreate: () -> Unit) {
                                 fontSizeSp = app.settings.fontSizeSp,
                                 onFontSize = { app.settings.fontSizeSp = it },
                                 keyBar = app.settings.keyBar,
-                                keyboard = app.settings.terminalKeyboard,
-                                onKeyboard = { app.settings.terminalKeyboard = it },
+                                keyboard = app.keyboard,
+                                // 文件抽屉（含里面的预览）盖着终端时会把系统键盘收走：不算用户收起，回来后重新弹
+                                covered = drawer != null,
                                 keyColors = KbColors.of(extras.isDark),
                                 onAttach = attach.takeIf { sshHost != null },
                                 onPasteImage = if (sshHost != null) { uri -> upload(AttachSources.clipboard(context, uri)) } else null,
                                 overlay = { UploadOverlay(uploads) },
                                 onEditConnection = editHost,
                                 disconnectedArt = { Illustration(Art.Disconnected, size = 88.dp) },
-                                onBack = { if (!drawerBack()) screen = Screen.Main },
+                                // 返回键：先收文件抽屉，再收键盘 / 选择条，最后才离开会话
+                                onBack = { if (!drawerBack() && !app.keyboard.back()) screen = Screen.Main },
                                 onCloseSession = { closeSession(active.id) },
                                 onOpenFiles = filesKey?.let { key -> { if (showLocation(key)) drawer = key } },
                                 title = me?.name,

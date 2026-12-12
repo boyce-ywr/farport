@@ -76,7 +76,7 @@ class TerminalViewState {
 
     internal var requestKeyboard: (() -> Unit)? = null
 
-    /** 弹出软键盘（快捷条上的「键盘」按钮调用）。 */
+    /** 让终端拿焦点并弹出系统键盘（键盘开着、用的是系统键盘时由 [TerminalScreen] 调；终端不收输入法时只拿焦点）。 */
     fun showKeyboard() {
         requestKeyboard?.invoke()
     }
@@ -113,7 +113,7 @@ private class SelectionDrag {
 }
 
 /**
- * 自绘终端：Compose Canvas + 原生 Paint 画字，手势滚动（含惯性），长按选区，点按弹键盘，双指捏合调字号。
+ * 自绘终端：Compose Canvas + 原生 Paint 画字，手势滚动（含惯性），长按选区，点一下开 / 关键盘（[TerminalTap]），双指捏合调字号。
  * 备用屏（vim/less）里滚动手势换成方向键；程序开了鼠标跟踪时换成滚轮事件。
  *
  * 选择态（Canvas 是自己画的，系统的文字选择 ActionMode 管不到这里，手柄和浮层都得自己出）：
@@ -138,10 +138,14 @@ fun TerminalView(
     /** 选区浮层（复制 / 全选 / 粘贴 / 分享）；null = 只有高亮和手柄，不出浮层。 */
     selectionActions: SelectionActions? = null,
     /**
-     * 这块终端收不收系统输入法。false（应用内的终端键盘面板在用）：不建输入连接、点按不弹键盘、已经弹着的收起来——
+     * 这块终端收不收系统输入法。false（键盘关着，或应用内的终端键盘面板在用）：不建输入连接、已经弹着的收起来——
      * 面板与系统键盘互斥。硬件键盘不受影响（按键事件走 onPreviewKeyEvent，不经过输入法）。
      */
     softKeyboard: Boolean = true,
+    /** 键盘现在开没开：决定点一下是开键盘、关键盘还是鼠标点击（见 [TerminalTap.decide]）。 */
+    keyboard: KeyboardPhase = KeyboardPhase.Closed,
+    /** 点了一下、该开 / 关键盘了。 */
+    onKeyboardTap: () -> Unit = {},
 ) {
     val density = LocalDensity.current
     val resolver = LocalFontFamilyResolver.current
@@ -209,7 +213,9 @@ fun TerminalView(
     BackHandler(enabled = state.selection != null) { state.selection = null }
 
     val softKeyboardNow by rememberUpdatedState(softKeyboard)
-    // 切到面板：把系统键盘收起来（输入连接随下面的 terminalTextInput 一起拆掉）
+    val keyboardNow by rememberUpdatedState(keyboard)
+    val keyboardTap by rememberUpdatedState(onKeyboardTap)
+    // 键盘关了 / 切到面板：把系统键盘收起来（输入连接随下面的 terminalTextInput 一起拆掉）
     LaunchedEffect(softKeyboard) {
         if (!softKeyboard) view.context.getSystemService(InputMethodManager::class.java)?.hideSoftInputFromWindow(view.windowToken, 0)
     }
@@ -457,21 +463,11 @@ fun TerminalView(
                     // 每次落指先清掉上一次留下的标记：长按后拖过的那次抬手不算点按，标记没人清，会把下一次点按吞掉
                     onPress = { selectingFromLongPress[0] = false },
                     onTap = { pos ->
-                        // 长按选词后原地抬手：不是「点空白」
-                        if (selectingFromLongPress[0]) return@detectTapGestures
-                        if (state.selection != null) {
-                            state.selection = null
-                            return@detectTapGestures
-                        }
+                        // 点一下：退出选择态 / 开关键盘 / 鼠标点击，三选一（键盘关着时只会是打开键盘，不向会话写字节）
                         val mouse = synchronized(controller.lock) { controller.emulator.isMouseTrackingActive }
-                        if (mouse) {
-                            val (c, r) = cellAt(pos)
-                            if (r >= 0) synchronized(controller.lock) {
-                                controller.emulator.sendMouseEvent(TerminalEmulator.MOUSE_LEFT_BUTTON, c + 1, r + 1, true)
-                                controller.emulator.sendMouseEvent(TerminalEmulator.MOUSE_LEFT_BUTTON, c + 1, r + 1, false)
-                            }
-                        }
-                        state.showKeyboard()
+                        val (c, r) = cellAt(pos)
+                        val action = TerminalTap.decide(selectingFromLongPress[0], state.selection != null, keyboardNow, mouse)
+                        TerminalTap.perform(action, state, controller, c, r, keyboardTap)
                     },
                 )
             }

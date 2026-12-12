@@ -6,21 +6,32 @@ import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-/** 面板与系统键盘互斥、切换；Paste 键的可用性。 */
+/** 键盘开着时面板与系统键盘互斥、切换（开关本身见 [KeyboardToggleTest]）。 */
 class KeyboardDockTest {
-    @Test fun `面板模式：底下是面板，终端不收系统输入法`() {
-        assertEquals(Dock.Panel, KeyboardDock.dock(TerminalKeyboard.Panel, imeVisible = false))
-        assertFalse(KeyboardDock.softKeyboard(TerminalKeyboard.Panel))
+    private val open = KeyboardPhase.Open
+
+    @Test fun `内置键盘：底下是面板，终端不收系统输入法`() {
+        assertEquals(Dock.Panel, KeyboardDock.dock(open, TerminalKeyboard.Panel, imeVisible = false))
+        assertFalse(KeyboardDock.softKeyboard(open, TerminalKeyboard.Panel))
     }
 
-    @Test fun `面板模式下系统键盘弹出来了（别的输入框拿了焦点）：面板收起，不和它摞在一起`() {
-        assertEquals(Dock.None, KeyboardDock.dock(TerminalKeyboard.Panel, imeVisible = true))
+    @Test fun `内置键盘开着，系统键盘弹出来了（别的输入框拿了焦点）：面板收起，不和它摞在一起`() {
+        assertEquals(Dock.None, KeyboardDock.dock(open, TerminalKeyboard.Panel, imeVisible = true))
     }
 
-    @Test fun `系统键盘模式：快捷键栏加系统键盘，键盘弹没弹都是快捷键栏`() {
-        assertEquals(Dock.KeyBar, KeyboardDock.dock(TerminalKeyboard.System, imeVisible = false))
-        assertEquals(Dock.KeyBar, KeyboardDock.dock(TerminalKeyboard.System, imeVisible = true))
-        assertTrue(KeyboardDock.softKeyboard(TerminalKeyboard.System))
+    @Test fun `系统键盘：快捷键栏加系统键盘，键盘弹没弹都是快捷键栏`() {
+        assertEquals(Dock.KeyBar, KeyboardDock.dock(open, TerminalKeyboard.System, imeVisible = false))
+        assertEquals(Dock.KeyBar, KeyboardDock.dock(open, TerminalKeyboard.System, imeVisible = true))
+        assertTrue(KeyboardDock.softKeyboard(open, TerminalKeyboard.System))
+    }
+
+    @Test fun `键盘关着 · 正在选：不管选的哪种、系统键盘在不在，底下都不放键盘，终端不收系统输入法`() {
+        for (kind in TerminalKeyboard.entries) for (ime in listOf(false, true)) {
+            assertEquals(Dock.None, KeyboardDock.dock(KeyboardPhase.Closed, kind, ime))
+            assertEquals(Dock.Chooser, KeyboardDock.dock(KeyboardPhase.Choosing, kind, ime))
+            assertFalse(KeyboardDock.softKeyboard(KeyboardPhase.Closed, kind))
+            assertFalse(KeyboardDock.softKeyboard(KeyboardPhase.Choosing, kind))
+        }
     }
 
     @Test fun `切换键点一次过去，再点一次回来`() {

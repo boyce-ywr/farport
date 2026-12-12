@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 键盘（自绘，24dp 线框；与终端键盘面板上的 ⌨ 同一个图形） -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="22dp"
+    android:height="22dp"
+    android:viewportWidth="24"
+    android:viewportHeight="24">
+    <path
+        android:fillColor="#00000000"
+        android:strokeColor="#FF000000"
+        android:strokeWidth="1.8"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round"
+        android:pathData="M4.7,5.5h14.6a2.2,2.2 0,0 1,2.2 2.2v8.6a2.2,2.2 0,0 1,-2.2 2.2H4.7a2.2,2.2 0,0 1,-2.2 -2.2V7.7a2.2,2.2 0,0 1,2.2 -2.2zM6.2,9.6h0.01M9.1,9.6h0.01M12,9.6h0.01M14.9,9.6h0.01M17.8,9.6h0.01M6.2,12.4h0.01M9.1,12.4h0.01M12,12.4h0.01M14.9,12.4h0.01M17.8,12.4h0.01M8.2,15.3h7.6" />
+</vector>

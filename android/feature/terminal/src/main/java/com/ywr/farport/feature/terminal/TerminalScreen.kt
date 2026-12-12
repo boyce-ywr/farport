@@ -8,7 +8,9 @@ import android.content.res.Configuration
 import android.net.Uri
 import android.os.Build
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -26,6 +28,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.DropdownMenu
@@ -49,6 +52,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
@@ -78,10 +82,11 @@ data class TerminalChromeColors(
 )
 
 /**
- * 一个会话的完整界面：顶部状态条（连接状态、延迟、重连）+ 终端（选中文字后的手柄与浮层在终端里）+ 底部的键盘。
+ * 一个会话的完整界面：顶部状态条（连接状态、延迟、重连、键盘按钮）+ 终端（选中文字后的手柄与浮层在终端里）+ 底部的键盘。
  *
- * 底部默认是应用内的终端键盘面板（[KeyboardPanel]），与系统键盘互斥；面板右上角的 ⌨ 切到原来的
- * 「快捷键栏 + 系统键盘」，快捷键栏上的 ⌨ 再切回来（规则见 [KeyboardDock]）。
+ * 键盘默认关着，终端占满（开关见 [KeyboardToggle]）：点一下终端或状态条上的键盘按钮打开，第一次先在底部出选择条
+ * （内置键盘 / 系统键盘 + 不再问），长按键盘按钮随时重选。内置键盘是应用内的面板（[KeyboardPanel]），功能行最右是「收起」，
+ * ⌨ 切到「快捷键栏 + 系统键盘」；快捷键栏上的 ⌨ 再切回来，系统键盘用返回键收起（互斥规则见 [KeyboardDock]）。
  */
 @Composable
 fun TerminalScreen(
@@ -116,11 +121,12 @@ fun TerminalScreen(
     onPasteImage: ((Uri) -> Unit)? = null,
     /** 压在终端底部的浮层（上传进度 / 失败原因），由 App 给。 */
     overlay: (@Composable () -> Unit)? = null,
-    /** 用哪套键盘（App 存在设置里：切过一次就记住）。 */
-    keyboard: TerminalKeyboard = TerminalKeyboard.Panel,
-    onKeyboard: (TerminalKeyboard) -> Unit = {},
+    /** 键盘的开关与偏好（App 持有一份：切会话不变，偏好存在设置里）。 */
+    keyboard: KeyboardToggle,
     /** 终端键盘面板的取色（深 / 浅），由 App 主题给。 */
     keyColors: KbColors = KbColors.Dark,
+    /** 终端被别的东西盖住了（会话里的文件抽屉 / 预览，它会把系统键盘收走）：这期间系统键盘不见了不算用户收起，回来后重新弹。 */
+    covered: Boolean = false,
 ) {
     val context = LocalContext.current
     val clipboard = remember(context) { context.getSystemService(ClipboardManager::class.java) }
@@ -208,7 +214,7 @@ fun TerminalScreen(
                 .padding(horizontal = 4.dp, vertical = 2.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            ChromeButton("‹", description = tx(R.string.term_a11y_back), onClick = onBack)
+            ChromeButton("‹", description = tx(R.string.term_a11y_back), compact = true, onClick = onBack)
             val (dot, label) = when (val s = state) {
                 SessionState.Connected -> chrome.ok to tx(R.string.term_state_connected)
                 is SessionState.Connecting -> chrome.busy to s.step
@@ -253,8 +259,9 @@ fun TerminalScreen(
                 ChromeButton(tx(R.string.term_files), description = tx(R.string.term_a11y_files), onClick = onOpenFiles)
             }
             if (onAttach != null) AttachButton(onAttach)
-            ChromeButton("A−", description = tx(R.string.term_a11y_font_smaller)) { setFontSize(steppedFontSp(fontSizeSp, -1)) }
-            ChromeButton("A+", description = tx(R.string.term_a11y_font_larger)) { setFontSize(steppedFontSp(fontSizeSp, 1)) }
+            KeyboardButton(keyboard)
+            ChromeButton("A−", description = tx(R.string.term_a11y_font_smaller), compact = true) { setFontSize(steppedFontSp(fontSizeSp, -1)) }
+            ChromeButton("A+", description = tx(R.string.term_a11y_font_larger), compact = true) { setFontSize(steppedFontSp(fontSizeSp, 1)) }
             ChromeButton(tx(R.string.term_close), description = tx(R.string.term_a11y_close_session), onClick = onCloseSession)
         }
 
@@ -270,7 +277,9 @@ fun TerminalScreen(
                 onBack = onBack,
                 onFontSize = ::setFontSize,
                 selectionActions = selectionActions,
-                softKeyboard = KeyboardDock.softKeyboard(keyboard),
+                softKeyboard = KeyboardDock.softKeyboard(keyboard.phase, keyboard.kind),
+                keyboard = keyboard.phase,
+                onKeyboardTap = keyboard::toggle,
             )
             hud?.let { text ->
                 // 只是给眼睛看的回执：不进无障碍树（读屏用户用 A−/A+，那两个按钮的说法不变）
@@ -311,17 +320,24 @@ fun TerminalScreen(
 
         val landscape = LocalConfiguration.current.orientation == Configuration.ORIENTATION_LANDSCAPE
         val imeVisible = WindowInsets.ime.getBottom(LocalDensity.current) > 0
-        // 用户点了面板上的 ⌨：切过去之后把系统键盘弹出来（进会话时本来就是系统键盘模式的不主动弹）
-        var showImeAfterSwitch by remember { mutableStateOf(false) }
-        LaunchedEffect(keyboard, showImeAfterSwitch) {
-            if (keyboard == TerminalKeyboard.System && showImeAfterSwitch) {
+        // 这会儿该不该是终端的系统键盘在场：键盘开着、用的是系统键盘、终端没被抽屉盖住、窗口有焦点
+        val wantsIme = KeyboardDock.softKeyboard(keyboard.phase, keyboard.kind) && !covered && LocalWindowInfo.current.isWindowFocused
+        LaunchedEffect(wantsIme, viewState) {
+            if (wantsIme) {
                 // 等输入连接建起来（终端节点这一帧才挂上输入法会话）
                 delay(IME_AFTER_SWITCH_MS)
                 viewState.showKeyboard()
-                showImeAfterSwitch = false
             }
         }
-        when (KeyboardDock.dock(keyboard, imeVisible)) {
+        // 系统键盘弹出来过、现在没了 = 用户用返回键把它收起来了：键盘关闭，快捷键栏跟着走，终端回满。
+        // 等一小段再关：转屏时它会闪一下，回来了（或被抽屉盖住了）这个等待就取消
+        LaunchedEffect(wantsIme, imeVisible) {
+            if (keyboard.imeGone(imeVisible, wantsIme)) {
+                delay(IME_GONE_MS)
+                keyboard.close()
+            }
+        }
+        when (KeyboardDock.dock(keyboard.phase, keyboard.kind, imeVisible)) {
             Dock.Panel -> {
                 val decision = input.newline.decision
                 val sink = run {
@@ -341,11 +357,8 @@ fun TerminalScreen(
                         override fun copy() {
                             if (viewState.selectedText(controller)?.let(selectionActions.copy) != false) viewState.selection = null
                         }
-                        override fun ime() {
-                            showImeAfterSwitch = true
-                            onKeyboard(TerminalKeyboard.System)
-                        }
-                        override fun hide() {}
+                        override fun ime() = keyboard.switchKind()
+                        override fun hide() = keyboard.close()
                     }
                 }
                 KeyboardPanel(
@@ -366,9 +379,10 @@ fun TerminalScreen(
             }
             Dock.KeyBar -> KeyBar(
                 KeyboardDock.withKeyboardKey(keyBar.shownRows(availableHeight)), input, fontFamily, landscape,
-                onPaste = ::pasteFromClipboard, onKeyboard = { onKeyboard(TerminalKeyboard.Panel) },
+                onPaste = ::pasteFromClipboard, onKeyboard = keyboard::switchKind,
             )
-            Dock.Chooser, Dock.None -> {}
+            Dock.Chooser -> KeyboardChooser(keyboard)
+            Dock.None -> {}
         }
     }
     }
@@ -376,6 +390,93 @@ fun TerminalScreen(
 
 /** 切到系统键盘后等这么久再弹它。 */
 private const val IME_AFTER_SWITCH_MS = 120L
+
+/** 系统键盘不见了之后等这么久还没回来，才当作用户把它收起来了。 */
+private const val IME_GONE_MS = 350L
+
+/**
+ * 状态条上的键盘按钮：点一下开 / 关键盘，长按重新选用哪一种。键盘开着（或正在选）时是强调色。
+ */
+@Composable
+private fun KeyboardButton(keyboard: KeyboardToggle) {
+    val on = keyboard.phase != KeyboardPhase.Closed
+    Box(
+        Modifier
+            .size(40.dp, 48.dp)
+            .clip(RoundedCornerShape(6.dp))
+            .combinedClickable(
+                role = Role.Button,
+                onLongClickLabel = tx(R.string.term_keyboard_choose),
+                onLongClick = keyboard::rechoose,
+                onClick = keyboard::toggle,
+            )
+            .semantics { contentDescription = tx(if (on) R.string.term_a11y_keyboard_hide else R.string.term_a11y_keyboard_show) },
+        contentAlignment = Alignment.Center,
+    ) {
+        Icon(
+            painterResource(R.drawable.ic_term_keyboard), contentDescription = null,
+            tint = if (on) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
+        )
+    }
+}
+
+/**
+ * 选择条：打开键盘时问用哪一种。两个按钮（上次用的那种是强调色）+「不再问」；选了就记住并打开。
+ * 不想选：返回键、或再点一下终端 / 键盘按钮。
+ */
+@Composable
+private fun KeyboardChooser(keyboard: KeyboardToggle) {
+    val scheme = MaterialTheme.colorScheme
+    var dontAsk by remember { mutableStateOf(keyboard.dontAsk) }
+    Column(Modifier.fillMaxWidth().background(scheme.surface).padding(start = 12.dp, end = 4.dp, bottom = 10.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(tx(R.string.term_keyboard_which), Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium, color = scheme.onSurface)
+            Row(
+                Modifier
+                    .clip(RoundedCornerShape(6.dp))
+                    .toggleable(dontAsk, role = Role.Checkbox) { dontAsk = it }
+                    .defaultMinSize(minHeight = 48.dp)
+                    .padding(horizontal = 8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                val box = RoundedCornerShape(4.dp)
+                Box(
+                    Modifier.size(18.dp).clip(box)
+                        .background(if (dontAsk) scheme.primary else Color.Transparent)
+                        .border(1.5.dp, if (dontAsk) scheme.primary else scheme.onSurfaceVariant, box),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    if (dontAsk) Icon(painterResource(R.drawable.ic_term_check), contentDescription = null, tint = scheme.onPrimary)
+                }
+                Text(
+                    tx(R.string.term_keyboard_dont_ask), Modifier.padding(start = 8.dp),
+                    style = MaterialTheme.typography.bodyMedium, color = scheme.onSurface,
+                )
+            }
+        }
+        Row(Modifier.padding(end = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            for (kind in TerminalKeyboard.entries) {
+                val current = kind == keyboard.kind
+                Box(
+                    Modifier
+                        .weight(1f)
+                        .height(48.dp)
+                        .clip(RoundedCornerShape(8.dp))
+                        .background(if (current) scheme.primary else scheme.surfaceVariant)
+                        .clickable(role = Role.Button) { keyboard.pick(kind, dontAsk) },
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text(
+                        tx(if (kind == TerminalKeyboard.Panel) R.string.term_keyboard_panel else R.string.term_keyboard_system),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = if (current) scheme.onPrimary else scheme.onSurface,
+                        maxLines = 1,
+                    )
+                }
+            }
+        }
+    }
+}
 
 /** 附件来源。 */
 enum class AttachSource { Files, Camera, Gallery }
@@ -387,7 +488,7 @@ private fun AttachButton(onPick: (AttachSource) -> Unit) {
     Box {
         Box(
             Modifier
-                .size(48.dp)
+                .size(40.dp, 48.dp)
                 .clip(RoundedCornerShape(6.dp))
                 .clickable(role = Role.Button) { open = true }
                 .semantics { contentDescription = tx(R.string.term_a11y_attach) },
@@ -463,12 +564,15 @@ private fun DisconnectedCard(
     }
 }
 
-/** 状态条 / 卡片上的文字按钮：可点范围不小于 48dp；[description] 给读屏（「‹」「A−」这种符号要说人话）。 */
+/**
+ * 状态条 / 卡片上的文字按钮：可点范围不小于 48dp；[description] 给读屏（「‹」「A−」这种符号要说人话）。
+ * [compact]：状态条上只有一两个字符的按钮（‹ A− A+）宽 40dp、高仍是 48dp——多了键盘按钮之后给标题留地方。
+ */
 @Composable
-private fun ChromeButton(text: String, emphasized: Boolean = false, description: String? = null, onClick: () -> Unit) {
+private fun ChromeButton(text: String, emphasized: Boolean = false, description: String? = null, compact: Boolean = false, onClick: () -> Unit) {
     Box(
         Modifier
-            .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
+            .defaultMinSize(minWidth = if (compact) 40.dp else 48.dp, minHeight = 48.dp)
             .clip(RoundedCornerShape(6.dp))
             .clickable(role = Role.Button, onClick = onClick)
             .then(if (description != null) Modifier.semantics { contentDescription = description } else Modifier)

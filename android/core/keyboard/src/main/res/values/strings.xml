@@ -34,5 +34,5 @@
     <string name="kb_a11y_mod_locked">Locked</string>
     <string name="kb_a11y_insert">Insert %1$s</string>
     <string name="kb_a11y_newline_mode">Newline mode: %1$s</string>
-    <string name="kb_a11y_use_panel">Switch to the terminal keyboard</string>
+    <string name="kb_a11y_use_panel">Switch to the built-in keyboard</string>
 </resources>

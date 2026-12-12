@@ -9,6 +9,8 @@ import com.ywr.farport.core.mux.OpenMode
 import com.ywr.farport.feature.terminal.KeyBarCodec
 import com.ywr.farport.feature.terminal.KeyBarConfig
 import com.ywr.farport.feature.terminal.KeyBarPreset
+import com.ywr.farport.feature.terminal.KeyboardAsk
+import com.ywr.farport.feature.terminal.KeyboardPrefs
 import com.ywr.farport.feature.terminal.TerminalKeyboard
 import kotlin.reflect.KProperty
 
@@ -112,10 +114,24 @@ class Settings(private val store: KeyValueStore) {
     var keyBar: KeyBarConfig by Pref("key_bar", { KeyBarCodec.decode(it) }, { if (it == KeyBarPreset.DEFAULT) null else KeyBarCodec.encode(it) })
 
     /**
-     * 终端页用哪套键盘：应用内的终端键盘面板（出厂），还是「快捷键栏 + 系统键盘」。
-     * 面板 / 快捷键栏上的 ⌨ 切一次就记住。
+     * 用哪种键盘：内置键盘（应用内的终端键盘面板，出厂），还是系统键盘（终端里是「快捷键栏 + 系统键盘」）。
+     * 打开键盘时在选择条上选的、或面板 / 快捷键栏 / 路径输入框上的 ⌨ 切过去的，记住上次用的那一种；
+     * 终端和路径类输入框共用这一项。
      */
     var terminalKeyboard: TerminalKeyboard by enumPref("terminal_keyboard", TerminalKeyboard.Panel)
+
+    /** 打开终端键盘时要不要先问用哪种：没选过（出厂，问一次）/ 每次都问 / 不再问。设置页可以把「不再问」重置。 */
+    var keyboardAsk: KeyboardAsk by enumPref("terminal_keyboard_ask", KeyboardAsk.First)
+
+    /** 上面两项给终端键盘开关（KeyboardToggle）用的那一面。 */
+    val keyboardPrefs: KeyboardPrefs = object : KeyboardPrefs {
+        override var kind: TerminalKeyboard
+            get() = terminalKeyboard
+            set(value) { terminalKeyboard = value }
+        override var ask: KeyboardAsk
+            get() = keyboardAsk
+            set(value) { keyboardAsk = value }
+    }
 
     // ── 远程桌面 ──
     /** RDP 默认画质：`Low`（出厂，D14）或 `High`。连接没有单独选过画质时用它。 */
@@ -156,6 +172,7 @@ class Settings(private val store: KeyValueStore) {
         uploadDir = UploadPaths.DEFAULT_DIR
         keyBar = KeyBarPreset.DEFAULT
         terminalKeyboard = TerminalKeyboard.Panel
+        keyboardAsk = KeyboardAsk.First
         rdpDefaultQuality = "Low"
         proxyType = ProxyType.None
         proxyHost = ""

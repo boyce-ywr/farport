@@ -34,5 +34,5 @@
     <string name="kb_a11y_mod_locked">已锁存</string>
     <string name="kb_a11y_insert">输入 %1$s</string>
     <string name="kb_a11y_newline_mode">换行方式：%1$s</string>
-    <string name="kb_a11y_use_panel">切换到终端键盘</string>
+    <string name="kb_a11y_use_panel">切换到内置键盘</string>
 </resources>
