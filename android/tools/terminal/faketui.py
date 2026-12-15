@@ -77,7 +77,7 @@ def parse(buf):
 class Tui:
     def __init__(self, a):
         self.a = a
-        self.top = max(0, a.lines - 10)
+        self.top = None  # 第一次画的时候贴到底
         self.text = ''
         self.n = dict(wheel=0, key=0, press=0, move=0, release=0)
         self.held = None  # (col, row) 按下的位置
@@ -99,7 +99,7 @@ class Tui:
             self.log.write('%8.3f %-28s | %s\n' % (time.time() - self.t0, what, raw.hex(' ')))
 
     def scroll(self, lines):
-        self.top = min(max(self.top - lines, 0), max(0, self.a.lines - self.body()))
+        self.top = min(max((self.top or 0) - lines, 0), max(0, self.a.lines - self.body()))
 
     def on(self, ev, raw):
         if ev[0] == 'mouse':
@@ -147,6 +147,8 @@ class Tui:
 
     def draw(self):
         rows, cols = self.size()
+        if self.top is None:
+            self.top = max(0, self.a.lines - self.body())
         out = [E + '?25l', E + 'H']
         title = ' faketui · %s · arrows=%s ' % (self.a.modes, self.a.arrows)
         out.append(E + '7m' + title[:cols].ljust(cols) + E + '0m')
