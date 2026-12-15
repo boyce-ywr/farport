@@ -63,6 +63,13 @@ class TerminalController(
         QuietClient,
     )
 
+    /** 发给前台程序的鼠标事件（点按 / 拖动 / 滚轮），按它声明的模式和写法编码；直接写进会话，不经 UTF-8（X10 写法有 0x80 以上的字节）。 */
+    val mouse = MouseReporter(
+        modes = { synchronized(lock) { MouseModes.of(emulator) } },
+        size = { columns to rows },
+        write = { session.write(it, 0, it.size) },
+    )
+
     /** 每次屏幕内容变化 +1；渲染层在 draw 阶段读它以订阅重绘。 */
     var version by mutableIntStateOf(0)
         private set
