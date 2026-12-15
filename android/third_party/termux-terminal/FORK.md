@@ -13,6 +13,7 @@
 | `TerminalEmulator.java` | `TERMINAL_TRANSCRIPT_ROWS_MAX` 50000 → 200000 | 产品要求 scrollback 上限 20 万行 |
 | `TerminalBuffer.java` `resize()` | 列数变化的慢路径里只预分配屏幕行，transcript 行改为按需分配 | 上游会一次性 `new` 出全部 `totalRows` 行，20 万行 × 80 列约 160 MB，旋转屏幕即 OOM |
 | `TerminalBuffer.java` `setLineWrap()` | 改用 `allocateFullLineIfNecessary()` | 配合上一条的按需分配 |
+| `TerminalEmulator.java` 鼠标模式 | 认 DECSET **1003**（任意移动都上报）和 **1015**（urxvt 编码）：各占一个内部位，1000 / 1002 / 1003 三者互斥；`isMouseTrackingActive()` 把 1003 算进去；新增 `isMouseMotionTracked()` / `isMouseProtocolSgr()` / `isMouseProtocolUrxvt()` | 上游把 1003 / 1015 解析完就丢了。Windows ConPTY 替控制台程序要鼠标时发的恰好是 `CSI ? 1003 ; 1006 h`（microsoft/terminal `src/host/inputBuffer.cpp` 的 `PassThroughWin32MouseRequest`），不认 1003 就等于「程序没开鼠标」，备用屏里的滚动手势退成方向键（见 `docs/tui-scroll.md`） |
 | `JNI.java` | `final class JNI` → `public final class JNI` | `:feature:terminal` 的本地 PTY 会话直接调用 `createSubprocess` / `setPtyWindowSize` |
 
 上游自带的单元测试（`src/test`）原样保留，可用 `./gradlew :third_party:termux-terminal:testDebugUnitTest` 跑。
