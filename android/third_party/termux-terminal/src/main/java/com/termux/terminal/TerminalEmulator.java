@@ -210,6 +210,14 @@ public final class TerminalEmulator {
     private static final int DECSET_BIT_LEFTRIGHT_MARGIN_MODE = 1 << 11;
     /** Not really DECSET bit... - http://www.vt100.net/docs/vt510-rm/DECSACE */
     private static final int DECSET_BIT_RECTANGULAR_CHANGEATTRIBUTE = 1 << 12;
+    // Waypoint fork: DECSET 1003 (any-event mouse tracking) and 1015 (urxvt mouse protocol) were parsed and dropped.
+    // Windows ConPTY asks for the mouse with exactly "CSI ? 1003 ; 1006 h", so ignoring 1003 meant "no mouse tracking".
+    /** DECSET 1003 - like 1002, but also report motion with no button pressed. */
+    private static final int DECSET_BIT_MOUSE_TRACKING_ANY_EVENT = 1 << 13;
+    /** DECSET 1015 - urxvt mouse protocol (decimal parameters, no upper limit on coordinates). */
+    private static final int DECSET_BIT_MOUSE_PROTOCOL_URXVT = 1 << 14;
+    private static final int DECSET_MASK_MOUSE_TRACKING =
+        DECSET_BIT_MOUSE_TRACKING_PRESS_RELEASE | DECSET_BIT_MOUSE_TRACKING_BUTTON_EVENT | DECSET_BIT_MOUSE_TRACKING_ANY_EVENT;
 
 
     private String mTitle;
@@ -449,11 +457,8 @@ public final class TerminalEmulator {
     private void setDecsetinternalBit(int internalBit, boolean set) {
         if (set) {
             // The mouse modes are mutually exclusive.
-            if (internalBit == DECSET_BIT_MOUSE_TRACKING_PRESS_RELEASE) {
-                setDecsetinternalBit(DECSET_BIT_MOUSE_TRACKING_BUTTON_EVENT, false);
-            } else if (internalBit == DECSET_BIT_MOUSE_TRACKING_BUTTON_EVENT) {
-                setDecsetinternalBit(DECSET_BIT_MOUSE_TRACKING_PRESS_RELEASE, false);
-            }
+            // Waypoint fork: 1003 joins 1000 / 1002 in that set.
+            if ((internalBit & DECSET_MASK_MOUSE_TRACKING) != 0) mCurrentDecSetFlags &= ~DECSET_MASK_MOUSE_TRACKING;
         }
         if (set) {
             mCurrentDecSetFlags |= internalBit;
@@ -482,6 +487,10 @@ public final class TerminalEmulator {
                 return DECSET_BIT_MOUSE_TRACKING_PRESS_RELEASE;
             case 1002:
                 return DECSET_BIT_MOUSE_TRACKING_BUTTON_EVENT;
+            case 1003: // Waypoint fork
+                return DECSET_BIT_MOUSE_TRACKING_ANY_EVENT;
+            case 1015: // Waypoint fork
+                return DECSET_BIT_MOUSE_PROTOCOL_URXVT;
             case 1004:
                 return DECSET_BIT_SEND_FOCUS_EVENTS;
             case 1006:
@@ -557,7 +566,8 @@ public final class TerminalEmulator {
         if (row < 1) row = 1;
         if (row > mRows) row = mRows;
 
-        if (mouseButton == MOUSE_LEFT_BUTTON_MOVED && !isDecsetInternalBitSet(DECSET_BIT_MOUSE_TRACKING_BUTTON_EVENT)) {
+        // Waypoint fork: motion is reported under 1003 as well as 1002.
+        if (mouseButton == MOUSE_LEFT_BUTTON_MOVED && !isMouseMotionTracked()) {
             // Do not send tracking.
         } else if (isDecsetInternalBitSet(DECSET_BIT_MOUSE_PROTOCOL_SGR)) {
             mSession.write(String.format("\033[<%d;%d;%d" + (pressed ? 'M' : 'm'), mouseButton, column, row));
@@ -672,7 +682,23 @@ public final class TerminalEmulator {
 
     /** If mouse events are being sent as escape codes to the terminal. */
     public boolean isMouseTrackingActive() {
-        return isDecsetInternalBitSet(DECSET_BIT_MOUSE_TRACKING_PRESS_RELEASE) || isDecsetInternalBitSet(DECSET_BIT_MOUSE_TRACKING_BUTTON_EVENT);
+        // Waypoint fork: 1003 counts too.
+        return isDecsetInternalBitSet(DECSET_MASK_MOUSE_TRACKING);
+    }
+
+    /** Waypoint fork: whether motion with a button held is reported (DECSET 1002 or 1003). */
+    public boolean isMouseMotionTracked() {
+        return isDecsetInternalBitSet(DECSET_BIT_MOUSE_TRACKING_BUTTON_EVENT | DECSET_BIT_MOUSE_TRACKING_ANY_EVENT);
+    }
+
+    /** Waypoint fork: DECSET 1006. */
+    public boolean isMouseProtocolSgr() {
+        return isDecsetInternalBitSet(DECSET_BIT_MOUSE_PROTOCOL_SGR);
+    }
+
+    /** Waypoint fork: DECSET 1015. */
+    public boolean isMouseProtocolUrxvt() {
+        return isDecsetInternalBitSet(DECSET_BIT_MOUSE_PROTOCOL_URXVT);
     }
 
     private void setDefaultTabStops() {

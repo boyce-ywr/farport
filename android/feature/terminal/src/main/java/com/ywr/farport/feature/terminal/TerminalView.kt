@@ -62,8 +62,8 @@ import androidx.compose.ui.text.font.resolveAsTypeface
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
-import com.termux.terminal.TerminalEmulator
 import com.ywr.farport.core.base.tx
+import kotlin.math.abs
 import kotlin.math.hypot
 import kotlin.math.min
 
@@ -114,7 +114,10 @@ private class SelectionDrag {
 
 /**
  * 自绘终端：Compose Canvas + 原生 Paint 画字，手势滚动（含惯性），长按选区，点一下开 / 关键盘（[TerminalTap]），双指捏合调字号。
- * 备用屏（vim/less）里滚动手势换成方向键；程序开了鼠标跟踪时换成滚轮事件。
+ * 竖着拖是滚动，去向看前台程序（[TerminalScroller]）：正常屏翻 scrollback；程序要鼠标事件（tmux 开了 mouse、herdr、vim…）时发滚轮，
+ * 指针位置报落指的那一格；备用屏里程序没要鼠标（vim / less / htop 的默认）时换成方向键。
+ * 程序要鼠标、键盘又开着时，触摸当鼠标用：点一下 = 左键点击，横着起手的拖动 = 左键按下 / 按住移动 / 抬起（[MouseReporter]，
+ * 按下必有抬起）。键盘关着时这两样都不发：点一下只是打开键盘。
  *
  * 选择态（Canvas 是自己画的，系统的文字选择 ActionMode 管不到这里，手柄和浮层都得自己出）：
  * - 长按 = 选中落点的词，进入选择态；不抬手接着拖 = 以这个词为定点扩展选区。抬手后选区两端各有一个手柄，旁边出浮层。
@@ -164,6 +167,10 @@ fun TerminalView(
     // 正在拖选区（长按后接着拖 / 拖手柄）：浮层先收起来，手指贴边时自动滚动
     var dragging by remember { mutableStateOf(false) }
     val drag = remember { SelectionDrag() }
+
+    // 竖向滚动的去向（scrollback / 滚轮 / 方向键）与折算
+    val scroller = remember(controller, input, state) { TerminalScroller(controller, input, state) }
+    scroller.cellHeight = renderer.cellHeight
 
     fun maxScrollPx(): Float = synchronized(controller.lock) {
         controller.emulator.screen.activeTranscriptRows * renderer.cellHeight
@@ -220,11 +227,12 @@ fun TerminalView(
         if (!softKeyboard) view.context.getSystemService(InputMethodManager::class.java)?.hideSoftInputFromWindow(view.windowToken, 0)
     }
 
-    DisposableEffect(controller, input, renderer) {
+    DisposableEffect(controller, input, renderer, scroller) {
         controller.onScreenUpdate = { scrolled ->
             if (state.scrollPx > 0f && scrolled > 0) {
                 state.scrollPx = (state.scrollPx + scrolled * renderer.cellHeight).coerceAtMost(maxScrollPx())
             }
+            scroller.clamp()
             // 选区跟着内容走；被挤出 scrollback（或被 clear 清掉）的部分截掉，整个没了就退出选择态
             val sel = state.selection
             if (sel != null) {
@@ -275,71 +283,15 @@ fun TerminalView(
 
     LaunchedEffect(Unit) { focusRequester.requestFocus() }
 
-    // 备用屏/鼠标模式下把滚动折算成按键的余量
-    val altAccum = remember { floatArrayOf(0f) }
     // 两指手势：平行滑 = 滚动，间距明显变化 = 捏合调字号（判定与互斥见 PinchZoom）
     val pinch = remember(density) { PinchZoom(density.density) }
-    // 两指落下、还没分出滚动 / 捏合的那一小段里已经滚出去的像素：判成捏合时退回去
-    val undecidedScroll = remember { floatArrayOf(0f) }
+    // 捏合的 pointerInput 整个手势期间不能重启（字号一变 renderer 就换了），所以它用到的都经 rememberUpdatedState 现取
+    val scrollerNow by rememberUpdatedState(scroller)
 
-    /** 把攒够整行的滚动量折成方向键 / 滚轮事件发出去。 */
-    fun flushAltScroll(mouse: Boolean) {
-        val h = renderer.cellHeight
-        while (altAccum[0] >= h || altAccum[0] <= -h) {
-            val up = altAccum[0] > 0
-            altAccum[0] += if (up) -h else h
-            if (mouse) {
-                synchronized(controller.lock) {
-                    controller.emulator.sendMouseEvent(
-                        if (up) TerminalEmulator.MOUSE_WHEELUP_BUTTON else TerminalEmulator.MOUSE_WHEELDOWN_BUTTON,
-                        controller.columns / 2 + 1, controller.rows / 2 + 1, true,
-                    )
-                }
-            } else {
-                input.sendKey(if (up) android.view.KeyEvent.KEYCODE_DPAD_UP else android.view.KeyEvent.KEYCODE_DPAD_DOWN)
-            }
-        }
-    }
-
-    val scrollState = rememberScrollableState { delta ->
-        val alt: Boolean
-        val mouse: Boolean
-        synchronized(controller.lock) {
-            alt = controller.emulator.isAlternateBufferActive
-            mouse = controller.emulator.isMouseTrackingActive
-        }
-        val undecided = pinch.mode == PinchZoom.Mode.Undecided
-        if (alt || mouse) {
-            altAccum[0] += delta
-            // 按键发出去就收不回来：两指手势没分出滚动 / 捏合之前先攒着，判成滚动再发，判成捏合就丢掉
-            if (!undecided) flushAltScroll(mouse)
-            delta
-        } else {
-            val old = state.scrollPx
-            val new = (old + delta).coerceIn(0f, maxScrollPx())
-            state.scrollPx = new
-            if (undecided) undecidedScroll[0] += new - old
-            new - old
-        }
-    }
+    // 两指手势没分出滚动 / 捏合之前，滚轮 / 方向键先攒着（发出去就收不回来）
+    val scrollState = rememberScrollableState { delta -> scrollerNow.scrollBy(delta, hold = pinch.mode == PinchZoom.Mode.Undecided) }
     val fontSp by rememberUpdatedState(fontSize.value)
     val fontSink by rememberUpdatedState(onFontSize)
-    // 两指手势分出结果的那一刻。捏合：判定前漏出去的那一点滚动退回去，攒着没发的方向键丢掉；滚动：攒着的补发。
-    // 捏合的 pointerInput 整个手势期间不能重启（字号一变 renderer 就换了），所以用到 renderer / controller 的都从这里走
-    val onPinchDecided by rememberUpdatedState { zoom: Boolean ->
-        if (zoom) {
-            state.scrollPx = (state.scrollPx - undecidedScroll[0]).coerceIn(0f, maxScrollPx())
-            altAccum[0] = 0f
-        } else {
-            val alt: Boolean
-            val mouse: Boolean
-            synchronized(controller.lock) {
-                alt = controller.emulator.isAlternateBufferActive
-                mouse = controller.emulator.isMouseTrackingActive
-            }
-            if (alt || mouse) flushAltScroll(mouse)
-        }
-    }
 
     fun cellAt(pos: Offset): Pair<Int, Int> =
         cellCol(pos.x, renderer.cellWidth, controller.columns) to
@@ -400,7 +352,7 @@ fun TerminalView(
                             val cy = (y0 + y1) / 2
                             if (before == PinchZoom.Mode.Idle) {
                                 pinch.down(span, cx, cy)
-                                undecidedScroll[0] = 0f
+                                scrollerNow.pinchBegan()
                                 // 第二根手指的落下吃掉：点按 / 长按选择就此作罢（两根手指不是长按），滚动只跟第一根手指、不受影响
                                 for (c in event.changes) if (c.changedToDown()) c.consume()
                             } else {
@@ -411,7 +363,7 @@ fun TerminalView(
                         } else {
                             pinch.pointers(n)
                         }
-                        if (before == PinchZoom.Mode.Undecided && pinch.mode != before) onPinchDecided(pinch.mode == PinchZoom.Mode.Zoom)
+                        if (before == PinchZoom.Mode.Undecided && pinch.mode != before) scrollerNow.pinchDecided(pinch.mode == PinchZoom.Mode.Zoom)
                         if (pinch.consumes) for (c in event.changes) c.consume()
                     }
                 }
@@ -460,6 +412,44 @@ fun TerminalView(
                 }
             }
             .scrollable(scrollState, Orientation.Vertical)
+            // 排在 scrollable 后面：Main 这一趟比它先看到事件。两件事——
+            // 1. 记下落指的那一格：这次手势要是成了滚动，滚轮事件的指针位置报这里；
+            // 2. 横着起手的拖动（竖着的归 scrollable）在「程序要鼠标 + 键盘开着」时当鼠标拖动发给程序，认领后把事件吃掉，
+            //    滚动 / 点按 / 长按就都不再响应。按下发出去之后，不管手势怎么结束（抬手、被捏合 / 选区抢走、视图重启），finally 里都补抬起。
+            .pointerInput(renderer, controller, scroller) {
+                val mouse = controller.mouse
+                awaitEachGesture {
+                    val down = awaitFirstDown(requireUnconsumed = false)
+                    val (downCol, downRow) = cellAt(down.position)
+                    scroller.anchorCol = downCol
+                    scroller.anchorRow = downRow
+                    try {
+                        while (true) {
+                            val change = awaitPointerEvent().changes.firstOrNull { it.id == down.id } ?: break
+                            val dx = change.position.x - down.position.x
+                            val dy = change.position.y - down.position.y
+                            if (!mouse.pressed) {
+                                // 抬手了、别人（手柄 / 捏合 / 滚动 / 长按选词）认领了、竖着走了：这次不是鼠标拖动
+                                if (!change.pressed || change.isConsumed || dragging) break
+                                if (abs(dy) > viewConfiguration.touchSlop && abs(dy) >= abs(dx)) break
+                                if (abs(dx) <= viewConfiguration.touchSlop) continue
+                                if (keyboardNow != KeyboardPhase.Open || state.selection != null || downRow < 0) break
+                                if (!mouse.press(downCol, downRow)) break
+                                // 这次手势不再判捏合
+                                pinch.giveUp()
+                            }
+                            val (c, r) = cellAt(change.position)
+                            mouse.move(c, r)
+                            // 被捏合整个吃掉了（另一根手指落下前就在判）：到此为止
+                            val taken = change.isConsumed
+                            change.consume()
+                            if (!change.pressed || taken) break
+                        }
+                    } finally {
+                        mouse.release()
+                    }
+                }
+            }
             .pointerInput(renderer, controller) {
                 detectTapGestures(
                     // 每次落指先清掉上一次留下的标记：长按后拖过的那次抬手不算点按，标记没人清，会把下一次点按吞掉
@@ -470,7 +460,7 @@ fun TerminalView(
                     },
                     onTap = { pos ->
                         // 点一下：退出选择态 / 开关键盘 / 鼠标点击，三选一（键盘关着时只会是打开键盘，不向会话写字节）
-                        val mouse = synchronized(controller.lock) { controller.emulator.isMouseTrackingActive }
+                        val mouse = controller.mouse.reporting
                         val (c, r) = cellAt(pos)
                         // detectTapGestures 只在手指出了终端区才作废：横着划一下（竖着划被滚动吃掉了）也会走到这里，按「挪开了」处理
                         val moved = hypot(pos.x - pressAt[0], pos.y - pressAt[1]) > viewConfiguration.touchSlop

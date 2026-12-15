@@ -323,8 +323,7 @@ class KeyboardToggleTest {
 
     /** 在终端内容区点一下（第 3 列第 2 行），走的是视图里的同一段：判定 → 执行。 */
     private fun tap(afterLongPress: Boolean = false, moved: Boolean = false): TapAction {
-        val mouse = synchronized(controller.lock) { controller.emulator.isMouseTrackingActive }
-        val action = TerminalTap.decide(afterLongPress, moved, view.selection != null, kb.phase, mouse)
+        val action = TerminalTap.decide(afterLongPress, moved, view.selection != null, kb.phase, controller.mouse.reporting)
         TerminalTap.perform(action, view, controller, col = 2, row = 1, keyboard = kb::toggle)
         return action
     }
@@ -358,6 +357,16 @@ class KeyboardToggleTest {
         kb.close()
         assertEquals(TapAction.Keyboard, tap())
         assertTrue(kb.open)
+        assertEquals("", session.hex())
+    }
+
+    @Test fun `Windows ConPTY 只发 1003 和 1006：键盘开着单击也是鼠标点击，键盘关着只开键盘`() {
+        controller.feedLocal(TuiFixtures.CONPTY)
+        chosen()
+        assertEquals(TapAction.Click, tap())
+        assertEquals("1B 5B 3C 30 3B 33 3B 32 4D 1B 5B 3C 30 3B 33 3B 32 6D", session.hex())
+        kb.close()
+        assertEquals(TapAction.Keyboard, tap())
         assertEquals("", session.hex())
     }
 

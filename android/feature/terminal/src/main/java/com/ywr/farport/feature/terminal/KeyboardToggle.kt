@@ -4,7 +4,6 @@ import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
-import com.termux.terminal.TerminalEmulator
 
 /** 打开键盘时要不要先问用哪一种。 */
 enum class KeyboardAsk {
@@ -176,7 +175,7 @@ object TerminalTap {
      *
      * 1. 长按选词后原地抬手、或者手指落下后挪开了（横着划了一下——竖着划是滚动，到不了这里）：不算点按。
      * 2. 有选区：只退出选择态——不会因为这一下把键盘关掉，也不会打开。
-     * 3. 键盘开着、前台程序开了鼠标跟踪（tmux 开了 mouse、vim、htop…）：照旧是一次鼠标点击（程序自己要的），键盘不动；
+     * 3. 键盘开着、前台程序要鼠标事件（tmux 开了 mouse、herdr、vim、htop…，判定见 [MouseModes]）：一次鼠标点击（按下 + 抬起成对），键盘不动；
      *    这时候收键盘用「收起」键、返回键或顶栏按钮。
      * 4. 其余：只开 / 关键盘。**键盘关着时点一下永远只是打开键盘**——哪怕程序开了鼠标跟踪，也不发点击。
      */
@@ -196,10 +195,7 @@ object TerminalTap {
             TapAction.None -> {}
             TapAction.ClearSelection -> state.selection = null
             TapAction.Keyboard -> keyboard()
-            TapAction.Click -> if (row >= 0) synchronized(controller.lock) {
-                controller.emulator.sendMouseEvent(TerminalEmulator.MOUSE_LEFT_BUTTON, col + 1, row + 1, true)
-                controller.emulator.sendMouseEvent(TerminalEmulator.MOUSE_LEFT_BUTTON, col + 1, row + 1, false)
-            }
+            TapAction.Click -> if (row >= 0) controller.mouse.click(col, row)
         }
     }
 }
