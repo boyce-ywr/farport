@@ -102,7 +102,7 @@ public struct ComposerDraft: Codable, Equatable, Sendable {
         guard attachments.allSatisfy({ referenced.contains($0.id) }) else { throw WorkbenchError.message(L10n.text("有附件不在文本中，请重新添加。")) }
     }
 
-    /// 发送的最终文本：标签替换为目标路径（按 POSIX Shell 规则加引号，前后各留空格分隔），去掉末尾多余空白但保留开头。
+    /// 发送的最终文本：标签替换为目标路径（默认按 POSIX Shell 规则加引号，Windows 主机由调用方传入 `quote`；前后各留空格分隔），去掉末尾多余空白但保留开头。
     /// `paths` 以附件编号为键；文本中引用了却没有路径的附件会报错。
     public func rendered(paths: [Int: String], quote: (String) -> String = RemotePath.quote) throws -> String {
         var missing = false

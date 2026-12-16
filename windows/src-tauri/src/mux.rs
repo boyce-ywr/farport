@@ -149,14 +149,14 @@ const WINDOWS_PRELUDE: &str = include_str!("herdr-windows.ps1");
 /// 探测过的主机是否为 Windows 原生 Shell（主机 ID → 结果），避免每次操作都多一次往返。
 static WINDOWS_HOSTS: std::sync::Mutex<Option<std::collections::HashMap<String, bool>>> = std::sync::Mutex::new(None);
 
-fn encoded(script: &str) -> String {
+pub(crate) fn encoded(script: &str) -> String {
     use base64::Engine;
     base64::engine::general_purpose::STANDARD.encode(script.encode_utf16().flat_map(u16::to_le_bytes).collect::<Vec<u8>>())
 }
 fn ps_quote(value: &str) -> String { format!("'{}'", value.replace('\'', "''")) }
 fn ps_invoke(arguments: &[&str]) -> String { format!("farport_herdr {}\nexit $global:farport_code", arguments.iter().map(|part| ps_quote(part)).collect::<Vec<_>>().join(" ")) }
 /// 脚本经标准输入交给 PowerShell：会话多时脚本会超过 cmd.exe 的命令行长度上限（8191 字符）。
-fn ps_run(host: &Host, body: &str, seconds: u64) -> Result<ssh::Output, Failure> {
+pub(crate) fn ps_run(host: &Host, body: &str, seconds: u64) -> Result<ssh::Output, Failure> {
     const READER: &str = "[Console]::InputEncoding=New-Object System.Text.UTF8Encoding($false); & ([ScriptBlock]::Create([Console]::In.ReadToEnd()))";
     let script = format!("{WINDOWS_PRELUDE}\n{body}");
     ssh::run(host, &format!("powershell.exe -NoLogo -NoProfile -NonInteractive -EncodedCommand {}", encoded(READER)), Some(script.into_bytes()), Duration::from_secs(seconds), None)

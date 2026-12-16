@@ -87,6 +87,8 @@ final class TerminalAttachmentDraft: ObservableObject, Identifiable {
     let automaticallyInsert: Bool
     private weak var workspace: Workspace?
     @Published var directory = ""
+    /// 目标机器的路径写法；Windows 主机上 `directory` 与上传结果是 SFTP 写法，显示和插入前转换。
+    private var pathStyle = AttachmentPathStyle.posix
     @Published var preparing = true
     @Published var running = false
     @Published var inserting = false
@@ -128,7 +130,7 @@ final class TerminalAttachmentDraft: ObservableObject, Identifiable {
         begin(L10n.text("确认目标"))
         Task {
             do {
-                let context = try await Task.detached { () -> (String, TmuxTarget?, DockerAttachmentSelection?, DockerAttachmentBinding?) in
+                let context = try await Task.detached { () -> (AttachmentTemporaryRoot?, TmuxTarget?, DockerAttachmentSelection?, DockerAttachmentBinding?) in
                     var docker: LocalDockerTerminal?
                     if let tmux {
                         let service = TmuxService(transport: transport, host: host)
@@ -139,22 +141,22 @@ final class TerminalAttachmentDraft: ObservableObject, Identifiable {
                     if let terminal = docker {
                         let pane = tmux == nil ? nil : terminal.target
                         if let remembered, remembered.terminal == terminal, (try? remembered.daemon.validate(remembered, cancellation: flag)) != nil {
-                            return ("", pane, nil, remembered)
+                            return (nil, pane, nil, remembered)
                         }
                         let selection = try DockerAttachmentDaemon.discover(terminal: terminal, transport: transport, cancellation: flag)
                         // 已从原窗格 docker 命令核对出容器时直接使用，不再要求手动选择。
                         if selection.containers.contains(where: { $0.id == selection.detectedContainerID }) {
-                            return ("", pane, nil, try selection.daemon.confirm(selection.detectedContainerID, terminal: terminal, revalidate: false, cancellation: flag))
+                            return (nil, pane, nil, try selection.daemon.confirm(selection.detectedContainerID, terminal: terminal, revalidate: false, cancellation: flag))
                         }
-                        return ("", pane, selection, nil)
+                        return (nil, pane, selection, nil)
                     }
                     let pane = try tmux.map { try TmuxService(transport: transport, host: host).target(session: $0) }
-                    let temporary = try AttachmentUploader(transport: transport).temporaryDirectory(host: host, cancellation: flag)
+                    let temporary = try AttachmentUploader(transport: transport).temporaryRoot(host: host, cancellation: flag)
                     return (temporary, pane, nil, nil)
                 }.value
                 guard !disposed, !flag.isCancelled else { preparing = false; return }
                 target = context.1
-                directory = context.0
+                directory = context.0?.directory ?? ""; pathStyle = context.0?.style ?? .posix
                 dockerBinding = context.3
                 if let binding = context.3 { session.dockerAttachmentBinding = binding }
                 if let selection = context.2 {
@@ -200,7 +202,7 @@ final class TerminalAttachmentDraft: ObservableObject, Identifiable {
     func upload() {
         guard !running, !preparing, !disposed, session.connected, session.connectionID == identity.connectionID else { return }
         running = true; failure = nil; result = nil; cancellation = CancellationFlag(); begin(L10n.text("上传并回读校验"))
-        let flag = cancellation; let host = session.host; let files = payload.files; let destination = directory; let transport = transport
+        let flag = cancellation; let host = session.host; let files = payload.files; let destination = directory; let style = pathStyle; let transport = transport
         let binding = dockerBinding; let tmux = session.tmuxID; let shellPID = localShellPID; let herdr = herdrSession
         Task {
             do {
@@ -213,7 +215,7 @@ final class TerminalAttachmentDraft: ObservableObject, Identifiable {
                         let uploaded = try DockerAttachmentUploader(binding: binding).upload(files, transport: transport, cancellation: flag, progress: progress)
                         return (uploaded.uploaded, uploaded)
                     }
-                    return (try AttachmentUploader(transport: transport).upload(files, host: host, directory: destination, cancellation: flag, progress: progress), nil)
+                    return (try AttachmentUploader(transport: transport).upload(files, host: host, directory: destination, style: style, cancellation: flag, progress: progress), nil)
                 }.value
                 guard !disposed else { return }
                 let uploaded = outcome.0; dockerResult = outcome.1
@@ -274,7 +276,7 @@ final class TerminalAttachmentDraft: ObservableObject, Identifiable {
                 throw WorkbenchError.message(L10n.text("插入前目标发生变化，附件未发送。"))
             }
             begin(L10n.text("粘贴到终端"))
-            let text = try AttachmentReference.text(paths: result.paths)
+            let text = try AttachmentReference.text(paths: result.paths, style: result.style)
             if let binding, let tmuxID = session.tmuxID {
                 let service = TmuxService(transport: transport, host: binding.terminal.host)
                 try await Task.detached { try service.pasteDocker(text, session: tmuxID, expected: binding.terminal) }.value
@@ -341,6 +343,12 @@ final class TerminalAttachmentDraft: ObservableObject, Identifiable {
         preparing = true; cancellation = CancellationFlag(); prepare()
     }
     var busy: Bool { preparing || running || inserting || settlingFocus || containerSelection != nil }
+    /// 详情里显示的位置：上传后是各附件在目标机器上的路径，之前是临时目录。Windows 主机显示 `C:\…` 写法。
+    var displayedLocation: String {
+        func display(_ path: String, _ style: AttachmentPathStyle) -> String { (try? AttachmentReference.displayPath(path, style: style)) ?? path }
+        if let result { return result.paths.map { display($0, result.style) }.joined(separator: "\n") }
+        return display(directory, pathStyle)
+    }
     private func begin(_ stage: String) { finishStage(); currentStage = AttachmentStageTiming(name: stage, started: Date()) }
     private func finishStage() {
         guard var stage = currentStage else { return }
@@ -391,7 +399,7 @@ struct TerminalAttachmentBanner: View {
                 VStack(alignment: .leading, spacing: 12) {
                     Text(L10n.text("附件目标 · \(draft.targetDescription)")).font(.headline)
                     Text(draft.session.subtitle).font(.caption).textSelection(.enabled)
-                    Text(draft.result?.paths.joined(separator: "\n") ?? draft.directory).font(.system(size: 10, design: .monospaced)).textSelection(.enabled)
+                    Text(draft.displayedLocation).font(.system(size: 10, design: .monospaced)).textSelection(.enabled)
                     Text(draft.dockerBinding == nil
                          ? L10n.text("已按当前连接机器上传到私有临时目录，不自动回车。若终端内又 SSH 到其他主机、进入容器或切换用户，此路径不一定可读，请改用实际目标连接。临时文件可能被系统清理，需要长期保留时请移动到工作目录。")
                          : L10n.text("附件位于已确认容器的私有目录，使用已核对用户读回验证。绑定仅在当前 Docker 进程与容器未变化时复用；容器内再 SSH 或切换用户不会自动穿透。"))

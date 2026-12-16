@@ -31,6 +31,7 @@ func fixtureImage(_ url: URL) throws -> String {
 do {
     let root = URL(fileURLWithPath: CommandLine.arguments.dropFirst().first ?? ".test/app").standardizedFileURL
     if CommandLine.arguments.contains("--tmux-path") { try checkRemoteTmuxPath(root: root); exit(0) }
+    if CommandLine.arguments.contains("--remote") { try checkRemoteHost(root: root); exit(0) }
     let paths = try ApplicationPaths(root: root)
     let hosts = try paths.load([HostProfile].self, from: paths.hosts)
     guard let remote = hosts.first, remote.address == "127.0.0.1", remote.port == 22281 else { throw WorkbenchError.message("仅允许隔离 SSH 测试主机") }

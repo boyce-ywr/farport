@@ -167,15 +167,17 @@ final class TerminalComposer: ObservableObject {
             defer { sending = false; stage = ""; upload = nil }
             do {
                 var paths: [Int: String] = [:]
+                var style = AttachmentPathStyle.posix
                 var uploader: TerminalAttachmentDraft?
                 if !snapshot.attachments.isEmpty {
                     stage = L10n.text("上传附件…")
                     let uploaded = try await uploadAttachments(snapshot, session: session, workspace: workspace)
                     uploader = uploaded.1
-                    for (attachment, path) in zip(snapshot.attachments, uploaded.0.paths) { paths[attachment.id] = path }
+                    style = uploaded.0.style
+                    for (attachment, path) in zip(snapshot.attachments, uploaded.0.paths) { paths[attachment.id] = try AttachmentReference.displayPath(path, style: style) }
                 }
                 guard draft == snapshot else { throw WorkbenchError.message(L10n.text("发送期间草稿被修改，未发送；请检查后重新发送。")) }
-                let text = try snapshot.rendered(paths: paths)
+                let text = try snapshot.rendered(paths: paths) { AttachmentReference.quote($0, style: style) }
                 stage = L10n.text("写入终端…")
                 if let uploader { try await uploader.deliver(text, expectedConnection: connection) }
                 else {
