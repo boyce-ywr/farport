@@ -46,6 +46,8 @@ bash scripts/check.sh                 # 构建与核心断言
 bash scripts/check.sh --integration   # Docker 隔离 SSH 环境与集成检查
 bash scripts/check-workbench-ux.sh    # 实际界面回归，需要先准备隔离主机
 bash scripts/check-attachments.sh    # 附件上传、回读和 tmux
+.build/debug/workbench-attachment-check <配置目录> --remote # 任意一台 SSH 主机（Linux、macOS、Windows OpenSSH）：上传、回读、权限、目标 Shell 按插入写法读取并清理；配置目录只放这一台主机
+SWB_HOME=<配置目录> SWB_QA_SCREEN=windows-attachments SWB_QA_WINDOWS_ATTACHMENTS=1 SWB_QA_OUTPUT=<截图.png> SWB_QA_EXIT=1 .build/debug/SSHWorkbench # Windows 真机界面流程：cmd、PowerShell、输入框；加 SWB_QA_WINDOWS_HERDR=1 再测 herdr 窗格（新建并删除 farport-test-* 会话）
 bash scripts/check-tmux-copy.sh --ssh # tmux 当前选区主动复制、无OSC52路径及异步覆盖保护
 bash scripts/check-preferred-tmux.sh # 隔离SSH的零/单/多会话、创建确认、真实列表选择与取消
 bash scripts/check-multiplexers.sh --loopback # 本机与回环SSH的Zellij/herdr检测、附着、关闭只分离、herdr终端内新建、连接时进入与结束删除；需本机已装两者

@@ -40,6 +40,7 @@ public struct CommandResult: Sendable {
     public let output: Data
     public let error: String
     public let status: Int32
+    public init(output: Data, error: String, status: Int32) { self.output = output; self.error = error; self.status = status }
     public var text: String { String(decoding: output, as: UTF8.self) }
     public func checked() throws -> CommandResult {
         guard status == 0 else { throw WorkbenchError.message(error.isEmpty ? L10n.text("远程命令失败（\(status)）。") : error) }

@@ -12,7 +12,7 @@ Windows 版是独立实现：Tauri 2（Rust 后端 + WebView2 界面）、xterm.
 - 文件预览与编辑：双击文件（或选中后按 Enter / 空格）打开。文本每页 512 KiB 分页；图片 ≤8 MiB；PDF ≤32 MiB；Markdown 可在渲染与源码间切换（不执行嵌入的 HTML，不加载图片）；HTML 在无权限沙箱中预览，不运行脚本。文本预览可“跟随末尾”（每 2 秒检查，有变化时重读最后 512 KiB）；音视频按需分段读取、可拖动进度，上限 32 GiB；Markdown 编辑时右侧实时渲染。512 KiB 以内的 UTF-8 文本可编辑，Ctrl+S 保存：保存前核对大小、修改时间和原始内容，写临时文件后替换并保留权限位；文件已被他人修改时拒绝保存并保留草稿。符号链接和非 UTF-8 文本只读。
 - 传输页：队列最多 2 路并行；同名文件等待确认后才覆盖；可取消、重试。重试时已完成的文件跳过；中断的文件先核对目标临时文件确实是源文件的前缀（逐字节哈希），再从断点继续，核对不过则重传。清除记录时删除残留的临时文件。
 - 终端：按住 Ctrl 点击输出中的绝对路径（含 `~/`）打开预览或在文件页打开目录；Ctrl+加号/减号/0 缩放；右键有选区时复制、否则粘贴；终端里的程序（tmux、herdr、vim 等）经 OSC 52 写剪贴板时先询问，可对该终端始终允许，读取剪贴板的请求一律忽略。
-- 终端附件：粘贴剪贴板图片或资源管理器复制的文件、拖入文件、“发送附件”按钮。上传到终端所在机器的 `/tmp/.farport-attachments-<UUID>`（目录 700、文件 600），回读校验 SHA-256 后插入该机器上的路径，不自动回车。从会话页进入的 tmux 或 herdr 窗格里前台是 `docker exec -it` / `docker attach` 时，确认后写入对应容器并插入容器内路径（herdr 以其服务端记录的聚焦窗格为准）。支持发送文件夹（递归，最多 1000 个条目、64 层；含符号链接或特殊文件时拒绝）。本机终端里已有路径的文件和文件夹直接插入原路径。
+- 终端附件：粘贴剪贴板图片或资源管理器复制的文件、拖入文件、“发送附件”按钮。上传到终端所在机器的 `/tmp/.farport-attachments-<UUID>`（目录 700、文件 600），回读校验 SHA-256 后插入该机器上的路径，不自动回车。目标是 Windows OpenSSH 主机时，目录建在对方当前用户的临时目录（`%LOCALAPPDATA%\Temp`），只授予该用户，插入 `C:\…` 写法的路径（含空格或中文时加双引号，含 `$`、反引号、`%` 时用 PowerShell 单引号）；Windows 主机上的 herdr 窗格也按这台主机处理，窗格前台是 `ssh`、`wsl`、`docker` 等时拒绝发送。从会话页进入的 tmux 或 herdr 窗格里前台是 `docker exec -it` / `docker attach` 时，确认后写入对应容器并插入容器内路径（herdr 以其服务端记录的聚焦窗格为准）。支持发送文件夹（递归，最多 1000 个条目、64 层；含符号链接或特殊文件时拒绝）。本机终端里已有路径的文件和文件夹直接插入原路径。
 - 隧道：本地转发、远程转发、SOCKS5，只绑定回环地址；切换页面不停止，退出应用时停止。本机端口已被占用时拒绝启动。
 - 远端网页与服务模板（在隧道页）：保存“名称、协议、目标、端口、路径”，一键建立本地转发并用默认浏览器打开；同一模板重复打开时复用已有通道。模板存在 `services.json`，字段与 Mac 版一致。
 - 主机监控：此电脑或 SSH 主机的 CPU、内存、运行时间、磁盘、进程（可排序、搜索）、网卡速率、监听端口、系统与用户信息。只读，离开页面即停止采集。采集脚本与 Mac 版共用。
@@ -98,5 +98,15 @@ gh release upload windows-latest --repo boyce-ywr/farport --clobber latest.json 
 ## 验收
 
 `scripts/cdp.mjs` 通过 WebView2 调试端口驱动界面（输入、读取终端文字、截图）。仅当启动时设置了环境变量 `FARPORT_CDP_PORT` 才会打开该端口，且只监听本机回环地址；正常使用不会开启。设置 `FARPORT_NO_BROWSER` 时，服务模板只建立通道、不打开浏览器（避免验收时在桌面弹窗）。
+
+Rust 单元测试：`cd windows\src-tauri && cargo test --lib`（需要先有 `..\dist` 和图标，即至少执行过一次 `npm run build` 与 `npx tauri icon`）。附件另有一项真机测试 `live_host_attachments`，默认跳过，设置下列环境变量后才运行；它会在目标机器的临时目录创建并删除 `.farport-attachments-<UUID>`：
+
+```powershell
+$env:FARPORT_DATA_DIR = '<只放测试主机的配置目录>'; $env:FARPORT_ASKPASS_DISABLED = '1'
+$env:FARPORT_ATTACH_LIVE_HOST = '<hosts.json 里的主机 ID>'
+cargo test --lib live_host -- --nocapture
+```
+
+没有 Windows SSH 主机可连时，可以把本机当作目标：`rustc windows\scripts\loopback-ssh.rs -o loopback-ssh.exe`，再设置 `FARPORT_TEST_SSH=<loopback-ssh.exe 的路径>`。这个替身不联网，把远端命令交给本机的 `cmd /c`（或 `FARPORT_LOOPBACK_SHELL=powershell` 时的 `powershell -c`）和系统自带的 `sftp-server.exe` 执行，只在测试构建里生效。经 SSH 登录到 Windows 上跑这些测试时要分配终端（`ssh -tt`），否则子进程 `ssh.exe` 的管道读写会卡住。
 
 各版本的验收范围与未验证项见 `docs/releases/windows-<版本>.md`。

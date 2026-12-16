@@ -54,6 +54,7 @@ do {
     if let index = CommandLine.arguments.firstIndex(of: "--preview-lifecycle-ssh"), CommandLine.arguments.indices.contains(index + 1) { try checkRemotePreviewLifecycle(root: CommandLine.arguments[index + 1]); exit(0) }
     try checkSSHCompatibility()
     try checkAttachmentIdentity()
+    try checkWindowsAttachments()
     if CommandLine.arguments.contains("--english-check") { try checkEnglishRuntime(); exit(0) }
     try checkHostMonitoring()
     if let index = CommandLine.arguments.firstIndex(of: "--monitor-check") { try checkLiveMonitor(arguments: Array(CommandLine.arguments.dropFirst(index + 1))) }

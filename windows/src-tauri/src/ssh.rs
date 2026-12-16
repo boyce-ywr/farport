@@ -11,6 +11,9 @@ pub type Cancel = Arc<AtomicBool>;
 pub const CANCELLED: &str = "操作已取消。";
 
 pub fn ssh_exe() -> PathBuf {
+    // 测试构建可用 FARPORT_TEST_SSH 换成 scripts/loopback-ssh.rs 编译出的替身，在本机实测“目标是 Windows 主机”的路径；正式构建不含这一行。
+    #[cfg(test)]
+    if let Some(path) = std::env::var_os("FARPORT_TEST_SSH") { return PathBuf::from(path); }
     let system = PathBuf::from(std::env::var_os("SystemRoot").unwrap_or_else(|| "C:\\Windows".into())).join("System32\\OpenSSH\\ssh.exe");
     if system.exists() { system } else { PathBuf::from("ssh.exe") }
 }

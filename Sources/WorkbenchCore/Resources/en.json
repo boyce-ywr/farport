@@ -553,6 +553,8 @@
   "本机 Shell": "Local shell",
   "{0} 台主机 · {1} 个终端": "{0} hosts · {1} terminals",
   "无法确定目标机器的临时目录，未上传附件。": "Could not determine the target machine's temporary folder. No attachments were uploaded.",
+  "无法在目标机器创建仅当前用户可访问的附件目录，未上传附件。{0}": "Could not create an attachment folder restricted to the current user on the target machine. No attachments were uploaded. {0}",
+  "Windows 不接受文件名“{0}”：不能含 \\ / : * ? \" < > |，不能以空格或句点结尾，也不能是 CON、NUL 等设备名。请改名后重试，未上传附件。": "Windows does not accept the file name “{0}”: it cannot contain \\ / : * ? \" < > |, end with a space or period, or be a device name such as CON or NUL. Rename it and try again. No attachments were uploaded.",
   "请选择 1–100 个附件及目标机器上的绝对目录。": "Select 1–100 attachments and an absolute directory on the target machine.",
   "上传 {0}/{1}：{2}": "Uploading {0}/{1}: {2}",
   "附件上传未完成，未插入任何路径。{0}\n目标暂存目录：{1}": "Attachment upload did not finish. No paths were inserted. {0}\nTarget staging folder: {1}",
