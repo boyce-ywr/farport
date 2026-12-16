@@ -2,6 +2,8 @@
 
 安卓版「接着上次的工作」：列出并接入 SSH 主机上的 tmux / herdr 会话。行为照 macOS 版（`Sources/WorkbenchCore/Multiplexer.swift`、`Sources/WorkbenchApp/TmuxWorkspace.swift`、`PreferredTmuxConnection.swift`）。
 
+> Windows 主机（OpenSSH for Windows，默认 shell 是 PowerShell / cmd.exe）的探测与接入走另一套写法，见 [mux-windows.md](mux-windows.md)。
+
 ## 入口
 
 - 终端页主机行长按 →「远端会话（tmux / herdr）…」：会话页（`ui/shell/MuxPage.kt` 的 `MuxSessionsScreen`）。
