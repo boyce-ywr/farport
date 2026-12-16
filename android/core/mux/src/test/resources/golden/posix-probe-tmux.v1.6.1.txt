@@ -1,0 +1,11 @@
+/bin/sh -c 'PATH="${PATH:-/usr/bin:/bin}:/opt/homebrew/bin:/usr/local/bin:/opt/local/bin:$HOME/.local/bin:$HOME/.cargo/bin"; export PATH
+farport_mux_executable=$(command -v tmux 2>/dev/null || :)
+case "$farport_mux_executable" in /*) ;; *) farport_mux_executable= ;; esac
+if [ -z "$farport_mux_executable" ] || [ ! -x "$farport_mux_executable" ]; then
+    printf '\''%s\n'\'' '\''Farport: tmux not found (checked PATH, Homebrew, ~/.local/bin, ~/.cargo/bin)'\'' >&2
+    exit 127
+fi
+farport_v=$("$farport_mux_executable" -V 2>&1) || { printf '\''%s\n'\'' "$farport_v" >&2; exit 3; }
+printf '\''%s\n%s\n'\'' "$farport_v" '\''__FARPORT_MUX_LIST__'\''
+"$farport_mux_executable" -u list-sessions -F '\''#{session_name}	#{session_windows}	#{session_attached}	#{session_created}	#{session_activity}'\''
+printf '\''\n%s %s\n'\'' '\''__FARPORT_MUX_RC__'\'' "$?"'

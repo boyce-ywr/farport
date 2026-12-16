@@ -16,4 +16,6 @@
     <string name="mux_herdr_rename_version">Renaming is only verified on herdr 0.9.x; nothing was changed.</string>
     <string name="mux_exit_code">exit code %1$s</string>
     <string name="mux_command_failed">%1$s: %2$s</string>
+    <string name="mux_shell_rejected">this host\'s shell didn\'t run the probe (it needs a POSIX sh or Windows PowerShell); a plain shell still works.</string>
+    <string name="mux_herdr_unavailable">The herdr session “%1$s” can\'t be reached: %2$s</string>
 </resources>

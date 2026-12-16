@@ -16,4 +16,6 @@
     <string name="mux_herdr_rename_version">重命名只在 herdr 0.9.x 上验证过，未改动会话。</string>
     <string name="mux_exit_code">退出码 %1$s</string>
     <string name="mux_command_failed">%1$s：%2$s</string>
+    <string name="mux_shell_rejected">这台主机的 shell 没有执行探测命令（需要 POSIX sh 或 Windows PowerShell），普通 shell 照常可用。</string>
+    <string name="mux_herdr_unavailable">herdr 会话「%1$s」连不上：%2$s</string>
 </resources>
