@@ -59,7 +59,7 @@ class MuxWindowsTest {
     /** 把 PowerShell 写法发给 POSIX 主机（WSL 当默认 shell、主机重装成了 Linux）。 */
     private val shRejectsPowerShell = MuxResult(127, "", "bash: line 1: powershell: command not found\n")
 
-    private fun decoded(command: String): String = MuxWinScripts.decode(command) ?: fail("不是 PowerShell 命令：$command") as String
+    private fun decoded(command: String): String = MuxWinScripts.decode(command) ?: throw AssertionError("不是 PowerShell 命令：$command")
 
     // ---------- 命令生成 ----------
 
@@ -514,7 +514,7 @@ class MuxWindowsTest {
         val herdr = MuxService(MuxKind.Herdr, local).probe()
         assertEquals(MuxAvailability.Available("herdr 0.9.5"), herdr.availability)
         assertEquals(listOf("default"), herdr.listing!!.sessions.map { it.name })
-        assertTrue(herdr.listing!!.sessions[0].running)
+        assertTrue(herdr.listing.sessions[0].running)
         assertEquals(MuxShell.Posix, herdr.shell)
         assertEquals(1, calls)
     }
