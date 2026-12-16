@@ -52,6 +52,8 @@ import com.ywr.farport.core.mux.MuxOpenProbe
 import com.ywr.farport.core.mux.MuxResult
 import com.ywr.farport.core.ssh.SshConnectException
 import com.ywr.farport.core.mux.MuxService
+import com.ywr.farport.core.mux.MuxShellMemo
+import com.ywr.farport.core.mux.MuxShells
 import java.time.Duration
 import java.io.File
 import java.util.UUID
@@ -306,11 +308,34 @@ class SessionManager(
             .forEach { it.mux = MuxAttachment(kind, to) }
     }
 
-    /** 这台主机上 [kind] 的会话层操作（列、建、改名、结束），命令走共享连接的 exec 通道。阻塞，在后台线程调。 */
-    fun muxService(host: HostProfile, kind: MuxKind): MuxService = MuxService(kind, MuxExec { command, timeout ->
-        val r = connectionFor(host).exec(command, Duration.ofMillis(timeout))
-        MuxResult(r.exitCode, r.stdoutText(), r.stderrText())
-    })
+    /**
+     * 这台主机上 [kind] 的会话层操作（列、建、改名、结束），命令走共享连接的 exec 通道。阻塞，在后台线程调。
+     * 远端是 POSIX sh 还是 Windows PowerShell 由探测定下来，按主机记着（[muxShells]）；还没探过时先看 SSH 服务端标识像不像 Windows。
+     */
+    fun muxService(host: HostProfile, kind: MuxKind): MuxService {
+        val conn = connectionFor(host)
+        return MuxService(
+            kind,
+            MuxExec { command, timeout ->
+                // 连接多留一小会儿：换另一种 shell 写法重试、「改名 → 再列一遍」这类连着的几条命令不用每条重新握手
+                val lease = conn.acquire()
+                try {
+                    val r = conn.exec(command, Duration.ofMillis(timeout))
+                    MuxResult(r.exitCode, r.stdoutText(), r.stderrText())
+                } finally {
+                    main.postDelayed({ lease.close() }, MUX_LINGER_MS)
+                }
+            },
+            memo = muxShellFor(host.id),
+            hint = { MuxShells.fromServerIdent(conn.serverIdent) },
+        )
+    }
+
+    /** 每台主机探出来的远端 shell 方言；主机的连接配置变了 / 主机被删就忘掉，下次重新探。 */
+    private val muxShells = HashMap<String, MuxShellMemo>()
+
+    @Synchronized
+    private fun muxShellFor(hostId: String): MuxShellMemo = muxShells.getOrPut(hostId) { MuxShellMemo() }
 
     /**
      * 点主机（打开方式是 tmux / herdr）时列会话：复用这台主机已建立的共享连接；没有就建一条，并多留 [WARM_MS]
@@ -354,6 +379,9 @@ class SessionManager(
     private companion object {
         /** 点主机列完会话后，共享连接再留多久给接入用。 */
         const val WARM_MS = 30_000L
+
+        /** 每条会话层命令（列、改名、结束……）跑完后，共享连接再留多久给紧跟着的下一条。 */
+        const val MUX_LINGER_MS = 2_000L
     }
 
     /** 这台主机的 SFTP 后端：复用同一条 SSH 连接。 */
@@ -382,6 +410,7 @@ class SessionManager(
             // （远程开机配置、打开方式不影响 SSH 连接）
             if (profile.sameConnection(host) && conn.jump === jump) return conn
             conn.close()
+            muxShells.remove(host.id)
         }
         val target = SshTarget(host.host, host.port, host.username)
         val conn = SshConnection(
@@ -397,6 +426,7 @@ class SessionManager(
     @Synchronized
     fun forgetHost(hostId: String) {
         connections.remove(hostId)?.second?.close()
+        muxShells.remove(hostId)
     }
 
     /** 在 SSH 后台线程上调用：从 CredentialStore 取凭据；没存密码/口令就弹框问；凭据上着锁就先验证身份。 */

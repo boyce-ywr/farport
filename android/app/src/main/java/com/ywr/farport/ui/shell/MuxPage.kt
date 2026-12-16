@@ -45,6 +45,7 @@ import com.ywr.farport.core.mux.MuxProbe
 import com.ywr.farport.core.mux.MuxResume
 import com.ywr.farport.core.mux.MuxService
 import com.ywr.farport.core.mux.MuxSession
+import com.ywr.farport.core.mux.MuxShell
 import com.ywr.farport.data.HostProfile
 import com.ywr.farport.ui.ChoiceRow
 import com.ywr.farport.ui.StatusDot
@@ -324,7 +325,7 @@ private fun LazyListScope.section(
     when {
         !st.loaded -> item(key = "loading:" + kind.id) { Note(tx(R.string.mux_loading, kind.title)) }
         st.error != null && probe == null -> item(key = "error:" + kind.id) { Note(tx(R.string.mux_read_failed, st.error.orEmpty()), error = true) }
-        probe?.availability == MuxAvailability.Missing -> item(key = "missing:" + kind.id) { MissingTool(kind, mux.plainShell) }
+        probe?.availability == MuxAvailability.Missing -> item(key = "missing:" + kind.id) { MissingTool(kind, probe.shell == MuxShell.PowerShell, mux.plainShell) }
         probe?.availability is MuxAvailability.Outdated -> item(key = "old:" + kind.id) {
             Note(tx(R.string.mux_outdated_note, kind.title, (probe.availability as MuxAvailability.Outdated).version, kind.minimum.toString()), error = true)
         }
@@ -353,7 +354,8 @@ private fun SessionRow(s: MuxSession, last: MuxMemo?, busy: Boolean, mux: MuxHos
                 if (s.attached > 0) add(tx(R.string.mux_attached, s.attached))
                 if (s.lastActiveAt > 0) add(tx(R.string.mux_active, relativeTime(s.lastActiveAt * 1000)))
             }
-            MuxKind.Herdr -> add(tx(if (s.running) R.string.mux_running else R.string.mux_stopped))
+            // 服务端在跑但这个账号进不去（Windows：别的用户 / 管理员权限起的）：不是「已停止」，把 herdr 给的原因带上
+            MuxKind.Herdr -> add(s.problem?.let { tx(R.string.mux_unreachable, it) } ?: tx(if (s.running) R.string.mux_running else R.string.mux_stopped))
         }
     }.joinToString(" · ")
     val menu = buildList {
@@ -371,6 +373,7 @@ private fun SessionRow(s: MuxSession, last: MuxMemo?, busy: Boolean, mux: MuxHos
         onClick = { mux.attach(s.kind, s.name, false, false) },
         clickLabel = tx(if (s.running) R.string.mux_attach else R.string.mux_resume),
         status = when {
+            s.problem != null -> chrome.error
             !s.running -> chrome.busy
             s.attached > 0 -> chrome.ok
             else -> null
@@ -393,13 +396,21 @@ private fun Note(text: String, error: Boolean = false) {
     }
 }
 
-/** 没装这个工具：说清楚、给安装办法，普通 shell 照常可用（不报错、不弹框）。 */
+/**
+ * 没装这个工具：说清楚、给安装办法，普通 shell 照常可用（不报错、不弹框）。
+ * [windows] = 这台是 Windows 主机（探测走的是 PowerShell）：tmux 没有 Windows 原生版，apt / brew 的安装提示用不上；herdr 说明都找过哪儿。
+ */
 @Composable
-private fun MissingTool(kind: MuxKind, plainShell: () -> Unit) {
+private fun MissingTool(kind: MuxKind, windows: Boolean, plainShell: () -> Unit) {
     val uri = LocalUriHandler.current
     Column {
         InlineEmpty(
-            tx(if (kind == MuxKind.Tmux) R.string.mux_missing_tmux else R.string.mux_missing_herdr),
+            tx(
+                when {
+                    kind == MuxKind.Tmux -> if (windows) R.string.mux_missing_tmux_windows else R.string.mux_missing_tmux
+                    else -> if (windows) R.string.mux_missing_herdr_windows else R.string.mux_missing_herdr
+                },
+            ),
             tx(R.string.mux_plain_shell),
             plainShell,
         )
