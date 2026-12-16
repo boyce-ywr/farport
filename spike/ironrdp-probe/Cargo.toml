@@ -1,0 +1,57 @@
+[package]
+name = "ironrdp-probe"
+version = "0.0.0"
+edition = "2024"
+rust-version = "1.94"
+publish = false
+license = "MIT"
+description = "Farport 内嵌 RDP 的可行性探针：只用于标定 IronRDP 版本与验证接入路径，不进产品构建"
+
+[lib]
+# staticlib 给 ffi-smoke 里的 Swift 程序链接，验证 C ABI。
+crate-type = ["rlib", "staticlib"]
+
+# 独立工作区：不并入 windows/src-tauri，也不被仓库里其他 Cargo 工程发现。
+[workspace]
+
+[features]
+default = ["tls-rustls"]
+# ironrdp-tls 没有默认后端，二选一。
+tls-rustls = ["ironrdp/rustls"]
+tls-native = ["ironrdp/native-tls"]
+# 只为确认这些可选子系统在锁定版本上能编过，探针本身不调用它们。
+subsystems = ["ironrdp/client-clipboard", "ironrdp/client-sound", "ironrdp/client-rdpdr"]
+h264-openh264 = ["ironrdp/client-openh264"]
+# 进程内靶机（IronRDP 服务端）。测试与 C ABI 冒烟用，探针命令行不需要。
+test-target = ["ironrdp/server", "dep:async-trait", "dep:rcgen"]
+
+[dependencies]
+ironrdp = { version = "=0.18.0", default-features = false, features = [
+    "core",
+    "pdu",
+    "connector",
+    "session",
+    "graphics",
+    "input",
+    "svc",
+    "dvc",
+    "displaycontrol",
+    "echo",
+    "client",
+] }
+ironrdp-tls = "=0.3.1"
+ironrdp-egfx = "=0.5.1"
+ironrdp-tokio = { version = "=0.13.0", features = ["reqwest"] }
+ironrdp-async = "=0.13.0"
+tokio = { version = "1", features = ["macros", "rt-multi-thread", "net", "io-util", "io-std", "process", "sync", "time"] }
+anyhow = "1"
+sha2 = "0.10"
+x509-cert = { version = "0.3", default-features = false, features = ["std"] }
+async-trait = { version = "0.1", optional = true }
+rcgen = { version = "0.14", default-features = false, features = ["crypto", "pem", "aws_lc_rs"], optional = true }
+tracing = "0.1"
+tracing-subscriber = { version = "0.3", features = ["env-filter", "registry"] }
+
+[dev-dependencies]
+# 测试用到进程内靶机：让测试构建带上 test-target 特性。
+ironrdp-probe = { path = ".", features = ["test-target"] }
