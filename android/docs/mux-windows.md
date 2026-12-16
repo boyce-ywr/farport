@@ -138,6 +138,26 @@ checked : 无法将“checked”项识别为 cmdlet、函数、脚本文件或�
 | [04](mux-windows-shots/04-after-open-with-tmux.png) | 「用 tmux 打开」：提示没有安装 tmux，回退普通 shell（PowerShell 提示符）|
 | [05](mux-windows-shots/05-after-sessions-light-en.png) | 浅色 + 英文 |
 
+### 真 Windows 上接入、操作、新建（2026-12-16）
+
+**账号是 Administrator**（跳板隧道 + 公钥）。这台机器的主人平时用的是另一个账号 `ywr`，那个账号的密码 / 密钥我们没有：
+代码路径相同，但**主人自己的会话（ywr 名下、正在运行的 `default`）没有接入过**。herdr 的会话按 Windows 账号分（数据在 `%APPDATA%\herdr`），
+Administrator 看不到也连不上别的账号的会话（只读列一次，herdr 回「拒绝访问。 (os error 5)」）。下面验的是 Administrator 自己名下临时起的会话，验完已停掉并删干净。
+
+| 截图 | 内容 |
+| --- | --- |
+| [06](mux-windows-shots/06-live-attach-default-first-run.png) | 会话页点 `default`（已停止）→ 接入：herdr 在终端里起来了（这个账号第一次跑 herdr 的引导框；集成一项没装）|
+| [07](mux-windows-shots/07-live-default-echo.png) | 窗格里敲 `echo ok`，输出 `ok` |
+| [08](mux-windows-shots/08-live-scroll.png) | 输出 300 行后三次竖向拖动（下 600 px ×2、上 400 px）：253 → 217 → 178 → 199，herdr 自己的回滚，右侧滚动条跟着走 |
+| [09](mux-windows-shots/09-live-drag-select.png) | 键盘开着横向拖动：按住时 herdr 的选区跟着手指，抬手后 `copied to clipboard`，安卓这边剪贴板里是选中的那几行 |
+| [10](mux-windows-shots/10-live-list-default-running.png) | 回会话页：`default` 运行中，顶部「继续 default」|
+| [11](mux-windows-shots/11-live-new-dialog.png) / [12](mux-windows-shots/12-live-new-session.png) | 新建会话 `work` → 新标签里进入，`echo new-session-ok` |
+| [13](mux-windows-shots/13-live-list-two-sessions.png) | 列表里两个会话都在运行 |
+| [14](mux-windows-shots/14-live-after-kill-and-stop.png) | 长按 `work` 结束（stop + delete）、长按 `default` 停止之后：只剩 `default`（已停止）|
+
+08、09 两张顺带补上了 [tui-scroll.md](tui-scroll.md) 里「herdr 没在 Windows 上跑过」那条没验证的部分：真 Windows（ConPTY）上的 herdr，竖向拖动是滚动、
+横向拖动是 herdr 自己的拖选，没有方向键漏进窗格、没有残留的按下状态。
+
 ## 已知限制
 
 - **Windows 上终端里的退出码传不出来**：不带 PTY 时里层 `exit 127` 到通道上是 1；带 PTY（接入会话那条路）实测脚本 `exit 86`、通道收到的是 0。
