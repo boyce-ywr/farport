@@ -1,11 +1,14 @@
 package com.ywr.farport.core.mux
 
+import com.ywr.farport.core.session.SessionState
+import com.ywr.farport.core.session.ShellOutput
 import com.ywr.farport.core.ssh.HostKeyDecision
 import com.ywr.farport.core.ssh.HostKeyRequest
 import com.ywr.farport.core.ssh.KnownHosts
 import com.ywr.farport.core.ssh.SshAuth
 import com.ywr.farport.core.ssh.SshConnection
 import com.ywr.farport.core.ssh.SshInteraction
+import com.ywr.farport.core.ssh.SshShellSession
 import com.ywr.farport.core.ssh.SshTarget
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -20,8 +23,8 @@ import java.io.File
 import java.time.Duration
 
 /**
- * 对**真 Windows OpenSSH** 跑远端会话探测（v1.6.1 真机「读不到会话」的回归）。**只读**：只跑版本与会话列表，不接入、不新建、
- * 不停任何会话。默认跳过；连法（跳板隧道、账号、私钥）不进仓库，设了环境变量才跑：
+ * 对**真 Windows OpenSSH** 跑远端会话探测（v1.6.1 真机「读不到会话」的回归）。**只读**：只跑版本与会话列表（带 PTY 的那条也只问版本），
+ * 不接入、不新建、不停任何会话。默认跳过；连法（跳板隧道、账号、私钥）不进仓库，设了环境变量才跑：
  *
  * ```
  * FARPORT_WIN_SSH=<用户>@<地址>:<端口> FARPORT_WIN_SSH_KEY=<私钥路径> \
@@ -85,6 +88,38 @@ class MuxWindowsRigTest {
                 val herdr = MuxService(MuxKind.Herdr, exec, memo = memo, hint = { MuxShells.fromServerIdent(ident) }).probe()
                 assertEquals(1, sent.size)
                 println("[win-mux] herdr：${herdr.availability}，会话 ${herdr.listing?.sessions?.map { "${it.name}(${if (it.running) "running" else it.problem?.let { p -> "unreachable: $p" } ?: "stopped"})@${it.directory}" }}")
+                // 终端里跑的那种（带 PTY 的 exec 通道，和接入会话同一条路），仍然只读：找到 herdr 后只问版本
+                val screen = StringBuilder()
+                fun pty(command: String): SessionState {
+                    synchronized(screen) { screen.setLength(0) }
+                    val shell = SshShellSession(conn, command = { command })
+                    shell.connect(
+                        100, 30,
+                        object : ShellOutput {
+                            override fun onOutput(data: ByteArray, length: Int) {
+                                synchronized(screen) { screen.append(String(data, 0, length, Charsets.UTF_8)) }
+                            }
+                        },
+                    )
+                    val deadline = System.currentTimeMillis() + 20_000
+                    while (shell.state.value !is SessionState.Disconnected && System.currentTimeMillis() < deadline) Thread.sleep(100)
+                    return shell.state.value.also { shell.close() }
+                }
+                if (herdr.availability is MuxAvailability.Available) {
+                    val end = pty(MuxWinScripts.wrap(MuxKind.Herdr, MuxWinScripts.op(listOf("--version")), pty = true))
+                    val text = synchronized(screen) { screen.toString() }
+                    assertTrue(text, text.contains("herdr "))
+                    assertFalse("终端里不该出现结束标记", text.contains(MuxWinScripts.EXIT_MARK))
+                    assertEquals("正常结束：$end", null, (end as SessionState.Disconnected).reason)
+                    println("[win-mux] PTY：找到 herdr 并执行，画面上是「${Regex("herdr [0-9.]+").find(text)?.value}」，结束状态 $end")
+                }
+                // 会话已不存在时留在终端里的那句（中文，系统代码页是 936）：经 ConPTY 出来应当是完好的 UTF-8
+                val gone = "Farport：herdr 会话「work」已不存在。"
+                val end = pty(MuxWinScripts.encode("[Console]::Out.Write(\"`r`n\"+${MuxWinScripts.quote(gone)}+\"`r`n\");exit ${MuxScripts.GONE_EXIT}"))
+                val text = synchronized(screen) { screen.toString() }
+                assertTrue(text, text.contains(gone))
+                println("[win-mux] PTY：中文提示完好；脚本 exit ${MuxScripts.GONE_EXIT} 后的结束状态 $end")
+
                 if (System.getenv("FARPORT_WIN_EXPECT_HERDR") == "1") {
                     assertTrue(herdr.availability.toString(), herdr.availability is MuxAvailability.Available)
                     assertNotNull(herdr.listing)
