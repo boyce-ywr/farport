@@ -523,6 +523,7 @@
     <string name="mux_active">%1$s活动</string>
     <string name="mux_running">运行中</string>
     <string name="mux_stopped">已停止</string>
+    <string name="mux_unreachable">连不上：%1$s</string>
     <string name="mux_badge_last">上次</string>
     <string name="mux_loading">正在读取 %1$s 会话…</string>
     <string name="mux_read_failed">读不到会话：%1$s</string>
@@ -531,6 +532,8 @@
     <string name="mux_unsupported_names">另有 %1$d 个 %2$s 会话的名称含非 ASCII 字符或空格，Farport 不处理，请在终端里管理。</string>
     <string name="mux_missing_tmux">这台机器没有安装 tmux。可在机器上安装（例如 `sudo apt install tmux` 或 `brew install tmux`）；在那之前普通 shell 照常可用。</string>
     <string name="mux_missing_herdr">这台机器没有安装 herdr（可选）。安装方法见 https://herdr.dev；在那之前普通 shell 照常可用。</string>
+    <string name="mux_missing_tmux_windows">这台是 Windows 主机，没有安装 tmux（tmux 没有 Windows 原生版，只有 MSYS2 / WSL 里的）。普通 shell 照常可用。</string>
+    <string name="mux_missing_herdr_windows">这台 Windows 主机上找不到 herdr（PATH、%USERPROFILE%\\.herdr 安装目录、这个账号能看到的 herdr 进程都找过）。安装方法见 https://herdr.dev；在那之前普通 shell 照常可用。</string>
     <string name="mux_open_herdr_site">打开 herdr.dev</string>
     <string name="mux_entry_title">点这台主机时</string>
     <string name="mux_entry_detail">覆盖全局默认（设置 → 终端）。选 tmux 或 herdr 时：上次的会话还在就直接接入；只有一个直接进入；多个让你选；没有就问要不要新建。「普通 shell」和菜单里的「新窗口」仍是普通 shell。</string>

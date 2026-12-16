@@ -18,6 +18,12 @@ data class MuxSession(
     val activityAt: Long = 0,
     /** herdr 报告的会话数据目录（session_dir）。 */
     val directory: String? = null,
+    /**
+     * herdr 说这个会话的服务端连不上（`connection_error`）：服务端在跑，但这个账号 / 权限级别进不去。Windows 上实测的例子：
+     * 服务端是另一个用户起的 →「拒绝访问。 (os error 5)」；服务端以管理员身份起、客户端不是 → 同样被拒。
+     * 这时 herdr 报 `running: false`，但它不是「已停止」：接入不会恢复它，只会再报一遍同样的错。非空时原文给用户看。
+     */
+    val problem: String? = null,
 ) {
     /** 上次活动（秒）；没报活动时间就用创建时间。 */
     val lastActiveAt: Long get() = maxOf(activityAt, createdAt)
@@ -29,7 +35,7 @@ data class MuxSession(
     val renamable: Boolean
         get() = when (kind) {
             MuxKind.Tmux -> true
-            MuxKind.Herdr -> !running && directory?.split('/', '\\')?.filter { it.isNotEmpty() }?.takeLast(2) == listOf("sessions", name)
+            MuxKind.Herdr -> !running && problem == null && directory?.split('/', '\\')?.filter { it.isNotEmpty() }?.takeLast(2) == listOf("sessions", name)
         }
 }
 
@@ -92,7 +98,8 @@ object MuxParsing {
     }
 
     /**
-     * `herdr session list --json`：`{"sessions":[{"name":…,"running":…,"session_dir":…,"default":…}]}`。
+     * `herdr session list --json`：`{"sessions":[{"name":…,"running":…,"session_dir":…,"default":…}]}`；
+     * 服务端连不上的会话另带 `connection_error`（见 [MuxSession.problem]）。
      * 不是这个形状（报错文字、旧版本）时返回 null。
      */
     fun herdrSessions(output: String): MuxListing? {
@@ -112,6 +119,7 @@ object MuxParsing {
                 MuxKind.Herdr, name,
                 running = item.optBoolean("running", false),
                 directory = item.optString("session_dir", "").ifEmpty { null },
+                problem = item.optString("connection_error", "").trim().ifEmpty { null },
             )
         }
         return MuxListing(sessions, unsupported)

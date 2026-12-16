@@ -523,6 +523,7 @@
     <string name="mux_active">active %1$s</string>
     <string name="mux_running">running</string>
     <string name="mux_stopped">stopped</string>
+    <string name="mux_unreachable">can\'t connect: %1$s</string>
     <string name="mux_badge_last">Last</string>
     <string name="mux_loading">Reading %1$s sessions…</string>
     <string name="mux_read_failed">Couldn\'t read sessions: %1$s</string>
@@ -531,6 +532,8 @@
     <string name="mux_unsupported_names">%1$d more %2$s session(s) have names Farport doesn\'t handle (non-ASCII or spaces). Manage them from a terminal.</string>
     <string name="mux_missing_tmux">tmux isn\'t installed here. Install it on the machine (for example `sudo apt install tmux` or `brew install tmux`); a plain shell works meanwhile.</string>
     <string name="mux_missing_herdr">herdr isn\'t installed here (optional). See https://herdr.dev to install it; a plain shell works meanwhile.</string>
+    <string name="mux_missing_tmux_windows">This is a Windows host and tmux isn\'t installed (tmux has no native Windows build; it only comes with MSYS2 or WSL). A plain shell works as usual.</string>
+    <string name="mux_missing_herdr_windows">Couldn\'t find herdr on this Windows host (checked PATH, the %USERPROFILE%\\.herdr install folder and running herdr processes of this account). See https://herdr.dev to install it; a plain shell works meanwhile.</string>
     <string name="mux_open_herdr_site">Open herdr.dev</string>
     <string name="mux_entry_title">When I tap this host</string>
     <string name="mux_entry_detail">Overrides the global default (Settings → Terminal). With tmux or herdr: the last session is attached if it\'s still there, one session → attached right away, several → you pick, none → asks to create one. “Plain shell” and new windows from the menu stay plain shells.</string>

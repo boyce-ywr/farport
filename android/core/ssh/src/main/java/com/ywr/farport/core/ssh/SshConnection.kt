@@ -83,6 +83,13 @@ class SshConnection(
         get() = synchronized(stateLock) { current?.session?.isOpen == true }
 
     /**
+     * 当前连接上服务端自报的标识（`SSH-2.0-OpenSSH_for_Windows_9.5`）；没连着为 null（不触发连接）。
+     * 用来猜对面是不是 Windows（远端会话的探测命令要换成 PowerShell 写法）。
+     */
+    val serverIdent: String?
+        get() = synchronized(stateLock) { current?.session?.takeIf { it.isOpen }?.serverVersion }
+
+    /**
      * 阻塞直到拿到一条已认证的连接；已有活连接时直接复用，不会再弹指纹/密码。
      * @param onStep 连接过程中的阶段文案（「认证 xxx」「等待确认主机指纹」），在调用线程上回调
      * @throws SshConnectException 连接或认证失败，[SshConnectException.message] 是可直接展示的中文原因

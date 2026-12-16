@@ -135,23 +135,27 @@ object MuxScripts {
     }
 }
 
-/** 一次探测（[MuxScripts.probe]）的结果：工具在不在、版本、会话列表（工具不可用时为 null）。 */
-data class MuxProbe(val availability: MuxAvailability, val listing: MuxListing?)
+/**
+ * 一次探测（[MuxScripts.probe] / [MuxWinScripts.probe]）的结果：工具在不在、版本、会话列表（工具不可用时为 null），
+ * 以及这台主机的 exec 通道是哪种 shell（[shell]；界面据此区分「Windows 上没有 tmux」和「这台机器没装 tmux」）。
+ */
+data class MuxProbe(val availability: MuxAvailability, val listing: MuxListing?, val shell: MuxShell = MuxShell.Posix)
 
 object MuxProbes {
     /**
-     * 解析 [MuxScripts.probe] 的结果。工具不存在 → [MuxAvailability.Missing]；版本太低 → Outdated（不列会话）；
+     * 解析 [MuxScripts.probe] 的结果（PowerShell 方言的先经 [MuxWinScripts.unwrap]，形状就一样了）。
+     * 工具不存在 → [MuxAvailability.Missing]；版本太低 → Outdated（不列会话）；
      * tmux 的「no server running」→ 空列表。其余失败抛 [MuxException]。
      */
-    fun parse(kind: MuxKind, exitCode: Int?, stdout: String, stderr: String): MuxProbe {
-        if (exitCode == MuxScripts.MISSING_EXIT) return MuxProbe(MuxAvailability.Missing, null)
+    fun parse(kind: MuxKind, exitCode: Int?, stdout: String, stderr: String, shell: MuxShell = MuxShell.Posix): MuxProbe {
+        if (exitCode == MuxScripts.MISSING_EXIT) return MuxProbe(MuxAvailability.Missing, null, shell)
         if (exitCode != 0) throw MuxService.failure(kind, exitCode, stderr)
         val text = stdout.replace("\r\n", "\n")
         val mark = text.indexOf(MuxScripts.LIST_MARK)
         if (mark < 0) throw MuxService.failure(kind, exitCode, stderr)
         val versionLine = text.substring(0, mark).trim()
         val availability = availabilityOf(kind, versionLine)
-        if (availability !is MuxAvailability.Available) return MuxProbe(availability, null)
+        if (availability !is MuxAvailability.Available) return MuxProbe(availability, null, shell)
         val rest = text.substring(mark + MuxScripts.LIST_MARK.length)
         val rcAt = rest.lastIndexOf(MuxScripts.RC_MARK)
         val body = if (rcAt >= 0) rest.substring(0, rcAt) else rest
@@ -165,7 +169,7 @@ object MuxProbes {
             MuxKind.Herdr -> if (rc == 0) MuxParsing.herdrSessions(body) ?: throw MuxService.failure(kind, rc, stderr.ifBlank { body })
             else throw MuxService.failure(kind, rc, stderr.ifBlank { body })
         }
-        return MuxProbe(availability, listing)
+        return MuxProbe(availability, listing, shell)
     }
 
     /** 版本行 → 可用性。tmux 不设最低版本，认不出版本（自编译的 `tmux master`）也算可用。 */
