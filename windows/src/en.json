@@ -287,6 +287,8 @@
   "在浏览器中打开链接？": "Open the link in your browser?",
   "只能打开 http 或 https 链接。": "Only http or https links can be opened.",
   "无法在目标主机的临时目录创建附件目录。": "Could not create the attachment directory in the target host's temporary directory.",
+  "目标主机的临时目录不是本地磁盘路径，未发送附件。": "The target host's temporary directory is not on a local drive. Attachments were not sent.",
+  "附件路径无效，未插入。": "The attachment path is not valid. Nothing was inserted.",
   "展开 / 折叠主机侧栏": "Show / hide host sidebar",
   "仍然恢复": "Resume anyway",
   "停止会话": "Stop session",

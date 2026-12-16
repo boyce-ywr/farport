@@ -55,6 +55,12 @@ func checkWindowsAttachments() throws {
         try expect(!WindowsAttachmentPath.validName(name), "Windows 不可用文件名：\(name.debugDescription)")
     }
 
+    // 新增的两条提示有英文词条。
+    try expect(L10n.render("Windows 不接受文件名“\("a:b.txt")”：不能含 \\ / : * ? \" < > |，不能以空格或句点结尾，也不能是 CON、NUL 等设备名。请改名后重试，未上传附件。", language: .english)
+               .hasPrefix("Windows does not accept the file name “a:b.txt”: it cannot contain \\ / : * ? \" < > |"), "Windows 文件名提示的英文词条")
+    try expect(L10n.render("无法在目标机器创建仅当前用户可访问的附件目录，未上传附件。\("拒绝访问。")", language: .english)
+               == "Could not create an attachment folder restricted to the current user on the target machine. No attachments were uploaded. 拒绝访问。", "建目录失败提示的英文词条")
+
     // 命令路径：Windows OpenSSH 默认 Shell 为 PowerShell 的主机上，POSIX 命令报错后改用 PowerShell 读取临时目录。
     let powershellFailure = "printf : 无法将“printf”项识别为 cmdlet、函数、脚本文件或可运行程序的名称。请检查名称的拼写，如果包括路径，请确保路径正确，然后再试一次。"
     func result(_ text: String, error: String = "", status: Int32 = 0) -> CommandResult { CommandResult(output: Data(text.utf8), error: error, status: status) }
