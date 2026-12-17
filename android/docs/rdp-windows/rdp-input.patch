@@ -1,0 +1,10 @@
+--- a/android/core/rdp/src/main/java/com/ywr/farport/core/rdp/RdpSession.kt
++++ b/android/core/rdp/src/main/java/com/ywr/farport/core/rdp/RdpSession.kt
+@@ -137,6 +137,7 @@
+             val ia = inputAt
+             if (ia != 0L) {
+                 inputAt = 0L
++                android.util.Log.i("RdpInputSample", "start_ns=$ia end_ns=$now")
+                 val lat = ((now - ia) / 1_000_000).toInt()
+                 if (lat < 1500) {
+                     lastInputLatencyMs = lat
