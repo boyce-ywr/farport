@@ -21,6 +21,34 @@ public struct HostProfile: Identifiable, Codable, Hashable, Sendable {
         set { preferredMultiplexer = newValue; prefersTmux = newValue == .tmux }
     }
 
+    // 远程桌面（RDP）字段，与 Windows 版 hosts.json 同名。Mac 版目前只读出、原样写回，不使用。
+    // 全部是可选类型：自动生成的解码对非可选属性要求键存在，旧文件里没有这些键会整个解码失败；
+    // 值为 nil 时编码不写出，旧版本读到的文件和从前一样。
+    // 字符串取值按 String 存、不用枚举：将来出现不认识的取值不能让整份 hosts.json 读不出来，写回时保留原文。
+    // 取值与默认值见 docs/research/2026-12-16-内嵌RDP设计.md 的“hosts.json 字段与兼容”。
+    /// 主机的主协议：省略或 `ssh` 为现有行为；`rdp` 表示这台主机没有配置 SSH。
+    public var `protocol`: String? = nil
+    /// 远程桌面用哪种协议：`rdp` 或 `vnc`；省略表示还没选过。
+    public var desktopProtocol: String? = nil
+    /// 桌面的目标地址；省略表示和 `address` 相同。
+    public var desktopAddress: String? = nil
+    /// 桌面端口；省略为 3389。
+    public var desktopPort: Int? = nil
+    /// 桌面登录名，和 SSH 的 `username` 分开。
+    public var desktopUsername: String? = nil
+    /// 登录域；省略表示本地账户。
+    public var domain: String? = nil
+    /// `direct` 直连、`ssh` 经该主机的 SSH 通道、`jump` 经 `jumpHost`；省略为直连。
+    public var desktopRoute: String? = nil
+    /// 远端分辨率是否跟随窗口；省略为跟随。
+    public var desktopDynamicResolution: Bool? = nil
+    /// `auto`、`ask`、`off`；省略为 `auto`。
+    public var desktopClipboard: String? = nil
+    /// `local`、`remote`、`off`；省略为 `local`。
+    public var desktopAudio: String? = nil
+    /// 这台主机有没有配置 SSH。`protocol` 不认识的取值按默认（有）处理。
+    public var hasSSH: Bool { `protocol` != "rdp" }
+
     public init(id: UUID = UUID(), name: String = "", address: String = "", port: Int = 22,
                 username: String = "", group: String = "", identityFile: String = "",
                 jumpHost: String = "", prefersTmux: Bool = false, lastSession: String = "", color: String = "mint") {

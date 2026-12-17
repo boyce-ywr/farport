@@ -13,6 +13,7 @@
 //! - [`preflight`]：连接前的协商探测，不发凭据。
 //! - [`cert`]：证书指纹与首次确认后的记录。
 //! - [`failure`]：失败归类与默认提示。
+//! - [`wire`]：Windows 版界面与核心之间的二进制输入格式。
 
 pub mod cabi;
 pub mod cert;
@@ -25,6 +26,7 @@ pub mod session;
 #[cfg(feature = "test-target")]
 pub mod target;
 pub mod transport;
+pub mod wire;
 
 pub use cert::{CertificateInfo, KnownCertificate, KnownHosts, Trust};
 pub use engine::{Credentials, InputEvent, MouseButton, Pointer, RdpEngine};
