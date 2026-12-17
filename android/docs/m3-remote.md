@@ -257,8 +257,8 @@ Mac 侧帧缓冲截取：`mac-double-click` `mac-modifiers` `mac-paste-after-cut
 
 1. **ARD（macOS 屏幕共享）**：已对一台真 Mac 跑通（见上一节）；剩下的是上面「未在真机上确认的」几项，以及 Apple 私有扩展（3.889 加密记录层、剪贴板、高性能模式）——都没有实现。
 2. **VeNCrypt / Tight 安全类型**：只对假服务端验证过（VeNCrypt 用的是真 TLS 握手）；没有对真实 VeNCrypt X509 服务端（如开了 X509 的 TigerVNC）或 TightVNC 服务端联调。
-3. **真 Windows RDP**：[Windows Server 2025 验收](rdp-windows.md)已核对 NLA 协商、TLS 证书及空口令拒绝；未成功登录，不能算 Windows 桌面通过。RemoteFX Progressive、Windows 剪贴板与服务端触发的 `DesktopResize` 仍待验；客户端请求动态分辨率未实现。
-4. **arm64 上的 RDP so**：v1.6.2 正式包中已核实为 AArch64 ELF；在 5586 的 x86_64 redroid 上安装成功但转译加载失败（[E1、S04](rdp-windows.md)），不能代替 arm64 真机验证。
+3. **真 Windows RDP**：[Windows Server 2025 验收](rdp-windows.md)已核对 NLA 协商与 TLS 证书；最新一次现场认证被 Windows 拒绝（4625 / `0xc000006a`），未进入桌面。实际 RDPGFX、双向剪贴板与服务端触发的 `DesktopResize` 仍待验；客户端请求动态分辨率未实现。
+4. **arm64 上的 RDP so**：v1.6.2 正式包内为 AArch64 ELF；5586 的 x86_64 redroid 未能转译，纯 ARM 模拟设备也未能运行可操作的正式包，详见 [E1、E5](rdp-windows.md)。没有证据判定物理 arm64 手机的加载结果。
 5. **剪贴板端到端**：macOS 屏幕共享不支持标准 RFB 剪贴板（实测，见上，已对它关闭同步）；其他 VNC 服务端的 ServerCutText / ClientCutText 只有协议层单测；在 redroid 上从 xterm 选中文字没有触发 TigerVNC 发 ServerCutText（原因没查清：可能是 TigerVNC 1.15 对不支持扩展剪贴板的客户端只同步 CLIPBOARD 而不是 PRIMARY，靶机里没有能写 CLIPBOARD 的工具）；RDP cliprdr 没有端到端验证。
 6. **双指捏合 / 双指平移 / 滚轮**：`adb shell input` 打不出多点触控，只有视口的单测；外接鼠标 / 外接键盘没有真设备验证；中文输入法组字只看过代码路径。
 7. **1080p@30fps 与真机内存**：靶机只有 15 Hz、且是 32 核 x86 宿主；帧率只有「每秒更新数 + 单帧耗时」的间接数据。RDP 内存是 debug 包的数据。

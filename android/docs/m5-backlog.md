@@ -13,7 +13,7 @@ v1.0.0 计划内的功能全部进 master。下面这些**不是没做，是缺�
 
 ## 二、必须有真实 Windows 主机
 1. **RDP 输入延迟**：FreeRDP shadow 的 p50 47 ms / p90 69 ms 不是 Windows 数据。[真 Windows 验收](rdp-windows.md)未登录，n=0；仍须在已确认 RDPGFX 的 Windows 会话中复测 60 ms 红线。
-2. 真实 Windows 的 NLA 协商、证书和空口令拒绝已核实；成功登录、剪贴板双向、键鼠注入、服务端触发的 DesktopResize 仍缺可用的交互凭据（[证据与复测方法](rdp-windows.md)）。
+2. 真实 Windows 的 NLA 协商、证书已核实；最新一次现场认证被服务器拒绝（4625 / `0xc000006a`）。成功登录、剪贴板双向、键鼠注入、服务端触发的 DesktopResize 仍待验（[两端证据与复测方法](rdp-windows.md)）。
 3. RDP 多显示器切换（当前只做了 VNC）
 
 ## 三、协议侧未覆盖

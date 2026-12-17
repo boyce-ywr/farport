@@ -1,0 +1,41 @@
+2026-12-17 UTC，基线 9439fd8。没有收集密码字段、原有桌面内容或外部地址。
+
+E5 · 正式包设备边界（正式 APK SHA-256 见正文）
+  宿主 x86_64；无 /dev/kvm。Android Emulator 37.3.10.0 (16970787)，headless，TCG / SwiftShader；私有 SDK、AVD 与 userdata。
+  API 35 google_apis;arm64-v8a r09：启动器识别到 arm64，输出：
+    Avd's CPU Architecture 'arm64' is not supported by the QEMU2 emulator on x86_64 host. System image must match the host architecture.
+  直接运行其 qemu-system-aarch64-headless：ranchu 报 PCI bus not available for virtio-snd-pci；关闭该卡改报 PCI bus not available for hda。
+  使用 -qemu -machine virt 后确实引导了 ARM 内核（Linux 6.6.30-android15），但临界服务崩溃：
+    init: Service 'lmkd' ... received signal 11
+    init: critical process 'lmkd' exited 4 times before boot completed
+    init: InitFatalReboot: signal 6
+    reboot: Restarting system with command 'bootloader'
+  加 -cpu max 的对照同样在 /system/bin/lmkd init()+376 收到 SIGSEGV；adb offline。没有执行应用。
+
+  API 28 google_apis;arm64-v8a r02（正式包 minSdk=26）：另建 AVD。尝试较早的 emulator 归档未启动；使用 37.3.10 + virt 后 adb device。
+    getprop ro.product.cpu.abilist: arm64-v8a        getprop ro.build.version.sdk: 28
+    sys.boot_completed: <空>                       截图 S11：Google 开机动画
+  正式 APK 已完整 push 到来宾（7,526,554 B，并非安装成功）。package/window 服务短暂出现，又消失：
+    Service package: found
+    cmd: Failure calling service package: Broken pipe (32)
+    cmd: Can't find service: activity
+  启动 MainActivity 未成功。另以 app_process64 尝试加载 APK 内的原版类、调用提取出的原版 so 的 nativeVersion，120 秒无版本输出，停止；不作 JNI 通过判定。
+
+  额外容器限时验证（约 2 分钟）：官方 redroid 15 的 arm64 清单摘要 sha256:b21c57533662275928832602f7c09b83cb198aa9b271135ae49d978857d6795f；按摘要独立拉取，没有覆盖本地 amd64 同名标签。
+    docker image inspect: arm64
+    docker run --platform linux/arm64 --network none --read-only --entrypoint /system/bin/sh … : exec /system/bin/sh: no such file or directory (255)
+  从已退出的容器拷出的 /system/bin/sh 确实是 ARM aarch64 ELF。宿主 arm64_exe/arm64_dyn binfmt 的 interpreter 指向 /system/bin/ndk_translation_program_runner_binfmt_misc_arm64，flags=P（非 F），不是可跨该容器运行的静态 QEMU；容器内没有此解释器。未改 binfmt、容器权限或共享设备，不继续启动 Android。
+
+E6 · 5586 x86_64 QA → Windows Server 2025（与 E3 独立的一轮）
+  目标配置：Administrator；域留空；选择现场登录、不保存凭据；NLA；高画质，1920×1080；自适应关闭。
+  X.224 选择 PROTOCOL_HYBRID；TLSv1.3；独立探针与 App 的证书指纹均与 Windows 已核实的绑定指纹一致。
+  本轮只提交一次。只摘录状态码，不导出认证期间的通用输入日志。
+    08:06:49Z Windows Security event=4625 target=Administrator type=3 status=0xc000006d substatus=0xc000006a auth=NTLM
+    08:06:50.009 Android com.freerdp.core [nla_recv_pdu]: ERRCONNECT_LOGON_FAILURE [0x00020014]
+    UI: Wrong password / Authentication failed (wrong username, domain or password)（S10）
+  前后 query user 都只有原控制台（ID 1）；失败后 3389 是 LISTENING，没有本次 ESTABLISHED。无可注销的测试桌面。
+  QA 原生通道连接回调：未记录 rdpgfx 连接。输入/回帧事件：0，对本轮 PID 过滤日志运行 rdp_input.py --expected 25，退出 1；CSV 只有表头。
+  没有在 QA 设备连接成功之前提交第二次凭据，没有将测试输入投向已有的控制台会话。
+
+  最终标准构建（未打 QA 探针）：assembleRelease BUILD SUCCESSFUL in 3s；test --rerun-tasks BUILD SUCCESSFUL in 44s。
+  ^w: 行数分别为 0 / 0；XML：1251 tests，20 skipped，0 errors，0 failures。标准分支 APK 7,526,550 B；QA 包不分发。
