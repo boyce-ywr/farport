@@ -5,6 +5,7 @@ mod files;
 mod monitor;
 mod mux;
 mod pty;
+mod rdp;
 mod ssh;
 mod store;
 mod transfer;
@@ -52,7 +53,7 @@ impl Browsers {
 fn hosts_load() -> Result<Vec<Host>, Failure> { store::load_hosts() }
 
 #[tauri::command(async)]
-fn hosts_save(browsers: State<Browsers>, transfers: State<transfer::Transfers>, hosts: Vec<Host>) -> Result<(), Failure> {
+fn hosts_save(browsers: State<Browsers>, transfers: State<transfer::Transfers>, desktops: State<rdp::Desktops>, hosts: Vec<Host>) -> Result<(), Failure> {
     let before = store::load_hosts().unwrap_or_default();
     // 有未完成传输的主机不能改连接参数或删除，否则任务会连到别处或永远失败。
     let busy = transfers.busy_hosts();
@@ -65,7 +66,10 @@ fn hosts_save(browsers: State<Browsers>, transfers: State<transfer::Transfers>, 
     }
     store::save_hosts(&hosts)?;
     browsers.0.lock().unwrap().clear();
-    for removed in before.iter().filter(|old| !hosts.iter().any(|host| host.id == old.id)) { askpass::forget(&removed.id); }
+    for removed in before.iter().filter(|old| !hosts.iter().any(|host| host.id == old.id)) {
+        askpass::forget(&removed.id);
+        for id in desktops.of_host(&removed.id) { desktops.close(id); }
+    }
     Ok(())
 }
 
@@ -176,7 +180,9 @@ fn diagnostics(app: tauri::AppHandle, host_id: Option<String>) -> Result<String,
         lines.push(format!("host: {}@{}:{}", if host.username.is_empty() { "(default)" } else { &host.username }, host.address, host.port));
         lines.push(format!("identity file: {}", if host.identity_file.is_empty() { "(agent / default)" } else { &host.identity_file }));
         lines.push(format!("jump host: {}", if host.jump_host.is_empty() { "(none)" } else { &host.jump_host }));
-        lines.push(format!("ssh options: {}", ssh::options(&host, true)?.join(" ")));
+        if host.has_ssh() { lines.push(format!("ssh options: {}", ssh::options(&host, true)?.join(" "))); } else { lines.push("ssh: not configured for this host".into()); }
+        let desktop = host.desktop();
+        lines.push(format!("desktop: {}:{} route={} dynamic-resolution={}", desktop.address, desktop.port, desktop.route, desktop.dynamic_resolution));
     } else { lines.push("target: local shell".into()); }
     Ok(lines.join("\n"))
 }
@@ -593,6 +599,51 @@ fn monitor_start(monitors: State<monitor::Monitors>, host_id: Option<String>, se
 #[tauri::command(async)]
 fn monitor_stop(monitors: State<monitor::Monitors>, id: u32) { monitors.stop(id) }
 
+/// 打开远程桌面之前：桌面目标、路径、有没有保存的密码、已确认的证书。不含密码。
+#[tauri::command(async)]
+fn rdp_profile(host_id: String) -> Result<rdp::Profile, Failure> { rdp::profile(&store::host(&host_id)?) }
+/// 开始一个桌面会话。状态与统计（JSON）、帧与光标（二进制包）经 `output` 送到界面。
+#[tauri::command(async)]
+fn rdp_open(window: tauri::Window, desktops: State<rdp::Desktops>, request: rdp::Open, output: Channel<InvokeResponseBody>) -> Result<u32, Failure> {
+    desktops.open(window.label(), &store::host(&request.host_id)?, store::data_dir()?, request, output)
+}
+/// 键鼠输入与帧回执：请求体是原始字节（4 字节会话号加若干条 8 字节记录），不经 JSON。
+#[tauri::command]
+fn rdp_input(desktops: State<rdp::Desktops>, request: tauri::ipc::Request<'_>) -> Result<(), Failure> {
+    match request.body() { tauri::ipc::InvokeBody::Raw(bytes) => desktops.input(bytes), _ => Err("输入数据格式不正确。".into()) }
+}
+#[tauri::command]
+fn rdp_resize(desktops: State<rdp::Desktops>, id: u32, width: u16, height: u16, scale: u32) -> Result<(), Failure> { desktops.resize(id, width, height, scale) }
+#[tauri::command]
+fn rdp_pause(desktops: State<rdp::Desktops>, id: u32, paused: bool) -> Result<(), Failure> { desktops.pause(id, paused) }
+#[tauri::command]
+fn rdp_reconnect(desktops: State<rdp::Desktops>, id: u32) -> Result<(), Failure> { desktops.reconnect(id) }
+#[tauri::command]
+fn rdp_lifecycle(desktops: State<rdp::Desktops>, id: u32) -> Result<Vec<farport_rdp_core::LifecycleEntry>, Failure> { desktops.lifecycle(id) }
+/// 把会话的画面与事件改送到这个窗口（弹出到独立窗口、收回标签）。返回会话所属的主机 ID。
+#[tauri::command]
+fn rdp_attach(window: tauri::Window, desktops: State<rdp::Desktops>, id: u32, output: Channel<InvokeResponseBody>) -> Result<String, Failure> { desktops.attach(window.label(), id, output) }
+/// 关闭会话；返回时回环端口已关、通道进程已结束。
+#[tauri::command(async)]
+fn rdp_close(desktops: State<rdp::Desktops>, id: u32) { desktops.close(id) }
+/// 用户确认了服务器证书：记下指纹。
+#[tauri::command(async)]
+fn rdp_trust(host_id: String, certificate: farport_rdp_core::CertificateInfo) -> Result<(), Failure> { rdp::trust(&store::host(&host_id)?, &certificate) }
+/// 把桌面会话弹出到独立窗口。原窗口随后丢掉自己的标签；独立窗口关闭时会话回到原窗口。
+#[tauri::command]
+async fn rdp_popout(app: tauri::AppHandle, desktops: State<'_, rdp::Desktops>, id: u32, title: String) -> Result<(), Failure> {
+    desktops.host_of(id)?;
+    WebviewWindowBuilder::new(&app, format!("d-{}", uuid::Uuid::new_v4().simple()), WebviewUrl::App(format!("index.html?desktop={id}").into()))
+        .title(format!("{title} · 栖远 Farport")).inner_size(1280.0, 800.0).min_inner_size(480.0, 320.0)
+        .additional_browser_args(&app.state::<BrowserArgs>().0).build().map(|_| ()).map_err(|e| format!("无法打开新窗口：{e}"))
+}
+/// 用系统远程桌面（mstsc.exe）打开：写一份不含密码的 .rdp 交给它。
+#[tauri::command(async)]
+fn rdp_system_client(host_id: String) -> Result<(), Failure> {
+    let path = rdp::system_client_file(&store::host(&host_id)?, &store::data_dir()?)?;
+    std::process::Command::new("mstsc.exe").arg(path).spawn().map(|_| ()).map_err(|e| format!("无法启动系统远程桌面：{e}"))
+}
+
 #[tauri::command]
 fn askpass_answer(id: u64, value: Option<String>, save: bool) { askpass::answer(id, value, save) }
 
@@ -611,13 +662,28 @@ pub fn run() {
     if let Ok(endpoint) = std::env::var("FARPORT_ASKPASS") { std::process::exit(askpass::main(&endpoint)); }
     tauri::Builder::default()
         .on_window_event(|window, event| {
-            if let tauri::WindowEvent::Destroyed = event { window.state::<pty::Sessions>().kill_window(window.label()); }
+            if let tauri::WindowEvent::Destroyed = event {
+                window.state::<pty::Sessions>().kill_window(window.label());
+                // 这个窗口显示着的桌面会话：弹出来的回到原窗口，其余关闭（关闭要等会话线程收场，放到别的线程）。
+                let (app, label) = (window.app_handle().clone(), window.label().to_string());
+                std::thread::spawn(move || {
+                    use tauri::Emitter;
+                    let desktops = app.state::<rdp::Desktops>();
+                    for (id, home) in desktops.window_closed(&label) {
+                        match desktops.host_of(id) {
+                            Ok(host_id) if app.get_webview_window(&home).is_some() => { let _ = app.emit_to(home.as_str(), "rdp-returned", serde_json::json!({ "id": id, "hostId": host_id })); }
+                            _ => desktops.close(id),
+                        }
+                    }
+                });
+            }
         })
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_process::init())
         .plugin(tauri_plugin_notification::init())
         .plugin(tauri_plugin_updater::Builder::new().build())
         .manage(pty::Sessions::default())
+        .manage(rdp::Desktops::default())
         .manage(Browsers::default())
         .manage(Media::default())
         .manage(Sites::default())
@@ -649,7 +715,8 @@ pub fn run() {
             window_new, window_count, hosts_load, hosts_save, hosts_export, hosts_import, host_forget, host_test, local_shells,
             term_spawn, term_directory, term_write, term_write_bytes, term_resize, term_kill, mux_overview, mux_action, tmux_directory, tmux_selection, tmux_clipboard_relay, diagnostics,
             files_list, files_mkdir, files_rename, files_delete, files_stat, files_read, files_save, files_chmod, files_touch, hosts_import_ssh_config, default_ssh_config, open_data_dir, attach_insert, media_open, media_close, open_url, reveal_local, site_open, site_close, site_browse, clipboard_text, transfers_list, transfer_enqueue, transfer_action,
-            attach_destination, attach_send, attach_cancel, attach_cleanup, composer_stage, composer_sweep, clipboard_files, tunnels_list, tunnel_start, tunnel_action, services_load, services_save, service_open, agent_listing, agent_live, monitor_start, monitor_stop, askpass_answer, update_proxy, app_version
+            attach_destination, attach_send, attach_cancel, attach_cleanup, composer_stage, composer_sweep, clipboard_files, tunnels_list, tunnel_start, tunnel_action, services_load, services_save, service_open, agent_listing, agent_live, monitor_start, monitor_stop, askpass_answer, update_proxy, app_version,
+            rdp_profile, rdp_open, rdp_input, rdp_resize, rdp_pause, rdp_reconnect, rdp_lifecycle, rdp_attach, rdp_close, rdp_trust, rdp_popout, rdp_system_client
         ])
         .run(tauri::generate_context!())
         .expect("启动 Farport 失败");

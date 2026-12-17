@@ -1,0 +1,60 @@
+[package]
+name = "farport-rdp-core"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.94"
+publish = false
+license = "MIT"
+description = "Farport 内嵌 RDP 的共享核心：会话、帧合并、回环桥、证书记录、错误归类。Windows 版直接依赖，Mac 版经 C ABI 使用"
+
+[lib]
+# rlib 给 windows/src-tauri 用；staticlib 给 Mac 的 Swift 壳链接（见 include/farport_rdp.h）。
+crate-type = ["rlib", "staticlib"]
+
+# 独立工作区。vendor/ 里是打过补丁的两个上游包，不是工作区成员。
+[workspace]
+exclude = ["vendor"]
+
+[features]
+default = []
+# 进程内靶机（IronRDP 自带服务端），只给测试与 rdp-probe 的自检用，产品构建不带。
+test-target = ["ironrdp/server", "dep:async-trait", "dep:rcgen"]
+# 非 Windows 平台上从源码编 OpenH264 当 H.264 解码器。只用于实机验证，产品不带（专利许可未确认）。
+h264-openh264 = ["ironrdp/client-openh264"]
+
+[dependencies]
+# 锁定上游 tag ironrdp-v0.18.0（提交 e174c274）。子包版本由 Cargo.lock 锁住，构建一律带 --locked。
+ironrdp = { version = "=0.18.0", default-features = false, features = [
+    "core",
+    "pdu",
+    "connector",
+    "session",
+    "graphics",
+    "input",
+    "svc",
+    "dvc",
+    "displaycontrol",
+    "client",
+    # TLS 只能用 rustls：native-tls 不支持证书确认回调。
+    "rustls",
+] }
+tokio = { version = "1", features = ["macros", "rt", "net", "io-util", "process", "sync", "time"] }
+# 只为在进程里装上 aws-lc-rs 作为 rustls 的默认实现（见 ironrdp_engine.rs 的 ensure_crypto_provider）；版本跟随锁文件里 IronRDP 用的那份。
+rustls = { version = "0.23", default-features = false, features = ["aws_lc_rs", "std"] }
+sha2 = "0.10"
+x509-cert = { version = "0.3", default-features = false, features = ["std"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+tracing = "0.1"
+async-trait = { version = "0.1", optional = true }
+rcgen = { version = "0.14", default-features = false, features = ["crypto", "pem", "aws_lc_rs"], optional = true }
+
+[dev-dependencies]
+farport-rdp-core = { path = ".", features = ["test-target"] }
+tokio = { version = "1", features = ["macros", "rt-multi-thread", "net", "io-util", "io-std", "process", "sync", "time"] }
+
+# 动态分辨率缺陷的上游修复（提交 f7d8a4dc，在 0.18.0 的 tag 之后一天）只改了这两个包。
+# vendor/ 里是 crates.io 上 0.18.0 对应的原包加这一个补丁，见 vendor/README.md。
+[patch.crates-io]
+ironrdp-client = { path = "vendor/ironrdp-client" }
+ironrdp-session = { path = "vendor/ironrdp-session" }

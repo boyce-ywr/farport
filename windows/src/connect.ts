@@ -1,7 +1,7 @@
 import { invoke } from "@tauri-apps/api/core";
 import { failure, t } from "./i18n";
 import { settings } from "./settings";
-import { host, hooks, state, type Attachment, type Host, type Target } from "./state";
+import { hasSSH, host, hooks, state, type Attachment, type Host, type Target } from "./state";
 import { dialog, h, toast } from "./ui";
 
 type Kind = "tmux" | "zellij" | "herdr";
@@ -25,6 +25,8 @@ const sessionOrderOf = (hostId: string | null, kind: string): string[] => { try 
 /** 按偏好连接：设置了 tmux / Zellij / herdr 时，没有会话先询问新建，只有一个直接进入，多个让用户选；否则开普通终端。
  *  检测期间显示进度并可取消；期间切换了主机或又发起一次连接，旧请求作废，不再打开终端。工具不可用或检测失败时说明原因，不悄悄退回普通终端。 */
 export async function connectPreferred(hostId: string | null) {
+  // 没有配置 SSH 的主机（只有远程桌面）：双击、“+”都打开桌面。
+  if (hostId !== null && !hasSSH(host(hostId))) { hooks.openDesktop(hostId); return; }
   const kind: Kind | null = hostId === null ? (settings.localEntryMultiplexer || null) : entryMultiplexer(host(hostId)!);
   if (!kind) { openPlain(hostId); return; }
   const title = titles[kind], token = ++generation;

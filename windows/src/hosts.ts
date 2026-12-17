@@ -4,7 +4,7 @@ import { connectPreferred, entryMultiplexer, openPlain } from "./connect";
 import { browse } from "./files";
 import { failure, setLanguage, t } from "./i18n";
 import { hostColor, hostColors, saveSettings, settings, type Settings } from "./settings";
-import { host, hooks, loadHosts, saveHosts, state, type Host } from "./state";
+import { hasSSH, host, hooks, loadHosts, saveHosts, state, type Host } from "./state";
 import { closeHostTerminals, splitLocal } from "./terminal";
 import { ask, clear, dialog, h, menu, toast } from "./ui";
 import { checkForUpdates } from "./update";
@@ -38,6 +38,19 @@ export async function edit(existing?: Host) {
     swatches.replaceChildren(...Object.entries(hostColors).map(([name, [title, value]]) => h("button", { class: `swatch ${name === color ? "selected" : ""}`, title: t(title), dataset: { color: name }, style: `--swatch:${value}`, onclick: () => { color = name; paint(); } })));
   };
   paint();
+  // 远程桌面（RDP）：字段与 Mac 版 hosts.json 同名；取默认值的不写进文件（省略优先）。
+  const text = (key: string) => (typeof draft[key] === "string" ? String(draft[key]) : "");
+  const desktopInput = (key: string, placeholder: string, value = text(key)) => h("input", { type: "text", spellcheck: "false", autocomplete: "off", placeholder, value, dataset: { field: key } });
+  const desktop = {
+    address: desktopInput("desktopAddress", t("留空则与上面的地址相同")),
+    port: desktopInput("desktopPort", "3389", typeof draft.desktopPort === "number" ? String(draft.desktopPort) : ""),
+    username: desktopInput("desktopUsername", t("留空则连接时询问")),
+    domain: desktopInput("domain", t("本地账户留空")),
+  };
+  const protocol = h("select", { dataset: { field: "protocol" } }, option("ssh", "SSH", text("protocol") === "rdp" ? "rdp" : "ssh"), option("rdp", t("只有远程桌面（未配置 SSH）"), text("protocol") === "rdp" ? "rdp" : "ssh"));
+  const routeValue = ["ssh", "jump"].includes(text("desktopRoute")) ? text("desktopRoute") : "direct";
+  const route = h("select", { dataset: { field: "desktopRoute" } }, option("direct", t("直连"), routeValue), option("ssh", t("经这台主机的 SSH 通道"), routeValue), option("jump", t("经跳板机"), routeValue));
+  const dynamic = h("input", { type: "checkbox", dataset: { field: "desktopDynamicResolution" }, checked: draft.desktopDynamicResolution !== false });
   const result = h("p", { class: "muted", id: "test-result" });
   const read = (): Host => {
     const next: Host = { ...draft, name: inputs.name.value.trim() || inputs.address.value.trim(), address: inputs.address.value.trim(), port: Number(inputs.port.value) || 0,
@@ -46,6 +59,16 @@ export async function edit(existing?: Host) {
     if (multiplexer.value) next.preferredMultiplexer = multiplexer.value; else delete next.preferredMultiplexer;
     next.prefersTmux = multiplexer.value === "tmux";
     if (attachment.value === "inherit") delete next.attachmentInsertion; else next.attachmentInsertion = attachment.value;
+    // 远程桌面字段：默认值不写；不认识的原值（例如 Mac 版将来写的新路径方式）用户没改时原样保留。
+    const keep = (key: string, value: string | number | boolean | undefined) => { if (value === undefined) delete next[key]; else next[key] = value; };
+    keep("protocol", protocol.value === "rdp" ? "rdp" : text("protocol") !== "" && text("protocol") !== "rdp" && text("protocol") !== "ssh" ? text("protocol") : undefined);
+    keep("desktopAddress", desktop.address.value.trim() || undefined);
+    const port = Number(desktop.port.value.trim());
+    keep("desktopPort", desktop.port.value.trim() === "" || port === 3389 ? undefined : Number.isInteger(port) ? port : desktop.port.value.trim() as unknown as number);
+    keep("desktopUsername", desktop.username.value.trim() || undefined);
+    keep("domain", desktop.domain.value.trim() || undefined);
+    keep("desktopRoute", route.value !== routeValue ? (route.value === "direct" ? undefined : route.value) : draft.desktopRoute as string | undefined);
+    keep("desktopDynamicResolution", dynamic.checked ? undefined : false);
     return next;
   };
   let testing = 0;
@@ -80,6 +103,12 @@ export async function edit(existing?: Host) {
         h("label", null, t("跳板机 / ProxyJump"), inputs.jumpHost),
         h("p", { class: "muted" }, t("密码与私钥口令在连接时输入，不写入主机配置。")),
         config !== "" && h("p", { class: "muted mono" }, t("SSH 配置：{0}", config))),
+      section(t("远程桌面"),
+        h("div", { class: "row top" }, h("label", { class: "grow" }, t("主协议"), protocol), h("label", { class: "grow" }, t("桌面连接路径"), route)),
+        h("div", { class: "row top" }, h("label", { class: "grow" }, t("桌面地址"), desktop.address), h("label", { class: "narrow" }, t("桌面端口"), desktop.port)),
+        h("div", { class: "row top" }, h("label", { class: "grow" }, t("桌面登录名"), desktop.username), h("label", { class: "grow" }, t("域"), desktop.domain)),
+        h("label", { class: "check" }, dynamic, t("远端分辨率跟随窗口大小")),
+        h("p", { class: "muted" }, t("桌面密码在连接时输入，可保存到 Windows 凭据管理器，不写入主机配置。经 SSH 通道时，Farport 在本机 127.0.0.1 上临时开一个端口转给 ssh，会话结束即关闭。"))),
       section(t("工作区偏好"),
         h("div", { class: "row top" }, h("label", { class: "grow" }, t("连接时进入"), multiplexer), h("label", { class: "grow" }, t("附件插入"), attachment)),
         colorLabel, swatches),
@@ -218,9 +247,12 @@ export function renderSidebar() {
     const peers = state.hosts.filter((candidate) => candidate.group === group);
     for (const item of visible.filter((candidate) => candidate.group === group)) {
       const position = peers.findIndex((candidate) => candidate.id === item.id), entry = entryMultiplexer(item);
+      const ssh = hasSSH(item);
       const hostMenu = (event: MouseEvent) => menu(event, [
-        entry !== null && { label: t("连接并进入 {0}", entry === "zellij" ? "Zellij" : entry), action: () => { select(item.id); void connectPreferred(item.id); } },
-        { label: t("连接普通终端"), action: () => { select(item.id); openPlain(item.id); } },
+        ssh && entry !== null && { label: t("连接并进入 {0}", entry === "zellij" ? "Zellij" : entry), action: () => { select(item.id); void connectPreferred(item.id); } },
+        ssh && { label: t("连接普通终端"), action: () => { select(item.id); openPlain(item.id); } },
+        { label: t("打开远程桌面…"), action: () => { select(item.id); hooks.openDesktop(item.id); } },
+        null,
         { label: t("管理会话"), action: () => go(item.id, "sessions") },
         { label: t("浏览文件"), action: () => go(item.id, "files") },
         { label: t("主机监控"), action: () => go(item.id, "monitor") },
@@ -237,7 +269,7 @@ export function renderSidebar() {
         onmousedown: (event: MouseEvent) => { if (event.button === 0 && !needle && !(event.target as HTMLElement).closest("button")) dragging = { id: item.id, x: event.clientX, y: event.clientY, active: false, ghost: null }; },
         onclick: () => { if (!justDragged) select(item.id); }, ondblclick: () => void connectPreferred(item.id), oncontextmenu: hostMenu },
         h("span", { class: "host-mark" }),
-        h("div", { class: "host-text" }, h("strong", null, item.name), h("div", { class: "muted mono" }, `${item.username ? `${item.username}@` : ""}${item.address}:${item.port}${entry ? ` · ${entry}` : ""}`)),
+        h("div", { class: "host-text" }, h("strong", null, item.name), h("div", { class: "muted mono" }, ssh ? `${item.username ? `${item.username}@` : ""}${item.address}:${item.port}${entry ? ` · ${entry}` : ""}` : `RDP · ${typeof item.desktopAddress === "string" && item.desktopAddress ? item.desktopAddress : item.address}:${typeof item.desktopPort === "number" ? item.desktopPort : 3389}`)),
         h("div", { class: "host-actions", onclick: (event: MouseEvent) => event.stopPropagation(), ondblclick: (event: MouseEvent) => event.stopPropagation() },
           h("button", { class: "icon", title: t("编辑主机"), dataset: { action: "edit" }, onclick: () => void edit(host(item.id)) }, "✎"),
           h("button", { class: "icon", title: t("更多操作"), dataset: { action: "more" }, onclick: hostMenu }, "⋯"))));

@@ -39,7 +39,40 @@ pub struct Host {
 
 fn unsafe_text(value: &str) -> bool { value.chars().any(|c| c.is_whitespace() || c.is_control()) }
 
+/// 远程桌面（RDP）设置。对应 hosts.json 里与 Mac 版同名的字段；文件里省略的取默认值，不认识的取值按默认处理、原文保留。
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Desktop {
+    /// 桌面目标地址；`desktopAddress` 为空时就是主机地址。
+    pub address: String,
+    pub port: u16,
+    /// 桌面登录名，和 SSH 的用户名分开；空表示登录时询问。
+    pub username: String,
+    /// 登录域；空表示本地账户。
+    pub domain: String,
+    /// `direct` 直连、`ssh` 经该主机的 SSH 通道、`jump` 经跳板机。
+    pub route: String,
+    pub dynamic_resolution: bool,
+}
+
 impl Host {
+    fn text(&self, key: &str) -> &str { self.extra.get(key).and_then(Value::as_str).unwrap_or("") }
+
+    /// 这台主机有没有配置 SSH。`protocol` 省略或是不认识的取值时按有处理。
+    pub fn has_ssh(&self) -> bool { self.text("protocol") != "rdp" }
+
+    pub fn desktop(&self) -> Desktop {
+        let address = self.text("desktopAddress").trim();
+        Desktop {
+            address: if address.is_empty() { self.address.clone() } else { address.to_string() },
+            port: self.extra.get("desktopPort").and_then(Value::as_u64).and_then(|port| u16::try_from(port).ok()).filter(|port| *port != 0).unwrap_or(3389),
+            username: self.text("desktopUsername").to_string(),
+            domain: self.text("domain").to_string(),
+            route: match self.text("desktopRoute") { route @ ("ssh" | "jump") => route.to_string(), _ => "direct".to_string() },
+            dynamic_resolution: self.extra.get("desktopDynamicResolution").and_then(Value::as_bool).unwrap_or(true),
+        }
+    }
+
     pub fn validate(&self) -> Result<(), Failure> {
         if self.name.trim().is_empty() { return Err("请输入主机名称。".into()); }
         if self.address.is_empty() || self.address.starts_with('-') || unsafe_text(&self.address) || self.address.contains('@') || self.address.contains('/') {
@@ -50,6 +83,13 @@ impl Host {
         if self.identity_file.contains('\0') || self.identity_file.contains('\n') || self.jump_host.starts_with('-') || unsafe_text(&self.jump_host) {
             return Err("密钥路径或跳板机格式不正确。".into());
         }
+        // 远程桌面字段：只查会被拿去连接的那几项的格式；字符串取值（协议、路径方式等）不认识的按默认处理，不拒绝。
+        let address = self.text("desktopAddress");
+        if address.starts_with('-') || unsafe_text(address) || address.contains('@') || address.contains('/') { return Err("桌面地址应为 IP 或域名，不能包含空格、@ 或 /。".into()); }
+        if let Some(port) = self.extra.get("desktopPort") {
+            if !port.as_u64().is_some_and(|port| (1..=65535).contains(&port)) { return Err("桌面端口必须在 1–65535 之间。".into()); }
+        }
+        if [self.text("desktopUsername"), self.text("domain")].iter().any(|value| value.chars().any(char::is_control) || value.len() > 256) { return Err("桌面登录名或域格式不正确。".into()); }
         Ok(())
     }
 }
@@ -116,4 +156,55 @@ pub fn import_ssh_config(path: &str) -> Result<usize, Failure> {
     }
     save_hosts(&hosts)?;
     Ok(added)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn host(json: &str) -> Host { serde_json::from_str(json).unwrap() }
+    const BASE: &str = r#""id":"1","name":"h","address":"desk.example","port":22,"username":"u","group":"g","identityFile":"","jumpHost":"","prefersTmux":false,"lastSession":"","color":"mint""#;
+
+    #[test]
+    fn desktop_fields_default_when_omitted_and_old_files_still_load() {
+        let old = host(&format!("{{{BASE}}}"));
+        assert!(old.has_ssh());
+        assert_eq!(old.desktop(), Desktop { address: "desk.example".into(), port: 3389, username: String::new(), domain: String::new(), route: "direct".into(), dynamic_resolution: true });
+        old.validate().unwrap();
+        // 旧主机写回去，一个新键都不多。
+        let written: Map<String, Value> = serde_json::from_str(&serde_json::to_string(&old).unwrap()).unwrap();
+        assert!(written.keys().all(|key| BASE.contains(&format!("\"{key}\""))), "{:?}", written.keys().collect::<Vec<_>>());
+    }
+
+    #[test]
+    fn desktop_fields_are_read_and_written_back_verbatim() {
+        let text = format!(r#"{{{BASE},"protocol":"rdp","desktopProtocol":"rdp","desktopAddress":"10.0.0.5","desktopPort":3390,"desktopUsername":"alice","domain":"CORP","desktopRoute":"jump","desktopDynamicResolution":false,"desktopClipboard":"ask","desktopAudio":"remote"}}"#);
+        let parsed = host(&text);
+        assert!(!parsed.has_ssh());
+        assert_eq!(parsed.desktop(), Desktop { address: "10.0.0.5".into(), port: 3390, username: "alice".into(), domain: "CORP".into(), route: "jump".into(), dynamic_resolution: false });
+        parsed.validate().unwrap();
+        let (before, after): (Value, Value) = (serde_json::from_str(&text).unwrap(), serde_json::to_value(&parsed).unwrap());
+        assert_eq!(before, after, "读入再写出，字段与取值不变");
+    }
+
+    #[test]
+    fn unknown_values_fall_back_to_defaults_without_being_rejected_or_lost() {
+        let text = format!(r#"{{{BASE},"protocol":"spice","desktopRoute":"gateway","desktopClipboard":"files-only","desktopAudio":"both","somethingNew":{{"a":1}}}}"#);
+        let parsed = host(&text);
+        assert!(parsed.has_ssh(), "不认识的主协议按 SSH 处理");
+        assert_eq!(parsed.desktop().route, "direct");
+        parsed.validate().unwrap();
+        let after = serde_json::to_value(&parsed).unwrap();
+        assert_eq!((after["protocol"].as_str(), after["desktopRoute"].as_str(), after["somethingNew"]["a"].as_u64()), (Some("spice"), Some("gateway"), Some(1)));
+    }
+
+    #[test]
+    fn malformed_desktop_targets_are_rejected_on_save() {
+        for extra in [r#""desktopAddress":"-oProxyCommand=x""#, r#""desktopAddress":"a b""#, r#""desktopAddress":"user@host""#, r#""desktopPort":0"#, r#""desktopPort":70000"#, r#""desktopPort":"3389""#, r#""desktopUsername":"a\nb""#] {
+            assert!(host(&format!("{{{BASE},{extra}}}")).validate().is_err(), "{extra}");
+        }
+        // Windows 用户名可以带空格、反斜杠和 @。
+        host(&format!(r#"{{{BASE},"desktopUsername":"CORP\\John Doe","domain":"corp.example"}}"#)).validate().unwrap();
+        host(&format!(r#"{{{BASE},"desktopUsername":"john@corp.example","desktopAddress":"fe80::1"}}"#)).validate().unwrap();
+    }
 }

@@ -11,7 +11,8 @@ import { mountSessions, showSessions } from "./sessions";
 import { applyAppearance, onSettings, saveSettings, settings } from "./settings";
 import { hooks, loadHosts, state, type LocalShell, type View } from "./state";
 import "./style.css";
-import { dropFiles, mountTerminal, onTerminalStatus, openTerminal, refreshTerminalTexts, resolveReconnects, showTerminal, terminalStatus } from "./terminal";
+import { mountDesktopWindow } from "./desktop";
+import { desktopStatusItems, dropFiles, mountTerminal, onTerminalStatus, openDesktop, openTerminal, refreshTerminalTexts, resolveReconnects, showTerminal, terminalStatus, terminalVisibilityChanged } from "./terminal";
 import { conflictBanner, mountTransfers, pending, showTransfers } from "./transfers";
 import { mountTunnels, showTunnels } from "./tunnels";
 import { ask, h, toast } from "./ui";
@@ -27,8 +28,12 @@ const banner = h("div", { class: "banner-slot" }), statusBar = h("div", { class:
 /** 底部状态栏：聚焦终端的连接类型、重连状态、“N 台主机 · M 个终端”、本机时间。 */
 function renderStatus() {
   const status = terminalStatus(), now = new Date(), pad = (value: number) => String(value).padStart(2, "0");
+  // 当前标签是远程桌面且在终端页：左边换成桌面的几项（协议与路径、分辨率、延迟、帧率、带宽）。
+  const desktop = state.view === "terminal" ? desktopStatusItems() : null;
+  const head = desktop ? desktop.map((item, index) => h("span", { class: index === 0 ? "" : "muted", dataset: { desktopStatus: String(index) } }, item))
+    : [h("span", null, status.kind === "SSH" ? "OpenSSH" : status.kind === "LOCAL" ? t("本机终端") : "OpenSSH"), h("span", { class: "muted" }, "UTF-8")];
   statusBar.replaceChildren(...([
-    h("span", null, status.kind === "SSH" ? "OpenSSH" : status.kind === "LOCAL" ? t("本机终端") : "OpenSSH"), h("span", { class: "muted" }, "UTF-8"),
+    ...head,
     status.reconnecting > 0 && h("span", { class: "status awaitingConfirmation", id: "status-reconnect" }, t("{0} 个终端等待自动重连 · {1} 秒后重试", status.reconnecting, status.seconds)),
     status.reconnecting > 0 && h("button", { class: "link", id: "status-reconnect-now", onclick: () => resolveReconnects(true) }, t("立即重连")),
     status.reconnecting > 0 && h("button", { class: "link", id: "status-reconnect-pause", onclick: () => resolveReconnects(false) }, t("暂停")),
@@ -51,6 +56,8 @@ function show(view: View) {
   for (const item of views) containers[item.id].style.display = item.id === view ? "" : "none";
   renderNav();
   if (view === "terminal") showTerminal();
+  terminalVisibilityChanged();
+  renderStatus();
   if (view === "sessions") void showSessions();
   if (view === "files") showFiles();
   if (view === "transfers") showTransfers();
@@ -79,13 +86,20 @@ function rerender() {
 async function start() {
   document.documentElement.lang = language() === "zh" ? "zh-CN" : "en";
   applyAppearance();
+  // 弹出的远程桌面窗口：整页只有那一个桌面。
+  const desktopSession = new URLSearchParams(location.search).get("desktop");
+  if (desktopSession !== null) {
+    try { await loadHosts(); } catch (error) { toast(failure(error), "error"); }
+    await mountDesktopWindow(document.getElementById("app")!, Number(desktopSession));
+    return;
+  }
   onSettings(() => { redrawFiles(); renderSidebar(); renderNav(); });
   const sidebar = h("aside", { class: "sidebar" });
   const main = h("main", null, nav, banner);
   for (const view of views) { containers[view.id] = h("section", { class: `view view-${view.id}` }); main.append(containers[view.id]); }
   main.append(statusBar);
   document.getElementById("app")!.append(sidebar, main);
-  hooks.render = render; hooks.show = show; hooks.openTerminal = openTerminal; hooks.rerender = rerender; hooks.presetAgentDirectory = presetAgentDirectory;
+  hooks.render = render; hooks.show = show; hooks.openTerminal = openTerminal; hooks.openDesktop = openDesktop; hooks.rerender = rerender; hooks.presetAgentDirectory = presetAgentDirectory;
   onTerminalStatus(renderStatus);
   setInterval(renderStatus, 20000);
   // 有终端等待自动重连时，每秒刷新倒计时。

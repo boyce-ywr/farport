@@ -1,6 +1,7 @@
 //! 后台 ssh 没有终端，需要确认主机密钥或输入密码时，OpenSSH 以提示文本为参数启动 `SSH_ASKPASS` 程序并读取其标准输出。
 //! 本程序以 askpass 模式启动时，经回环连接把提示交给主程序，由主窗口显示对话框；不使用系统原生窗口，避免被主窗口挡住。
 //! 密码可保存到 Windows 凭据管理器（普通凭据，目标名 `Farport:<主机 ID>:<类型>`），不写入应用配置。
+//! 类型：`password`、`passphrase` 是 SSH 的，`rdp` 是远程桌面的登录密码。
 use serde::{Deserialize, Serialize};
 use std::collections::{HashMap, HashSet};
 use std::ffi::c_void;
@@ -28,7 +29,7 @@ extern "system" {
 
 fn wide(text: &str) -> Vec<u16> { text.encode_utf16().chain(std::iter::once(0)).collect() }
 
-fn read(target: &str) -> Option<String> {
+pub(crate) fn read(target: &str) -> Option<String> {
     let mut credential: *mut Credential = null_mut();
     unsafe {
         if CredReadW(wide(target).as_ptr(), 1, 0, &mut credential) == 0 || credential.is_null() { return None; }
@@ -38,7 +39,7 @@ fn read(target: &str) -> Option<String> {
     }
 }
 
-fn write(target: &str, user: &str, secret: &str) {
+pub(crate) fn write(target: &str, user: &str, secret: &str) {
     let (mut target, mut user, mut blob) = (wide(target), wide(user), secret.as_bytes().to_vec());
     let credential = Credential {
         flags: 0, kind: 1, target: target.as_mut_ptr(), comment: null_mut(), written: [0; 2], blob_size: blob.len() as u32, blob: blob.as_mut_ptr(),
@@ -47,11 +48,12 @@ fn write(target: &str, user: &str, secret: &str) {
     unsafe { CredWriteW(&credential, 0); }
 }
 
-fn delete(target: &str) { unsafe { CredDeleteW(wide(target).as_ptr(), 1, 0); } }
+pub(crate) fn delete(target: &str) { unsafe { CredDeleteW(wide(target).as_ptr(), 1, 0); } }
 
 /// 删除某台主机保存的全部凭据（删除主机或用户要求忘记密码时）。
 pub fn forget(host_id: &str) {
-    for kind in ["password", "passphrase"] {
+    // `rdp` 是远程桌面的登录密码（见 rdp.rs）。
+    for kind in ["password", "passphrase", "rdp"] {
         let target = format!("Farport:{host_id}:{kind}");
         delete(&target);
         if let Some(server) = SERVER.get() { server.remembered.lock().unwrap().remove(&target); }

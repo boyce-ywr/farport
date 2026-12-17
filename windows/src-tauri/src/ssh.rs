@@ -28,8 +28,8 @@ fn expand_home(path: &str) -> String {
     }
 }
 
-/// `interactive` 为终端标签：主机密钥与密码在终端内询问。后台命令没有终端，由 askpass 处理提示。
-pub fn options(host: &Host, interactive: bool) -> Result<Vec<String>, Failure> {
+/// 与目标无关的选项：配置文件、超时、主机密钥记录。`interactive` 为终端标签：主机密钥与密码在终端内询问；后台命令没有终端，由 askpass 处理提示。
+fn common_options(host: &Host, interactive: bool) -> Result<Vec<String>, Failure> {
     host.validate()?;
     let known = store::known_hosts()?;
     let mut args: Vec<String> = Vec::new();
@@ -41,12 +41,46 @@ pub fn options(host: &Host, interactive: bool) -> Result<Vec<String>, Failure> {
         args.extend(["-o".into(), option.into()]);
     }
     args.extend(["-o".into(), format!("UserKnownHostsFile=\"{}\"", known.display())]);
+    if !interactive && std::env::var_os("FARPORT_ASKPASS_DISABLED").is_some() { args.extend(["-o".into(), "BatchMode=yes".into()]); }
+    Ok(args)
+}
+
+pub fn options(host: &Host, interactive: bool) -> Result<Vec<String>, Failure> {
+    if !host.has_ssh() { return Err("此主机未配置 SSH。".into()); }
+    let mut args = common_options(host, interactive)?;
     args.extend(["-p".into(), host.port.to_string()]);
     if !host.username.is_empty() { args.extend(["-l".into(), host.username.clone()]); }
     if !host.identity_file.is_empty() { args.extend(["-i".into(), expand_home(&host.identity_file), "-o".into(), "IdentitiesOnly=yes".into()]); }
     if !host.jump_host.is_empty() { args.extend(["-J".into(), host.jump_host.clone()]); }
-    if !interactive && std::env::var_os("FARPORT_ASKPASS_DISABLED").is_some() { args.extend(["-o".into(), "BatchMode=yes".into()]); }
     Ok(args)
+}
+
+/// 远程桌面经 SSH 通道时的 ssh 参数：`… -W 目标:端口 <经谁>`，进程的标准输入输出就是到目标端口的字节流。
+/// `route` 为 `ssh` 时经这台主机自己（沿用它的端口、用户、密钥和跳板）；为 `jump` 时只到跳板机为止，
+/// 跳板机的认证和终端里一样用 ssh 的默认身份（配置文件、Agent），不套用目标主机的密钥。
+pub fn desktop_tunnel(host: &Host, route: &str, target: &str, port: u16) -> Result<Vec<String>, Failure> {
+    let forward = if target.contains(':') { format!("[{target}]:{port}") } else { format!("{target}:{port}") };
+    let relay = ["-T".to_string(), "-o".into(), "ClearAllForwardings=yes".into(), "-W".into(), forward];
+    match route {
+        "ssh" => {
+            if !host.has_ssh() { return Err("此主机未配置 SSH，不能经它的 SSH 通道连接桌面。请把连接路径改为直连或经跳板机。".into()); }
+            let mut args = options(host, false)?;
+            args.extend(relay);
+            args.push(host.address.clone());
+            Ok(args)
+        }
+        "jump" => {
+            let hops: Vec<&str> = host.jump_host.split(',').map(str::trim).filter(|hop| !hop.is_empty()).collect();
+            let Some((last, earlier)) = hops.split_last() else { return Err("这台主机没有填写跳板机，不能经跳板机连接桌面。".into()) };
+            let mut args = common_options(host, false)?;
+            if !earlier.is_empty() { args.extend(["-J".into(), earlier.join(",")]); }
+            args.extend(relay);
+            // 跳板机写作 [用户@]主机[:端口]：用 ssh:// 形式交给 ssh，端口和用户不用自己拆。
+            args.push(format!("ssh://{last}"));
+            Ok(args)
+        }
+        _ => Err("连接路径不正确。".into()),
+    }
 }
 
 /// 后台 ssh 进程的环境：没有控制台，认证提示经 askpass 交给主窗口显示。
@@ -157,4 +191,47 @@ pub fn run(host: &Host, remote: &str, input: Option<Vec<u8>>, timeout: Duration,
 /// 在远端 `/bin/sh` 中执行脚本。
 pub fn sh(host: &Host, script: &str, input: Option<Vec<u8>>, timeout: Duration, cancel: Option<&Cancel>) -> Result<Output, Failure> {
     run(host, &format!("/bin/sh -c {}", quote(script)), input, timeout, cancel)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn host(extra: &str) -> Host {
+        serde_json::from_str(&format!(r#"{{"id":"1","name":"h","address":"web.example","port":2222,"username":"deploy","group":"g","identityFile":"C:\\keys\\id","jumpHost":"","prefersTmux":false,"lastSession":"","color":"mint"{extra}}}"#)).unwrap()
+    }
+    fn tail(args: &[String], count: usize) -> Vec<&str> { args[args.len() - count..].iter().map(String::as_str).collect() }
+
+    #[test]
+    fn desktop_tunnel_through_the_host_reuses_its_ssh_settings() {
+        let _ = std::env::var("APPDATA").expect("需要 APPDATA 或 FARPORT_DATA_DIR");
+        let args = desktop_tunnel(&host(""), "ssh", "127.0.0.1", 3389).unwrap();
+        assert_eq!(tail(&args, 6), ["-T", "-o", "ClearAllForwardings=yes", "-W", "127.0.0.1:3389", "web.example"]);
+        let text = args.join(" ");
+        assert!(text.contains("-p 2222") && text.contains("-l deploy") && text.contains("-i C:\\keys\\id"), "{text}");
+        assert!(text.contains("StrictHostKeyChecking=ask") && text.contains("UserKnownHostsFile="), "主机密钥仍按 Farport 的 known_hosts 核对：{text}");
+        // IPv6 目标加方括号。
+        assert_eq!(tail(&desktop_tunnel(&host(""), "ssh", "fe80::1", 3390).unwrap(), 2), ["[fe80::1]:3390", "web.example"]);
+    }
+
+    #[test]
+    fn desktop_tunnel_through_a_jump_host_stops_at_the_last_hop() {
+        let args = desktop_tunnel(&host("").tap_jump("ops@gate.example:2200"), "jump", "10.0.0.5", 3389).unwrap();
+        assert_eq!(tail(&args, 6), ["-T", "-o", "ClearAllForwardings=yes", "-W", "10.0.0.5:3389", "ssh://ops@gate.example:2200"]);
+        let text = args.join(" ");
+        assert!(!text.contains("-l deploy") && !text.contains("-p 2222") && !text.contains("C:\\keys") && !text.contains("-J"), "目标主机自己的端口、用户、密钥不带给跳板：{text}");
+        // 多级跳板：前面的仍走 -J，最后一级是通道的落点。
+        let chained = desktop_tunnel(&host("").tap_jump("a.example,b@b.example"), "jump", "10.0.0.5", 3389).unwrap();
+        assert_eq!(tail(&chained, 8), ["-J", "a.example", "-T", "-o", "ClearAllForwardings=yes", "-W", "10.0.0.5:3389", "ssh://b@b.example"]);
+    }
+
+    #[test]
+    fn desktop_tunnel_refuses_routes_the_host_cannot_serve() {
+        assert!(desktop_tunnel(&host(""), "jump", "10.0.0.5", 3389).unwrap_err().contains("没有填写跳板机"));
+        assert!(desktop_tunnel(&host(r#","protocol":"rdp""#), "ssh", "10.0.0.5", 3389).unwrap_err().contains("未配置 SSH"));
+        assert!(desktop_tunnel(&host(""), "direct", "10.0.0.5", 3389).is_err());
+    }
+
+    trait TapJump { fn tap_jump(self, jump: &str) -> Self; }
+    impl TapJump for Host { fn tap_jump(mut self, jump: &str) -> Self { self.jump_host = jump.into(); self } }
 }

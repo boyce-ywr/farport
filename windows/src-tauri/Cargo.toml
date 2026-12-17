@@ -22,3 +22,14 @@ portable-pty = "0.9"
 uuid = { version = "1", features = ["v4"] }
 sha2 = "0.10"
 base64 = "0.22"
+# 内嵌 RDP 的共享核心（IronRDP 0.18.0 加一个上游补丁，见 ../../rdp-core/vendor/README.md）。
+farport-rdp-core = { path = "../../rdp-core" }
+
+[dev-dependencies]
+# 进程内靶机，给 rdp.rs 的端到端测试用。
+farport-rdp-core = { path = "../../rdp-core", features = ["test-target"] }
+
+# 与 rdp-core/Cargo.toml 里的同一段保持一致：[patch] 只在最终构建的工作区里生效，核心自己的那份到这里不起作用。
+[patch.crates-io]
+ironrdp-client = { path = "../../rdp-core/vendor/ironrdp-client" }
+ironrdp-session = { path = "../../rdp-core/vendor/ironrdp-session" }

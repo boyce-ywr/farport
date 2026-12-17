@@ -26,6 +26,8 @@ export const hooks = {
   render: () => {},
   show: (_view: View) => {},
   openTerminal: (_target: Target) => {},
+  /** 在终端页打开这台主机的远程桌面标签。 */
+  openDesktop: (_hostId: string) => {},
   /** 语言切换后重绘全部界面文字，不重载页面。 */
   rerender: () => {},
   presetAgentDirectory: (_directory: string) => {},
@@ -34,3 +36,5 @@ export const hooks = {
 export function host(id: string | null): Host | undefined { return state.hosts.find((item) => item.id === id); }
 export async function loadHosts() { state.hosts = await invoke<Host[]>("hosts_load"); }
 export async function saveHosts(hosts: Host[]) { await invoke("hosts_save", { hosts }); state.hosts = hosts; }
+/** 这台主机有没有配置 SSH（`protocol` 为 `rdp` 时没有；不认识的取值按有处理）。 */
+export function hasSSH(item: Host | undefined): boolean { return item?.protocol !== "rdp"; }
