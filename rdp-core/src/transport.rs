@@ -28,6 +28,9 @@ pub struct TunnelCommand {
     pub envs: Vec<(OsString, OsString)>,
     /// 要去掉的环境变量。
     pub env_remove: Vec<OsString>,
+    /// 每起一个子进程都要换一个新值的环境变量名。Windows 版的认证提示靠它区分“同一条连接第二次来问密码”
+    /// （上次给的密码被拒了）和“另一条连接来问”。
+    pub per_spawn_env: Vec<OsString>,
     /// 界面上显示的路径说明，例如“经 jump.example”。不参与连接。
     pub label: String,
 }
@@ -166,6 +169,11 @@ fn spawn(command: &TunnelCommand) -> io::Result<Child> {
         process.env_remove(name);
     }
     process.envs(command.envs.iter().map(|(name, value)| (name, value)));
+    for name in &command.per_spawn_env {
+        static NEXT: AtomicU64 = AtomicU64::new(0);
+        let nanos = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|elapsed| elapsed.as_nanos()).unwrap_or(0);
+        process.env(name, format!("{}-{}-{nanos:x}", std::process::id(), NEXT.fetch_add(1, Ordering::Relaxed)));
+    }
     // 后台进程不弹控制台窗口（CREATE_NO_WINDOW）。
     #[cfg(windows)]
     process.creation_flags(0x0800_0000);

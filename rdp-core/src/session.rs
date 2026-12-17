@@ -115,6 +115,24 @@ impl SessionState {
     pub fn is_terminal(&self) -> bool {
         matches!(self, Self::Failed { .. } | Self::Closed)
     }
+
+    /// 交给壳的 JSON：状态本身；失败或等重连时再加给用户看的提示——`message` 是填好目标的中文，
+    /// `messageTemplate` 是词条的键（`{0}` 处填 `target`），界面要翻译时用后两项。两端的壳收到的是同一份结构。
+    pub fn to_json(&self, target: &str) -> serde_json::Value {
+        let mut value = serde_json::to_value(self).unwrap_or_default();
+        let failure = match self {
+            Self::Failed { failure, .. } | Self::Reconnecting { failure, .. } => Some(failure),
+            _ => None,
+        };
+        if let (Some(failure), Some(object)) = (failure, value.as_object_mut()) {
+            object.insert("message".into(), failure.message(target).into());
+            object.insert("messageTemplate".into(), failure.template().into());
+            object.insert("target".into(), target.into());
+            object.insert("retryable".into(), failure.retryable().into());
+            object.insert("asksForCredentials".into(), failure.asks_for_credentials().into());
+        }
+        value
+    }
 }
 
 /// 连接记录的一条。

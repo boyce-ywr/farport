@@ -72,7 +72,8 @@ typedef struct FarportRdpStatus {
 typedef struct FarportRdpCallbacks {
     void *context;
     // json：会话状态，如 {"state":"connected","width":1920,"height":1080,"nla":true,"kerberos":false}。
-    // 失败时带 failure.kind / failure.code / failure.detail，另有 message（给用户看的中文提示）；
+    // 失败时带 failure.kind / failure.code / failure.detail，另有 message（给用户看的中文提示）、
+    // messageTemplate 与 target（要翻译时用）、retryable、asksForCredentials；
     // 证书需要确认时带 certificate.sha256 / subject / issuer / notBefore / notAfter。
     void (*on_state)(void *context, uint32_t state, const char *json);
     // 一帧。framebuffer：framebuffer_width * framebuffer_height 个 0x00RRGGBB（小端机器上按字节看是

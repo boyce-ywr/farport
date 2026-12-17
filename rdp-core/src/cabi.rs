@@ -79,7 +79,8 @@ pub struct FarportRdpStatus {
 pub struct FarportRdpCallbacks {
     pub context: *mut c_void,
     /// `json` 是 UTF-8、以 0 结尾的会话状态：`{"state":"connected","width":…}`。
-    /// 失败时带 `failure.kind`、`failure.code`、`failure.detail`，另有 `message`（给用户看的中文提示）。
+    /// 失败时带 `failure.kind`、`failure.code`、`failure.detail`，另有 `message`（给用户看的中文提示）、
+    /// `messageTemplate` 与 `target`（要翻译时用）、`retryable`、`asksForCredentials`。
     pub on_state: extern "C" fn(context: *mut c_void, state: u32, json: *const c_char),
     /// 一帧。`framebuffer` 是整块帧缓冲，`framebuffer_width * framebuffer_height` 个 `0x00RRGGBB`
     /// （小端机器上按字节看是 B、G、R、0，可以整行拷进 BGRA 的 IOSurface）。只有 `rects` 里的区域变了；
@@ -135,25 +136,12 @@ fn state_code(state: &SessionState) -> u32 {
     }
 }
 
-/// 状态的 JSON：会话状态本身，失败或等重连时再加一条给用户看的提示。
-pub fn state_json(state: &SessionState, target: &str) -> String {
-    let mut value = serde_json::to_value(state).unwrap_or_default();
-    let message = match state {
-        SessionState::Failed { failure, .. } | SessionState::Reconnecting { failure, .. } => Some(failure.message(target)),
-        _ => None,
-    };
-    if let (Some(message), Some(object)) = (message, value.as_object_mut()) {
-        object.insert("message".into(), message.into());
-    }
-    value.to_string()
-}
-
 impl SessionObserver for Bridge {
     fn event(&mut self, event: SessionEvent) {
         let callbacks = &self.callbacks.0;
         match event {
             SessionEvent::State(state) => {
-                let json = CString::new(state_json(&state, &self.target).replace('\0', " ")).unwrap_or_default();
+                let json = CString::new(state.to_json(&self.target).to_string().replace('\0', " ")).unwrap_or_default();
                 (callbacks.on_state)(callbacks.context, state_code(&state), json.as_ptr());
             }
             SessionEvent::Pointer(Pointer::Default) => (callbacks.on_pointer)(callbacks.context, POINTER_DEFAULT, 0, 0, 0, 0, core::ptr::null()),

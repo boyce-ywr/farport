@@ -1,5 +1,6 @@
 import { Channel, invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
+import { getCurrentWebviewWindow } from "@tauri-apps/api/webviewWindow";
 import { open as pickFiles } from "@tauri-apps/plugin-dialog";
 import { createComposer, type Composer } from "./composer";
 import { FitAddon } from "@xterm/addon-fit";
@@ -7,6 +8,7 @@ import { SearchAddon } from "@xterm/addon-search";
 import { Terminal, type IMarker } from "@xterm/xterm";
 import "@xterm/xterm/css/xterm.css";
 import { connectPreferred, openPlain } from "./connect";
+import { Desktop } from "./desktop";
 import { followDirectory, openPath } from "./files";
 import { failure, t } from "./i18n";
 import { hostColor, isLight, notifyLongTask, onSettings, saveSettings, settings } from "./settings";
@@ -38,9 +40,13 @@ interface Pane {
   /** 窗格底部的可视化输入框。 */
   composer?: Composer;
 }
-interface Tab { id: number; root: HTMLElement; panes: Pane[]; focused: Pane }
+/** 终端标签有若干分栏；远程桌面标签没有分栏（`panes` 为空、`focused` 不可用），整页是一个桌面。 */
+interface Tab { id: number; root: HTMLElement; panes: Pane[]; focused: Pane; desktop?: Desktop }
 
 const tabs: Tab[] = [];
+/** 当前标签是终端标签时返回它；桌面标签或没有标签时为 null。只对终端有意义的操作都先过这里。 */
+const term = (): Tab | null => (active && !active.desktop ? active : null);
+const terminalTabs = () => tabs.filter((tab) => !tab.desktop);
 const fontFamily = () => `"${settings.fontName}", "Cascadia Mono", Consolas, "Microsoft YaHei Mono", monospace`;
 
 /** 调整全部终端的字号；delta 为 0 时恢复默认。 */
@@ -602,6 +608,7 @@ export async function attach(pane: Pane, items: AttachmentItem[], inputsAt = pan
 function renderBar() {
   clear(bar);
   for (const tab of tabs) {
+    if (tab.desktop) { bar.append(desktopTabElement(tab, tab.desktop)); continue; }
     const position = tabs.indexOf(tab), target = tab.focused.target;
     const tabMenu = (event: MouseEvent) => menu(event, [
       { label: t("重新连接"), action: () => void reconnect(tab.focused) },
@@ -629,17 +636,19 @@ function renderBar() {
       selected ? { label: t("连接普通终端"), action: () => openPlain(selected.id) } : false,
       { label: t("新建本机终端"), action: () => void connectPreferred(null) },
       settings.localEntryMultiplexer !== "" && { label: t("新建本机普通终端"), action: () => openPlain(null) },
+      selected && null,
+      selected && { label: t("打开远程桌面…"), action: () => openDesktop(selected.id) },
     ]) }, "+"),
     h("button", { class: "icon", id: "all-tabs", disabled: tabs.length === 0, title: t("全部标签"), onclick: () => void allTabsDialog() }, "▾"),
     h("div", { class: "spacer" }),
     h("span", { class: "muted" }, selected ? selected.name : t("本机终端")),
-    h("button", { id: "split-right", disabled: !active, title: "Ctrl+Shift+D", onclick: () => void split("row"), oncontextmenu: (event: MouseEvent) => splitMenu(event, "row") }, t("左右分屏")),
-    h("button", { id: "split-down", disabled: !active, title: "Ctrl+Shift+E", onclick: () => void split("column"), oncontextmenu: (event: MouseEvent) => splitMenu(event, "column") }, t("上下分屏")),
+    h("button", { id: "split-right", disabled: !term(), title: "Ctrl+Shift+D", onclick: () => void split("row"), oncontextmenu: (event: MouseEvent) => splitMenu(event, "row") }, t("左右分屏")),
+    h("button", { id: "split-down", disabled: !term(), title: "Ctrl+Shift+E", onclick: () => void split("column"), oncontextmenu: (event: MouseEvent) => splitMenu(event, "column") }, t("上下分屏")),
     h("button", { id: "workspaces", onclick: (event: MouseEvent) => workspaceMenu(event) }, t("工作区")),
-    h("button", { id: "reveal-directory", disabled: !active, onclick: () => void revealDirectory() }, t("定位目录")),
-    h("button", { id: "find-in-terminal", disabled: !active, title: "Ctrl+Shift+F", onclick: () => toggleSearch() }, t("查找")),
-    h("button", { id: "snippets", disabled: !active, onclick: () => void snippetsDialog() }, t("常用命令…")),
-    h("button", { id: "send-attachment", disabled: !active, title: t("右键可选择发送文件夹"), onclick: () => void chooseAttachments(), oncontextmenu: (event: MouseEvent) => menu(event, [{ label: t("发送附件"), action: () => void chooseAttachments() }, { label: t("发送文件夹"), action: () => void chooseAttachments(true) }]) }, t("发送附件")));
+    h("button", { id: "reveal-directory", disabled: !term(), onclick: () => void revealDirectory() }, t("定位目录")),
+    h("button", { id: "find-in-terminal", disabled: !term(), title: "Ctrl+Shift+F", onclick: () => toggleSearch() }, t("查找")),
+    h("button", { id: "snippets", disabled: !term(), onclick: () => void snippetsDialog() }, t("常用命令…")),
+    h("button", { id: "send-attachment", disabled: !term(), title: t("右键可选择发送文件夹"), onclick: () => void chooseAttachments(), oncontextmenu: (event: MouseEvent) => menu(event, [{ label: t("发送附件"), action: () => void chooseAttachments() }, { label: t("发送文件夹"), action: () => void chooseAttachments(true) }]) }, t("发送附件")));
   empty.style.display = tabs.length === 0 ? "" : "none";
 }
 
@@ -653,8 +662,9 @@ async function reconnect(pane: Pane) {
 
 /** 终端内容查找栏：Enter 下一个，Shift+Enter 上一个，Esc 关闭。 */
 function toggleSearch() {
-  if (!active) return;
-  const pane = active.focused, existing = pane.element.querySelector(".search-bar");
+  const current = term();
+  if (!current) return;
+  const pane = current.focused, existing = pane.element.querySelector(".search-bar");
   if (existing) { existing.remove(); pane.search.clearDecorations(); pane.terminal.focus(); return; }
   const options = { decorations: { matchOverviewRuler: "#888888", activeMatchColorOverviewRuler: "#35d6d6", matchBackground: "#5a5a2a", activeMatchBackground: "#1f7a7a" } };
   const input = h("input", { type: "search", placeholder: t("搜索终端内容"), id: "terminal-search", onkeydown: (event: KeyboardEvent) => {
@@ -677,23 +687,24 @@ async function allTabsDialog() {
   let close: (value: string | null) => void = () => {};
   const draw = () => {
     const needle = filter.value.trim().toLowerCase();
-    const shown = tabs.filter((tab) => !needle || tab.panes.some((pane) => title(pane.target).toLowerCase().includes(needle)));
-    list.replaceChildren(...shown.map((tab) => h("div", { class: "snippet", dataset: { tab: title(tab.focused.target) } },
-      h("div", { class: "agent-text" }, h("strong", null, title(tab.focused.target)), tab === active && h("span", { class: "badge" }, t("当前")),
-        h("div", { class: "muted" }, `${tab.focused.target.kind === "ssh" ? "SSH" : "LOCAL"} · ${t("{0} 个分栏", tab.panes.length)}${tab.panes.some((pane) => pane.exited) ? ` · ${t("连接已结束")}` : ""}`)),
+    const shown = tabs.filter((tab) => !needle || tabTitle(tab).toLowerCase().includes(needle) || tab.panes.some((pane) => title(pane.target).toLowerCase().includes(needle)));
+    list.replaceChildren(...shown.map((tab) => h("div", { class: "snippet", dataset: { tab: tabTitle(tab) } },
+      h("div", { class: "agent-text" }, h("strong", null, tabTitle(tab)), tab === active && h("span", { class: "badge" }, t("当前")),
+        h("div", { class: "muted" }, tab.desktop ? `RDP · ${tab.desktop.statusItems().slice(1, 3).join(" · ")}` : `${tab.focused.target.kind === "ssh" ? "SSH" : "LOCAL"} · ${t("{0} 个分栏", tab.panes.length)}${tab.panes.some((pane) => pane.exited) ? ` · ${t("连接已结束")}` : ""}`)),
       h("button", { class: "primary", dataset: { action: "switch" }, onclick: () => { close("switch"); select(tab); } }, t("切换")),
       h("button", { class: "danger-text", dataset: { action: "close" }, onclick: async () => { await closeTab(tab); if (tabs.length === 0) close("empty"); else draw(); } }, t("关闭")))),
       shown.length === 0 ? h("p", { class: "muted" }, t("没有匹配的标签。")) : "");
   };
   draw();
   await dialog(t("全部标签"), [filter, list], [{ label: t("关闭"), value: "close" }], (panel, closer) => { panel.classList.add("wide"); close = closer; filter.focus(); });
-  active?.focused.terminal.focus();
+  if (active) focusTab(active);
 }
 
 /** 常用命令：只保存手动添加的单行命令，插入终端后不回车。 */
 async function snippetsDialog() {
-  if (!active) return;
-  const pane = active.focused, hostId = pane.target.kind === "ssh" ? pane.target.hostId : "local";
+  const current = term();
+  if (!current) return;
+  const pane = current.focused, hostId = pane.target.kind === "ssh" ? pane.target.hostId : "local";
   let snippets: Snippet[] = (() => { try { return JSON.parse(localStorage.getItem("farport.snippets") ?? "[]"); } catch { return []; } })();
   const save = () => localStorage.setItem("farport.snippets", JSON.stringify(snippets));
   const list = h("div", { class: "snippets" });
@@ -792,10 +803,10 @@ function workspaceMenu(event: MouseEvent) {
   const store = (next: Snapshot[]) => localStorage.setItem("farport.workspaces", JSON.stringify(next));
   const strip = (target: Target): Target => (target.kind === "ssh" ? { kind: "ssh", hostId: target.hostId, attach: target.attach ? { ...target.attach, create: false } : undefined } : { kind: "local", shell: target.shell, attach: target.attach ? { ...target.attach, create: false } : undefined });
   menu(event, [
-    { label: t("保存当前工作区…"), disabled: tabs.length === 0, action: async () => {
+    { label: t("保存当前工作区…"), disabled: terminalTabs().length === 0, action: async () => {
       const name = await promptText(t("保存当前工作区…"), t("名称"), new Date().toLocaleString());
       if (!name) return;
-      store([{ title: name, updated: Date.now(), tabs: tabs.map((tab) => tab.panes.map((pane) => strip(pane.target))), layouts: tabs.map(tabLayout) }, ...loadSnapshots().filter((item) => item.title !== name)].slice(0, 20));
+      store([{ title: name, updated: Date.now(), tabs: terminalTabs().map((tab) => tab.panes.map((pane) => strip(pane.target))), layouts: terminalTabs().map(tabLayout) }, ...loadSnapshots().filter((item) => item.title !== name)].slice(0, 20));
       toast(t("已保存工作区“{0}”。", name));
     } },
     null,
@@ -811,16 +822,85 @@ function workspaceMenu(event: MouseEvent) {
 /** 侧栏“添加本机分屏”：在当前标签旁分出一个本机 Shell；没有标签时新开一个。 */
 export function splitLocal() {
   hooks.show("terminal");
-  if (!active) { openTerminal({ kind: "local", shell: state.shell }); return; }
+  if (!term()) { openTerminal({ kind: "local", shell: state.shell }); return; }
   void split("row", { kind: "local", shell: state.shell });
 }
 
 function select(tab: Tab) {
   active = tab;
   for (const item of tabs) item.root.style.display = item === tab ? "" : "none";
+  // 桌面标签在后台时不收帧，切回前台先来一次整帧。
+  for (const item of tabs) item.desktop?.setVisible(item === tab && state.view === "terminal");
   renderBar();
-  requestAnimationFrame(() => { tab.panes.forEach(fitPane); focus(tab, tab.focused); });
+  statusListener();
+  requestAnimationFrame(() => { tab.panes.forEach(fitPane); focusTab(tab); });
 }
+
+function focusTab(tab: Tab) { if (tab.desktop) tab.desktop.focus(); else focus(tab, tab.focused); }
+function tabTitle(tab: Tab): string { return tab.desktop ? tab.desktop.title : title(tab.focused.target) + (tab.panes.length > 1 ? ` (${tab.panes.length})` : ""); }
+
+/** 标签栏上的桌面标签：标题前的小圆点表示连接状态。 */
+function desktopTabElement(tab: Tab, desktop: Desktop): HTMLElement {
+  const position = tabs.indexOf(tab);
+  const tabMenu = (event: MouseEvent) => menu(event, [
+    { label: t("重新连接"), action: () => void desktop.open() },
+    { label: t("弹出窗口"), disabled: !desktop.connected, action: () => void desktop.popOut() },
+    { label: t("复制连接诊断"), action: () => void desktop.copyDiagnostics() },
+    null,
+    { label: t("移到最前"), disabled: position === 0, action: () => { tabs.splice(position, 1); tabs.unshift(tab); renderBar(); } },
+    { label: t("移到最后"), disabled: position === tabs.length - 1, action: () => { tabs.splice(position, 1); tabs.push(tab); renderBar(); } },
+    null,
+    { label: t("关闭标签"), action: () => void closeTab(tab) },
+  ]);
+  return h("div", { class: `tab desktop-tab ${tab === active ? "active" : ""}`, oncontextmenu: tabMenu, style: `--mark:${hostColor(host(desktop.hostId)?.color)}`, dataset: { tab: String(tab.id), phase: desktop.phase },
+    onmousedown: (event: MouseEvent) => { if (event.button === 1) { event.preventDefault(); void closeTab(tab); } else if (event.button === 0) { select(tab); tabDrag = { tab, x: event.clientX, active: false }; } } },
+    h("span", { class: "host-mark" }),
+    h("span", { class: "desktop-phase", title: desktop.statusItems().slice(1).join(" · ") }),
+    h("span", { class: "tab-title" }, desktop.title),
+    h("button", { class: "tab-close", title: t("关闭标签"), onmousedown: (event: MouseEvent) => event.stopPropagation(), onclick: () => void closeTab(tab) }, "×"));
+}
+
+/** 在终端页打开一个远程桌面标签。`session` 不为空时接手一个已有的会话（从独立窗口收回），否则问登录信息后新建。同一台主机可以同时开多个。 */
+export function openDesktop(hostId: string, session?: number) {
+  if (!host(hostId)) { toast(t("主机不存在，请刷新后重试。"), "error"); return; }
+  const root = h("div", { class: "tab-root" });
+  const tab: Tab = { id: ++nextTab, root, panes: [], focused: null as unknown as Pane };
+  const desktop = new Desktop(hostId, {
+    changed: () => { if (tabs.includes(tab)) { renderBar(); statusListener(); } },
+    close: () => void closeTab(tab),
+    // 会话已经交给独立窗口：只拿掉标签，不关会话。
+    detached: () => { void desktop.dispose(); removeTab(tab); },
+  });
+  tab.desktop = desktop;
+  root.append(desktop.element);
+  stage.append(root);
+  tabs.push(tab);
+  hooks.show("terminal");
+  select(tab);
+  statusChanged();
+  requestAnimationFrame(() => void (session === undefined ? desktop.open() : desktop.adopt(session)));
+}
+
+function removeTab(tab: Tab) {
+  if (!tabs.includes(tab)) return;
+  tab.root.remove();
+  tabs.splice(tabs.indexOf(tab), 1);
+  if (active === tab) active = null;
+  if (tabs.length > 0 && !active) select(tabs[tabs.length - 1]); else renderBar();
+  statusChanged();
+}
+
+/** 终端页显示或隐藏（切到别的页、窗口最小化）：桌面标签跟着暂停或恢复出帧。 */
+export function terminalVisibilityChanged() {
+  for (const tab of tabs) {
+    if (!tab.desktop) continue;
+    tab.desktop.setVisible(tab === active && state.view === "terminal");
+    tab.desktop.visibilityChanged();
+  }
+}
+
+/** 当前标签是桌面时，状态栏显示它的几项（协议与路径、分辨率、延迟、帧率、带宽）。 */
+export function desktopStatusItems(): string[] | null { return active?.desktop ? active.desktop.statusItems() : null; }
 
 export function openTerminal(target: Target) {
   const root = h("div", { class: "tab-root" });
@@ -848,15 +928,16 @@ async function paneDirectory(pane: Pane): Promise<string> {
 
 /** 在文件页打开聚焦终端的当前目录。 */
 async function revealDirectory() {
-  if (!active) return;
-  const pane = active.focused, directory = await paneDirectory(pane);
+  const current = term();
+  if (!current) return;
+  const pane = current.focused, directory = await paneDirectory(pane);
   if (directory === "") { toast(t("这个终端没有报告当前目录（需要 Shell 发出 OSC 7，或从会话页进入 tmux）。"), "error"); return; }
   void openPath(pane.target.kind === "ssh" ? pane.target.hostId : null, directory, false);
 }
 
 /** 分屏按钮的右键菜单：在当前标签里分出本机或另一台主机的终端。 */
 function splitMenu(event: MouseEvent, direction: "row" | "column") {
-  if (!active) return;
+  if (!term()) return;
   menu(event, [
     { label: t("此电脑"), action: () => void split(direction, { kind: "local", shell: state.shell }) },
     null,
@@ -865,8 +946,9 @@ function splitMenu(event: MouseEvent, direction: "row" | "column") {
 }
 
 async function split(direction: "row" | "column", override?: Target): Promise<Pane | undefined> {
-  if (!active) return;
-  const tab = active, current = tab.focused;
+  const tab = term();
+  if (!tab) return;
+  const current = tab.focused;
   // 新分栏与当前窗格连接同一目标；附着会话的窗格分出普通终端，避免两个窗格镜像同一会话。
   let target: Target = override ?? (current.target.kind === "ssh" ? { kind: "ssh", hostId: current.target.hostId } : { kind: "local", shell: current.target.shell });
   // SSH 分屏继承原窗格的当前目录：目录交给新 Shell 的启动命令，不向原终端输入 cd。
@@ -967,6 +1049,7 @@ function cyclePane(delta: number) {
 
 async function closePane() {
   if (!active) return;
+  if (active.desktop) { await closeTab(active); return; }
   const tab = active, pane = tab.focused;
   if (tab.panes.length === 1) { await closeTab(tab); return; }
   if (!await confirmClose([pane])) { pane.terminal.focus(); return; }
@@ -983,6 +1066,13 @@ async function closePane() {
 }
 
 async function closeTab(tab: Tab, confirmed = false) {
+  if (tab.desktop) {
+    // 关掉桌面标签只是断开：远端会话留在服务器上，下次登录接回去。不用确认。
+    const desktop = tab.desktop;
+    removeTab(tab);
+    await desktop.dispose();
+    return;
+  }
   if (!confirmed && !await confirmClose(tab.panes)) { if (active === tab) tab.focused.terminal.focus(); return; }
   if (!tabs.includes(tab)) return;
   tab.panes.forEach(disposePane);
@@ -994,8 +1084,9 @@ async function closeTab(tab: Tab, confirmed = false) {
 }
 
 async function chooseAttachments(folder = false) {
-  if (!active) return;
-  const pane = active.focused;
+  const current = term();
+  if (!current) return;
+  const pane = current.focused;
   const chosen = await pickFiles({ multiple: true, directory: folder, title: folder ? t("发送文件夹") : t("发送附件") });
   const paths = chosen === null ? [] : Array.isArray(chosen) ? chosen : [chosen];
   if (paths.length > 0) await attach(pane, paths.map((path) => ({ path, name: path.split(/[\\/]/).pop() ?? "file" })));
@@ -1003,10 +1094,11 @@ async function chooseAttachments(folder = false) {
 
 /** 拖入窗口的文件：发送到指针所在的终端窗格。 */
 export function dropFiles(paths: string[], x: number, y: number): boolean {
-  if (!active) return false;
+  const current = term();
+  if (!current) return false;
   const element = document.elementFromPoint(x, y)?.closest(".pane");
-  const pane = active.panes.find((item) => item.element === element) ?? active.focused;
-  focus(active, pane);
+  const pane = current.panes.find((item) => item.element === element) ?? current.focused;
+  focus(current, pane);
   const items = paths.map((path) => ({ path, name: path.split(/[\\/]/).pop() ?? "file" }));
   // 输入框展开时，拖入的文件成为输入框里的附件，发送时才上传。
   if (pane.composer?.expanded()) void pane.composer.add(items); else void attach(pane, items);
@@ -1020,6 +1112,15 @@ export function mountTerminal(container: HTMLElement) {
   stage.append(empty);
   container.append(bar, stage);
   renderBar();
+  // 桌面有键盘焦点时先过它：普通组合键全部发给远端，只有前缀组合键和 Farport 已有的 Ctrl+Alt 组合键留在本地。
+  // 必须在其他快捷键监听之前注册：发给远端的键用 stopImmediatePropagation 拦住后面的监听。
+  const desktopKey = (event: KeyboardEvent) => { if (state.view === "terminal") active?.desktop?.key(event); };
+  window.addEventListener("keydown", desktopKey, true);
+  window.addEventListener("keyup", desktopKey, true);
+  window.addEventListener("blur", () => terminalVisibilityChanged());
+  document.addEventListener("visibilitychange", () => terminalVisibilityChanged());
+  // 独立窗口关掉了：它显示的桌面会话回到这个窗口，重新开成标签。
+  void getCurrentWebviewWindow().listen<{ id: number; hostId: string }>("rdp-returned", (event) => openDesktop(event.payload.hostId, event.payload.id));
   window.addEventListener("keydown", (event) => {
     if (state.view !== "terminal" || !event.ctrlKey || document.querySelector(".overlay")) return;
     const key = event.key.toLowerCase();
@@ -1033,14 +1134,14 @@ export function mountTerminal(container: HTMLElement) {
     else if (!event.shiftKey && !event.altKey && key === "]") cyclePane(1);
     else if (event.altKey && (key === "arrowleft" || key === "arrowright") && tabs.length > 1 && active) select(tabs[(tabs.indexOf(active) + (key === "arrowleft" ? tabs.length - 1 : 1)) % tabs.length]);
     else if (event.altKey && /^[1-9]$/.test(key)) { const tab = tabs[Number(key) - 1]; if (tab) select(tab); }
-    else if (event.shiftKey && key === "r") { if (active) void reconnect(active.focused); }
+    else if (event.shiftKey && key === "r") { if (active?.desktop) void active.desktop.open(); else if (term()) void reconnect(term()!.focused); }
     else if (event.shiftKey && key === "w") void closePane();
     else if (event.shiftKey && key === "d") void split("row");
     else if (event.shiftKey && key === "e") void split("column");
-    else if (event.shiftKey && key === "i") active?.focused.composer?.toggle();
+    else if (event.shiftKey && key === "i") term()?.focused.composer?.toggle();
     else if (event.altKey && key === "j") {
       // Agent 会话：带入聚焦终端所在的主机与当前目录。
-      const pane = active?.focused;
+      const pane = term()?.focused;
       if (pane) void paneDirectory(pane).then((directory) => { hooks.presetAgentDirectory(directory); state.selected = pane.target.kind === "ssh" ? pane.target.hostId : null; hooks.render(); hooks.show("agents"); });
     }
     else if (key === "=" || key === "+") zoom(1);
@@ -1069,9 +1170,9 @@ export function onTerminalStatus(listener: () => void) { statusListener = listen
 function statusChanged() { statusListener(); saveLast(); }
 /** 自动保存当前标签与分栏的连接目标，供下次在空窗口恢复。没有标签时保留上一次的记录。 */
 function saveLast() {
-  if (tabs.length === 0) return;
+  if (terminalTabs().length === 0) return;
   const strip = (target: Target): Target => (target.kind === "ssh" ? { kind: "ssh", hostId: target.hostId, attach: target.attach ? { ...target.attach, create: false } : undefined } : { kind: "local", shell: target.shell, attach: target.attach ? { ...target.attach, create: false } : undefined });
-  localStorage.setItem("farport.lastWorkspace", JSON.stringify({ title: "", updated: Date.now(), tabs: tabs.map((tab) => tab.panes.map((pane) => strip(pane.target))), layouts: tabs.map(tabLayout) }));
+  localStorage.setItem("farport.lastWorkspace", JSON.stringify({ title: "", updated: Date.now(), tabs: terminalTabs().map((tab) => tab.panes.map((pane) => strip(pane.target))), layouts: terminalTabs().map(tabLayout) }));
 }
 /** 状态栏入口：立即重连全部等待中的终端，或暂停它们的自动重连。 */
 export function resolveReconnects(now: boolean) {
@@ -1104,7 +1205,7 @@ export function terminalStatus() {
   const panes = tabs.flatMap((tab) => tab.panes);
   const waiting = panes.filter((pane) => pane.timer !== null);
   return { terminals: panes.length, reconnecting: waiting.length, seconds: waiting.length > 0 ? Math.max(0, Math.ceil((Math.min(...waiting.map((pane) => pane.retryAt)) - Date.now()) / 1000)) : 0, ended: panes.filter((pane) => pane.exited && pane.timer === null).length,
-    kind: active ? (active.focused.target.kind === "ssh" ? "SSH" : "LOCAL") : "" };
+    kind: active ? (active.desktop ? "RDP" : active.focused.target.kind === "ssh" ? "SSH" : "LOCAL") : "" };
 }
 /** 语言切换后重建带文字的固定元素。 */
 export function refreshTerminalTexts() {
@@ -1115,5 +1216,5 @@ export function refreshTerminalTexts() {
 export function showTerminal() { renderBar(); if (active) select(active); }
 /** 主机被删除时关闭它的终端。 */
 export function closeHostTerminals(hostId: string) {
-  for (const tab of [...tabs]) if (tab.panes.some((pane) => pane.target.kind === "ssh" && pane.target.hostId === hostId)) void closeTab(tab, true);
+  for (const tab of [...tabs]) if (tab.desktop?.hostId === hostId || tab.panes.some((pane) => pane.target.kind === "ssh" && pane.target.hostId === hostId)) void closeTab(tab, true);
 }
