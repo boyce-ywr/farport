@@ -393,8 +393,10 @@ mod tests {
         let last = frame_header(frames(&seen).last().unwrap()).0;
         desktops.input(&batch(id, &[record(7, 0, last as u16, (last >> 16) as u16)])).unwrap();
         wait(&seen, "回执后的帧", |seen| (seen.raw.iter().filter(|packet| packet[0] == 1).count() > held).then_some(()));
+        // 回执之后发出的帧只带脏矩形。（回执之前那两帧里可能还有靶机初始画面的剩余部分，不算。）
         let later = frames(&seen);
-        assert!(later[1..].iter().all(|packet| !frame_header(packet).1 && packet.len() < 400_000), "之后的帧只带脏矩形");
+        let sizes: Vec<usize> = later.iter().map(Vec::len).collect();
+        assert!(later[held..].iter().all(|packet| !frame_header(packet).1 && packet.len() < 400_000), "回执后的帧只带脏矩形，各帧字节数 {sizes:?}");
         assert!(seen.lock().unwrap().raw.iter().all(|packet| packet.len() >= RAW_MINIMUM), "不足 1024 字节的包要补齐，否则 Tauri 会把它转成 JSON 数组");
 
         // 二进制输入：键盘扫描码、鼠标。
@@ -471,6 +473,10 @@ mod tests {
         known_hosts(&directory).remember(&cert::target_key("127.0.0.1", running.port), &CertificateInfo::from_der(&running.certificate_der)).unwrap();
         let target_name = credential_target(&host.id);
         assert_eq!(target_name, format!("Farport:{}:rdp", host.id));
+        // 经 SSH 公钥登录的会话没有凭据库（CredWriteW 报“不能从此登录会话保存凭据”）；要在交互登录的桌面会话里跑。
+        crate::askpass::write(&target_name, USER, "probe");
+        if saved_password(&host.id).is_none() { eprintln!("跳过：这个登录会话不能使用 Windows 凭据管理器（经 SSH 公钥登录时如此），请在交互登录的会话里运行"); return; }
+        crate::askpass::delete(&target_name);
         assert!(saved_password(&host.id).is_none());
         assert!(desktops.open("main", &host, directory.clone(), open(None), channel().0).unwrap_err().contains("需要输入密码"));
 

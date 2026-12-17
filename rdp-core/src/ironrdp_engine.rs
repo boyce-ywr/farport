@@ -32,8 +32,17 @@ pub struct IronRdpEngine;
 /// TCP 连接单次尝试的时限。总时限由 [`EngineRequest::connect_timeout`] 管。
 const TCP_ATTEMPT_TIMEOUT: Duration = Duration::from_secs(8);
 
+/// 给 rustls 定下进程级的加密实现。IronRDP 的 TLS 用 rustls 的默认实现；依赖图里同时开了 aws-lc-rs 和 ring 时
+/// （Windows 版里 Tauri 的更新插件带进来 ring）rustls 选不出来，第一次握手就 panic。已经有人装过就沿用。
+fn ensure_crypto_provider() {
+    if rustls::crypto::CryptoProvider::get_default().is_none() {
+        let _ = rustls::crypto::aws_lc_rs::default_provider().install_default();
+    }
+}
+
 impl RdpEngine for IronRdpEngine {
     fn connect(&self, request: EngineRequest) -> EngineConnection {
+        ensure_crypto_provider();
         let (events_tx, events_rx) = mpsc::channel(256);
         let config = match build_config(&request) {
             Ok(config) => config,

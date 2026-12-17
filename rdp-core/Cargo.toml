@@ -39,6 +39,8 @@ ironrdp = { version = "=0.18.0", default-features = false, features = [
     "rustls",
 ] }
 tokio = { version = "1", features = ["macros", "rt", "net", "io-util", "process", "sync", "time"] }
+# 只为在进程里装上 aws-lc-rs 作为 rustls 的默认实现（见 ironrdp_engine.rs 的 ensure_crypto_provider）；版本跟随锁文件里 IronRDP 用的那份。
+rustls = { version = "0.23", default-features = false, features = ["aws_lc_rs", "std"] }
 sha2 = "0.10"
 x509-cert = { version = "0.3", default-features = false, features = ["std"] }
 serde = { version = "1", features = ["derive"] }
