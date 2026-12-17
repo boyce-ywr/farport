@@ -1,0 +1,44 @@
+2026-12-17 UTC · 实测摘录（省略安装随机路径、机器名、证书指纹、控制台账号与外部地址）
+
+E1 · Android redroid 5586 / 正式包
+  ro.product.cpu.abi=x86_64
+  ro.product.cpu.abilist=x86_64,arm64-v8a,x86,armeabi-v7a,armeabi
+  ro.dalvik.vm.native.bridge=libnb.so
+  /system、/vendor、/apex、/product、/system_ext 中 find 未找到 libnb.so。
+  dumpsys package: primaryCpuAbi=arm64-v8a, versionName=1.6.2, versionCode=162
+  zipinfo: lib/arm64-v8a/{libandroidx.graphics.path.so,libtermux.so,libwaypoint-rdp.so}
+  file (APK 内 RDP so): ELF 64-bit LSB shared object, ARM aarch64, for Android 26
+  sha256 (正式 APK): 592ddda562c2095f9bd2fdb542f0877897df2491058d868393f13a9f1c770cfa
+  06:38:58.959 D nativeloader: Load …/lib/arm64/libwaypoint-rdp.so …: dlopen failed: "…/lib/arm64/libwaypoint-rdp.so" is for EM_AARCH64 (183) instead of EM_X86_64 (62)
+
+E2 · Windows 与回环转发（只读；未用 SSH 凭据作为 RDP 口令）
+  Microsoft Windows Server 2025 Datacenter
+  sc.exe queryex TermService: STATE : 4 RUNNING; PID : 1524
+  Win32_TSGeneralSetting(RDP-Tcp).UserAuthenticationRequired = 1
+  独立客户端 X.224 Connection Confirm: 030000130ed00000123400022f080002000000
+  selectedProtocol=2 (PROTOCOL_HYBRID); TLSv1.3 TLS_AES_256_GCM_SHA384
+  叶证书 DER 的 SHA-256 与 Windows RDP-Tcp 实际绑定证书一致，也与 App 显示一致。
+
+E3 · 同源码 x86_64 对照包、Android 实际连接
+  com.ywr.farport.rdpqa, versionCode=162, primaryCpuAbi=x86_64
+  06:45:09.017 D nativeloader: Load …/lib/x86_64/libwaypoint-rdp.so …: ok
+  06:45:26.780 W com.freerdp.crypto: [verify_cb]: Certificate verification failure 'self-signed certificate (18)' at stack position 0
+  此时 Windows netstat -ano | findstr :3389:
+    TCP  127.0.0.1:3389   127.0.0.1:64032  ESTABLISHED  1524
+    TCP  127.0.0.1:64032  127.0.0.1:3389   ESTABLISHED  16836
+  Get-Process -Id 1524: svchost
+  06:46:44.195 E com.freerdp.core: [nla_recv_pdu]: ERRCONNECT_LOGON_FAILURE [0x00020014]
+  06:46:44.195 E com.freerdp.core.rdp: CONNECTION_STATE_NLA status STATE_RUN_FAILED [-1]
+  Windows Security Event (按账号、回环来源、试验时间筛选):
+    UTC=2026-12-17T06:46:44 event=4625 target=Administrator type=3 status=0xc000006d substatus=0xc000006a auth=NTLM
+  失败后 netstat: 3389 仍 LISTENING，无上面的 ESTABLISHED；前后 query user 都仅有同一原有 console，会话 ID 1。
+
+E4 · Android 构建与清理
+  :app:assembleRelease --offline: BUILD SUCCESSFUL in 15s; 548 actionable tasks
+  assembleRelease --offline (还原标准构建): BUILD SUCCESSFUL in 3s
+  test --offline --rerun-tasks: BUILD SUCCESSFUL in 45s; 314 actionable tasks: 314 executed
+  ^w: 行数：三个日志均为 0；XML 计数：tests=1251 skipped=20 failures=0 errors=0。
+  最终签名分支 APK 7,526,550 B；aapt2: com.ywr.farport 1.6.2 (162), native-code: 'arm64-v8a'。
+  正式包与分支包 apksigner verify 成功，同一签名证书 SHA-256：711842711d398bc465bc010ece690b59fc59721b8aba699f29410444d2e60504。
+  adb reverse --list: 本轮前后为空；ss 检查开发机本轮监听已消失。
+  pm list packages: 仅 com.ywr.farport，无 .rdpqa；设备 Downloads 无 QA 组件包；正式包密钥页无本轮隧道 key，主机库无临时 RDP 条目。
