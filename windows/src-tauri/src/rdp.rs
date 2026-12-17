@@ -280,7 +280,8 @@ impl Desktops {
         ids.sort_unstable();
         ids
     }
-    pub fn count(&self) -> usize { self.map.lock().unwrap().len() }
+    #[cfg(test)]
+    fn count(&self) -> usize { self.map.lock().unwrap().len() }
     pub fn host_of(&self, id: u32) -> Result<String, Failure> { Ok(self.entry(id)?.host_id.clone()) }
     /// 某台主机的全部会话（删除主机时关闭它们）。
     pub fn of_host(&self, host_id: &str) -> Vec<u32> { self.map.lock().unwrap().iter().filter(|(_, entry)| entry.host_id == host_id).map(|(id, _)| *id).collect() }

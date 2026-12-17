@@ -185,7 +185,10 @@ export class Desktop {
   private visible = false;
   private disposed = false;
   private mode: "fit" | "actual" = "fit";
-  private placement: Placement = { x: 0, y: 0, width: 0, height: 0 };
+  private get placement(): Placement {
+    const { canvas, width, height } = this.screen;
+    return place(canvas.width, canvas.height, width, height, this.mode);
+  }
   private queue: InputRecord[] = [];
   private flushing = false;
   private scheduled = false;
@@ -251,14 +254,18 @@ export class Desktop {
     const login = this.login;
     if (!login || this.disposed) return;
     await this.closeSession();
+    if (this.disposed) return;
+    const generation = this.generation;
     const [width, height] = this.wanted();
     this.phase = "connecting"; this.status = null; this.resolutionStuck = false; this.requested = `${width}x${height}`;
     this.message(t("正在连接…"));
     this.callbacks.changed();
     try {
-      this.session = await invoke<number>("rdp_open", { request: { hostId: this.hostId, username: login.username, domain: login.domain, password: login.password, save: login.save, width, height, scale: this.scale(), nla: this.nla }, output: this.channel() });
-      void invoke("rdp_pause", { id: this.session, paused: !this.shown() });
-    } catch (error) { this.fail(failure(error)); }
+      const id = await invoke<number>("rdp_open", { request: { hostId: this.hostId, username: login.username, domain: login.domain, password: login.password, save: login.save, width, height, scale: this.scale(), nla: this.nla }, output: this.channel() });
+      if (generation !== this.generation) { await invoke("rdp_close", { id }); return; }
+      this.session = id;
+      void invoke("rdp_pause", { id, paused: !this.shown() });
+    } catch (error) { if (generation === this.generation) this.fail(failure(error)); }
   }
 
   /** 接手一个已有的会话（弹出到独立窗口，或从独立窗口收回）。 */
@@ -335,7 +342,8 @@ export class Desktop {
   /** 会话以失败结束：按失败的种类决定下一步。认证类的重新问密码，证书类的问用户，其余显示原因并给出能做的动作。 */
   private async failed(message: StateMessage) {
     const target = host(this.hostId), profile = this.profile, kind = message.failure?.kind ?? "";
-    this.session = null;
+    await this.closeSession();
+    if (this.disposed) return;
     if (!target || !profile) { this.fail(failureText(message), message.failure?.detail); return; }
     if ((kind === "certificateUnknown" || kind === "certificateChanged") && message.certificate) {
       this.message(t("等待确认服务器证书…"));
@@ -409,7 +417,6 @@ export class Desktop {
     if (rect.width < 2 || rect.height < 2) return;
     const [width, height] = [Math.round(rect.width * ratio), Math.round(rect.height * ratio)];
     if (this.screen.canvas.width !== width || this.screen.canvas.height !== height) { this.screen.canvas.width = width; this.screen.canvas.height = height; }
-    this.placement = place(width, height, this.screen.width, this.screen.height, this.mode);
     this.screen.draw(this.placement);
     // 窗口大小变了：请远端跟着改分辨率。防抖和失败回滚在后端。
     if (this.session !== null && this.connected && this.profile?.dynamicResolution !== false && this.shown()) {
