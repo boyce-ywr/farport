@@ -1,0 +1,5 @@
+[
+  {
+    "eval": "(() => { const desktop = [...document.querySelectorAll('.desktop')].find(el => el.getClientRects().length); if (!desktop) throw Error('没有可见的桌面标签'); const { phase, frames, width, height, placement, canvas } = desktop.probe.stats(); if (phase !== 'connected' || !frames || !width || !height || !placement.width || !placement.height) throw Error(JSON.stringify({ phase, frames, width, height, placement, canvas })); return { frames, width, height, placement, canvas }; })()"
+  }
+]

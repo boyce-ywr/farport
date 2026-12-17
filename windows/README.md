@@ -1,11 +1,12 @@
 # 栖远 Farport · Windows 版
 
-Windows 版是独立实现：Tauri 2（Rust 后端 + WebView2 界面）、xterm.js 终端，SSH 与 SFTP 调用系统自带的 OpenSSH（`C:\Windows\System32\OpenSSH\ssh.exe`）。它与 Mac 版（Swift）不共享代码，只共享主机配置格式和中英文词条（`Sources/WorkbenchCore/Resources/en.json`）。新功能需要在两端分别实现。
+Windows 版使用 Tauri 2（Rust 后端 + WebView2 界面）、xterm.js 终端，SSH 与 SFTP 调用系统自带的 OpenSSH（`C:\Windows\System32\OpenSSH\ssh.exe`）。与 Mac 版共用主机配置格式和中英文词条（`Sources/WorkbenchCore/Resources/en.json`）。内嵌远程桌面使用仓库里的 [RDP 核心](../rdp-core/README.md)，Mac 版目前只保留配置字段，尚未接入 RDP 界面。
 
 ## 当前范围
 
 - 主机管理：添加、编辑、删除、排序、搜索、测试连接；`hosts.json` 与 Mac 版格式相同，可在设置中导入导出（不含密码和私钥）。
 - 终端：标签、左右/上下分屏；本机 PowerShell、CMD 和已安装的 WSL 发行版；SSH 主机。
+- [远程桌面（RDP）](../docs/usage.md#远程桌面rdpwindows-版)：在终端页打开桌面标签，默认直连 3389。需要 WebGL2。支持键鼠、缩放、发送系统组合键；暂不支持 RDP 剪贴板和音频。
 - 会话页：SSH 主机上的 tmux、Zellij（≥0.44）、herdr（≥0.9），列出会话与窗格，新建、重命名、结束、进入。选中“本机终端”时管理此电脑上的 herdr 会话（在 PATH 和 `%LOCALAPPDATA%\Programs\Herdr\bin` 中查找 `herdr.exe`）；Windows 原生没有 tmux 与 Zellij。
 - Agent 页：读取 SSH 主机上 Claude Code、Codex、Pi 的全部会话记录（名称、目录、ID、最后活跃时间，不读聊天正文），可搜索；在新标签恢复指定会话、在指定目录新建会话、打开工具自带的会话选择器、在指定目录开终端。恢复前在目标机复核记录未变。正在运行的会话排在前面；工具没有登记会话 ID 的进程按工作目录推断并标注“推断”。需要目标机有 python3。扫描脚本与 Mac 版共用。
 - 文件页：左右两个分栏，各自可选“此电脑”或任一主机；新建文件夹、重命名、删除、双向及跨主机传输；可把选中的项目拖到另一分栏，或拖到任一文件夹上放进该文件夹。
@@ -36,7 +37,8 @@ Windows 版是独立实现：Tauri 2（Rust 后端 + WebView2 界面）、xterm.
 | 内容 | 位置 |
 |---|---|
 | 主机配置、服务模板、传输记录、known_hosts | `%APPDATA%\Farport`（可用环境变量 `FARPORT_DATA_DIR` 改到别处） |
-| 保存的密码与密钥口令 | Windows 凭据管理器，目标名 `Farport:<主机 ID>:password` / `:passphrase` |
+| RDP 证书指纹 | 数据目录的 `rdp_known_hosts.json`，按桌面地址和端口记录，与 SSH 的 `known_hosts` 分开 |
+| 保存的密码与密钥口令 | Windows 凭据管理器，目标名 `Farport:<主机 ID>:password` / `:passphrase` / `:rdp` |
 | 界面偏好（语言、默认 Shell） | `%LOCALAPPDATA%\local.farport.windows`（WebView2 数据） |
 
 ## 认证
@@ -69,7 +71,7 @@ Windows 版是独立实现：Tauri 2（Rust 后端 + WebView2 界面）、xterm.
 
 ## 构建与发布
 
-构建必须在 Windows 上进行，需要 Node.js、Rust（MSVC 工具链）和 VS Build Tools（“使用 C++ 的桌面开发”）。
+构建必须在 Windows 上进行，需要 Node.js（运行前端测试需 22.18 以上）、Rust 1.94 以上（MSVC 工具链）和 VS Build Tools（“使用 C++ 的桌面开发”）。保留仓库根目录的 `rdp-core`，不能只复制 `windows` 子目录。
 
 ```powershell
 cd windows
@@ -99,6 +101,8 @@ gh release upload windows-latest --repo boyce-ywr/farport --clobber latest.json 
 
 `scripts/cdp.mjs` 通过 WebView2 调试端口驱动界面（输入、读取终端文字、截图）。仅当启动时设置了环境变量 `FARPORT_CDP_PORT` 才会打开该端口，且只监听本机回环地址；正常使用不会开启。设置 `FARPORT_NO_BROWSER` 时，服务模板只建立通道、不打开浏览器（避免验收时在桌面弹窗）。
 
+RDP 回归：在 `windows` 目录运行 `npm test`。用测试账号登录桌面后，不调整窗口、不切换缩放，运行 `node scripts/cdp.mjs tests/rdp-first-frame.json`，检查收到帧时显示区域不为零；再看画面、试键鼠。凭据管理器测试要在 Windows 交互登录的会话里跑；经 SSH 公钥登录时可能跳过。SSH 通道测试需要先把 `scripts/loopback-ssh.rs` 编译为程序，并把绝对路径设到 `FARPORT_TEST_SSH`，它模拟转发，不验证实际跳板。
+
 Rust 单元测试：`cd windows\src-tauri && cargo test --lib`（需要先有 `..\dist` 和图标，即至少执行过一次 `npm run build` 与 `npx tauri icon`）。附件另有一项真机测试 `live_host_attachments`，默认跳过，设置下列环境变量后才运行；它会在目标机器的临时目录创建并删除 `.farport-attachments-<UUID>`：
 
 ```powershell
@@ -107,6 +111,6 @@ $env:FARPORT_ATTACH_LIVE_HOST = '<hosts.json 里的主机 ID>'
 cargo test --lib live_host -- --nocapture
 ```
 
-没有 Windows SSH 主机可连时，可以把本机当作目标：`rustc windows\scripts\loopback-ssh.rs -o loopback-ssh.exe`，再设置 `FARPORT_TEST_SSH=<loopback-ssh.exe 的路径>`。这个替身不联网，把远端命令交给本机的 `cmd /c`（或 `FARPORT_LOOPBACK_SHELL=powershell` 时的 `powershell -c`）和系统自带的 `sftp-server.exe` 执行，只在测试构建里生效。经 SSH 登录到 Windows 上跑这些测试时要分配终端（`ssh -tt`），否则子进程 `ssh.exe` 的管道读写会卡住。
+没有 Windows SSH 主机可连时，可以把本机当作目标：`rustc windows\scripts\loopback-ssh.rs -o loopback-ssh.exe`，再设置 `FARPORT_TEST_SSH=<loopback-ssh.exe 的路径>`。这个替身把远端命令交给本机的 `cmd /c`（或 `FARPORT_LOOPBACK_SHELL=powershell` 时的 `powershell -c`）和系统自带的 `sftp-server.exe` 执行，`-W` 则直接建立到指定地址的 TCP 连接，只在测试构建里生效。经 SSH 登录到 Windows 上跑这些测试时要分配终端（`ssh -tt`），否则子进程 `ssh.exe` 的管道读写会卡住。
 
 各版本的验收范围与未验证项见 `docs/releases/windows-<版本>.md`。
