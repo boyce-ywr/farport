@@ -73,13 +73,13 @@ This README describes the main branch. Check each release's notes for the featur
 
 **Update from 0.1.8 build 9**: the current version includes the preview shutdown crash fix.
 
-Download the stable version from [GitHub Releases](https://github.com/boyce-ywr/farport/releases/latest). **The current stable version is 0.1.18 (build 24)**, choosing or creating a tmux workspace based on live sessions, fixing copying after mouse release and accelerating Docker image attachment insertion. See the [release notes (Chinese)](docs/releases/0.1.18.md) for validation coverage, signing and installation limitations.
+Download the stable version from [GitHub Releases](https://github.com/boyce-ywr/farport/releases/latest). **The current stable version is 0.1.33 (build 39)**, which adds an embedded Windows Remote Desktop (RDP) client in desktop tabs (NLA sign-in, certificate fingerprint confirmation, passwords in the Keychain, optional SSH or jump-host forwarding), fixes attachments to Windows OpenSSH hosts, and routes herdr copies through Farport to the Mac clipboard. See the [release notes (Chinese)](docs/releases/0.1.33.md) for validation coverage, signing and installation limitations.
 
 | Mac | Download |
 | --- | --- |
-| Apple Silicon, including M-series chips | [Apple Silicon](https://github.com/boyce-ywr/farport/releases/download/v0.1.18/Farport-0.1.18-arm64.dmg) |
-| Intel | [Intel](https://github.com/boyce-ywr/farport/releases/download/v0.1.18/Farport-0.1.18-x86_64.dmg) |
-| Unsure, or need both architectures | [Universal](https://github.com/boyce-ywr/farport/releases/download/v0.1.18/Farport-0.1.18-universal.dmg) |
+| Apple Silicon, including M-series chips | [Apple Silicon](https://github.com/boyce-ywr/farport/releases/download/v0.1.33/Farport-0.1.33-arm64.dmg) |
+| Intel | [Intel](https://github.com/boyce-ywr/farport/releases/download/v0.1.33/Farport-0.1.33-x86_64.dmg) |
+| Unsure, or need both architectures | [Universal](https://github.com/boyce-ywr/farport/releases/download/v0.1.33/Farport-0.1.33-universal.dmg) |
 
 1. Open the DMG and drag **Farport.app** into **Applications**.
 2. Launch Farport from Applications. Save your work and quit the previous version before upgrading.
@@ -97,19 +97,19 @@ The Android version lives in [`android/`](android/README.md): SSH terminal, SFTP
 
 ### Windows
 
-The Windows client is a separate implementation (Tauri 2 + WebView2; SSH and SFTP use the OpenSSH that ships with Windows) with its own version numbers. **The current version is 0.1.11.**
+The Windows client is a separate implementation (Tauri 2 + WebView2; SSH and SFTP use the OpenSSH that ships with Windows) with its own version numbers. **The current version is 0.1.12.**
 
 | System | Download |
 | --- | --- |
-| Windows 10 / 11, x64 | [Farport_0.1.11_x64-setup.exe](https://github.com/boyce-ywr/farport/releases/download/win-v0.1.11/Farport_0.1.11_x64-setup.exe) |
+| Windows 10 / 11, x64 | [Farport_0.1.12_x64-setup.exe](https://github.com/boyce-ywr/farport/releases/download/win-v0.1.12/Farport_0.1.12_x64-setup.exe) |
 
 1. Run the installer. It installs per user into `%LOCALAPPDATA%\Farport` and needs no administrator rights. The WebView2 runtime is required (included with Windows 11).
-2. The installer has no code-signing certificate, so SmartScreen shows “unknown publisher” on first run. Check the SHA-256 list in the [release](https://github.com/boyce-ywr/farport/releases/tag/win-v0.1.11) first.
+2. The installer has no code-signing certificate, so SmartScreen shows “unknown publisher” on first run. Check the SHA-256 list in the [release](https://github.com/boyce-ywr/farport/releases/tag/win-v0.1.12) first.
 3. Later updates install from inside the app: it checks on launch or from Settings, then verifies the download against a built-in public key before installing.
 
-Available pages: terminal (tabs, splits, multiple windows, input editor, attachments), sessions (tmux / Zellij / herdr), agent sessions, files with preview and editing, transfers, tunnels and service templates, and host monitoring. The interface is available in Chinese and English. `hosts.json` uses the same format as the Mac app and can be imported and exported between the two (without passwords or private keys); passwords are stored in Windows Credential Manager.
+Available pages: terminal (tabs, splits, multiple windows, input editor, attachments), sessions (tmux / Zellij / herdr), agent sessions, files with preview and editing, transfers, tunnels and service templates, host monitoring, and embedded Remote Desktop (RDP, with clipboard and audio). The interface is available in Chinese and English. `hosts.json` uses the same format as the Mac app and can be imported and exported between the two (without passwords or private keys); passwords are stored in Windows Credential Manager.
 
-It still trails the Mac app: tmux inside local WSL, attachments for local Docker containers, inline terminal images, and remote desktop are not available yet, and some features are implemented but not yet tested. See [windows/ALIGNMENT.md](windows/ALIGNMENT.md) for item-by-item status and [windows/README.md](windows/README.md) for shortcuts, data locations, and authentication (both in Chinese). The Windows client has been validated on a single Windows Server 2025 machine.
+It still trails the Mac app: tmux inside local WSL, attachments for local Docker containers, and inline terminal images are not available yet, and some features are implemented but not yet tested. See [windows/ALIGNMENT.md](windows/ALIGNMENT.md) for item-by-item status and [windows/README.md](windows/README.md) for shortcuts, data locations, and authentication (both in Chinese). The Windows client has been validated on a single Windows Server 2025 machine.
 
 ## Get started
 
