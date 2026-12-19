@@ -54,6 +54,8 @@ pub enum InputSeen {
     /// 鼠标键。`button` 是服务端枚举的调试名（`Left`、`Right`、`Middle`…）。
     MouseButton { x: u16, y: u16, button: String, pressed: bool },
     VerticalScroll { value: i16 },
+    HorizontalScroll { value: i16 },
+    UnicodePressed(u16),
     Other,
 }
 
@@ -62,6 +64,7 @@ impl RdpServerInputHandler for Input {
         let seen = match event {
             KeyboardEvent::Pressed { code, extended, .. } => InputSeen::KeyPressed { code, extended },
             KeyboardEvent::Released { code, extended, .. } => InputSeen::KeyReleased { code, extended },
+            KeyboardEvent::UnicodePressed(value) => InputSeen::UnicodePressed(value),
             _ => InputSeen::Other,
         };
         let _ = self.0.send(seen);
@@ -72,6 +75,7 @@ impl RdpServerInputHandler for Input {
             MouseEvent::Move { x, y } => InputSeen::MouseMove { x, y },
             MouseEvent::Button { x, y, button, pressed } => InputSeen::MouseButton { x, y, button: format!("{button:?}"), pressed },
             MouseEvent::VerticalScroll { value } => InputSeen::VerticalScroll { value },
+            MouseEvent::HorizontalScroll { value } => InputSeen::HorizontalScroll { value },
             _ => InputSeen::Other,
         };
         let _ = self.0.send(seen);

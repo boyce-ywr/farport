@@ -10,6 +10,9 @@ const defaults = {
   confirmMultilinePaste: true,
   terminalClipboardWritePolicy: "ask" as "ask" | "allow" | "deny",
   terminalClipboardReadAllowed: false,
+  desktopClipboard: "auto" as "auto" | "ask" | "off",
+  desktopAudio: "local" as "local" | "remote" | "off",
+  desktopLatency: "100",
   showHiddenFiles: false,
   /** 文件区（右侧分栏）跟随聚焦终端报告的当前目录（需要 Shell 发出 OSC 7）。 */
   followTerminalDirectory: false,

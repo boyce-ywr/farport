@@ -9,7 +9,8 @@ Farport 内嵌 RDP 的共享核心。Windows 版（`windows/src-tauri`）用路�
 | 路径 | 作用 |
 | --- | --- |
 | `src/engine.rs` | 引擎接口 `RdpEngine`。上层只认这里的类型，将来换引擎只换实现 |
-| `src/ironrdp_engine.rs` | IronRDP 的实现。IronRDP 的类型只出现在这个文件里 |
+| `src/ironrdp_engine.rs` | IronRDP 的实现和通道协商。Windows 版启用原生声音输出，构建 Opus 时需要 CMake |
+| `src/channels.rs`、`src/win_clipboard.rs` | 声音模式、缓冲范围、文本格式校验；Windows 上用独立 STA 消息线程处理延迟渲染和 OLE 文件流，授权只传方向和编号 |
 | `src/session.rs` | 一个会话：连接、断线重连（退避）、画面节拍、分辨率防抖与回滚、统计、连接记录 |
 | `src/frame.rs` | 帧缓冲、脏矩形合并、画面出口 `FrameSink`、二进制帧包与光标包的格式 |
 | `src/transport.rs` | 连接路径。经 SSH 通道时用回环桥：`127.0.0.1` 随机端口 → 通道子进程（`ssh -W`） |

@@ -1,4 +1,4 @@
-//! [`RdpEngine`] 的 IronRDP 0.18.0 实现。IronRDP 的类型只出现在这个文件里。
+//! [`RdpEngine`] 的 IronRDP 0.18.0 实现。
 //!
 //! 用的是上游的高层客户端 `ironrdp_client::RdpClient`：EGFX、H.264、动态分辨率这些通道的接线都在
 //! 它里面，自己重接一遍代价很大。它只认地址、不收现成的字节流，所以经 SSH 通道时由
@@ -55,11 +55,21 @@ impl RdpEngine for IronRdpEngine {
         let (output_tx, output_rx) = output_channel(64);
         let client = RdpClient::new(config, output_tx).with_desktop_updates();
         let sender = client.input_sender();
+        #[cfg(windows)]
+        let (client, clipboard) = match crate::win_clipboard::attach(client, request.channels.clipboard) {
+            Ok(pair) => pair,
+            Err(detail) => {
+                let _ = events_tx.try_send(EngineEvent::Ended(Some(Failure::new(FailureKind::Protocol, detail))));
+                return EngineConnection { events: events_rx, input: Arc::new(ClosedInput) };
+            }
+        };
         let input = Arc::new(Input { sender: sender.clone(), keys: Mutex::new(Database::new()) });
 
         let timeout = request.connect_timeout;
         let failed_to_start = events_tx.clone();
         let spawned = std::thread::Builder::new().name("farport-rdp-engine".to_owned()).spawn(move || {
+            #[cfg(windows)]
+            let _clipboard = clipboard;
             let Ok(runtime) = tokio::runtime::Builder::new_current_thread().enable_all().build() else {
                 let _ = events_tx.try_send(EngineEvent::Ended(Some(Failure::new(FailureKind::Protocol, "tokio runtime"))));
                 return;
@@ -103,6 +113,21 @@ fn build_config(request: &EngineRequest) -> Result<ironrdp::client::config::Conf
             MajorPlatformType::UNIX
         })
         .with_certificate_validation_callback(Arc::new(move |der: &[u8], _endpoint: &str, _reason: &str| certificate(der)));
+    #[cfg(windows)]
+    {
+        use crate::channels::Audio;
+        use ironrdp::client::config::ClipboardType;
+        use ironrdp_cfg::AudioMode;
+        builder = builder
+            .with_clipboard(if request.channels.clipboard.is_some() { ClipboardType::Enable } else { ClipboardType::Disable })
+            .with_audio_capture(false)
+            .with_audio_mode(match request.channels.audio {
+                Audio::Local => AudioMode::RedirectToClient,
+                Audio::Remote => AudioMode::PlayOnServer,
+                Audio::Off => AudioMode::Disabled,
+            })
+            .with_audio_latency(request.channels.latency());
+    }
     if let Some(domain) = request.credentials.domain.as_deref().filter(|domain| !domain.is_empty()) {
         builder = builder.with_domain(domain);
     }

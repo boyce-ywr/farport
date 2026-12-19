@@ -7,6 +7,8 @@
 //! 状态、统计这类每秒至多几条的控制消息用 JSON。
 use crate::store::{self, Failure, Host};
 use farport_rdp_core::cert::{self, CertificateInfo, KnownCertificate, KnownHosts};
+use farport_rdp_core::channels::{Audio, Clipboard};
+use farport_rdp_core::LoopbackBridge;
 use farport_rdp_core::frame::{encode_frame_packet, encode_pointer_packet};
 use farport_rdp_core::wire::{self, ShellMessage};
 use farport_rdp_core::{Credentials, FailureKind, Frame, FrameSink, IronRdpEngine, LifecycleEntry, RdpEngine, Route, Session, SessionConfig, SessionEvent, SessionObserver, SessionState, TunnelCommand};
@@ -17,6 +19,8 @@ use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 use tauri::ipc::{Channel, InvokeResponseBody};
+
+mod keyboard;
 
 /// 原始包的最小长度：不足这个长度的会被 Tauri 转成 JSON 数组。
 const RAW_MINIMUM: usize = 1024;
@@ -67,6 +71,8 @@ pub fn trust(host: &Host, certificate: &CertificateInfo) -> Result<(), Failure> 
 #[derive(Clone, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Open {
+    #[serde(default)]
+    pub defaults: Defaults,
     pub host_id: String,
     pub username: String,
     #[serde(default)]
@@ -86,6 +92,23 @@ pub struct Open {
     pub nla: bool,
 }
 fn yes() -> bool { true }
+
+#[derive(Clone, Default, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Defaults {
+    clipboard: String,
+    audio: String,
+    latency_ms: Option<u16>,
+}
+
+impl Defaults {
+    fn resolve(mut self, host: &Host) -> Self {
+        for (field, value, choices) in [("desktopClipboard", &mut self.clipboard, ["auto", "ask", "off"]), ("desktopAudio", &mut self.audio, ["local", "remote", "off"])] {
+            if let Some(setting) = host.extra.get(field).and_then(|item| item.as_str()).filter(|setting| choices.contains(setting)) { *value = setting.to_owned(); }
+        }
+        self
+    }
+}
 
 /// 帧的流量控制：发出去几帧、界面回执到第几帧。
 #[derive(Default)]
@@ -157,6 +180,8 @@ impl SessionObserver for Reporter {
 }
 
 struct Entry {
+    shortcuts: Mutex<Option<keyboard::Hook>>,
+    clipboard: Option<Clipboard>,
     session: Session,
     output: Output,
     flow: Arc<Flow>,
@@ -169,6 +194,7 @@ struct Entry {
 #[derive(Default)]
 pub struct Desktops {
     next: AtomicU32,
+    active: Mutex<Option<u32>>,
     map: Mutex<HashMap<u32, Arc<Entry>>>,
 }
 
@@ -206,14 +232,23 @@ impl Desktops {
         config.nla = request.nla;
         config.pinned_certificate = known_hosts(&data_dir).lookup(&cert::target_key(&desktop.address, desktop.port))?.map(|known| known.sha256);
         if desktop.route != "direct" { config.route = Route::Tunnel(tunnel(host, &desktop.route, &desktop.address, desktop.port)?); }
-        adjust(&mut config);
-
         let output: Output = Arc::new(Mutex::new(output));
+        let options = request.defaults.resolve(host);
+        config.channels.audio = match options.audio.as_str() { "local" => Audio::Local, "remote" => Audio::Remote, _ => Audio::Off };
+        config.channels.latency_ms = options.latency_ms;
+        let prompts = output.clone();
+        let clipboard = match options.clipboard.as_str() {
+            "auto" => Some(Clipboard::new(None)),
+            "ask" => Some(Clipboard::new(Some(Arc::new(move |token, inbound| send_json(&prompts, serde_json::json!({"type":"clipboard", "token":token, "inbound":inbound})))))),
+            _ => None,
+        };
+        config.channels.clipboard = clipboard.clone();
+        adjust(&mut config);
         let flow = Arc::new(Flow::default());
         let reporter = Reporter { output: output.clone(), target: config.target(), host_id: host.id.clone(), save: (request.save && !used_saved).then(|| (username, password)), used_saved };
         let session = Session::start(engine, config, Box::new(ChannelSink { output: output.clone(), flow: flow.clone() }), Box::new(reporter));
         let id = self.next.fetch_add(1, Ordering::Relaxed) + 1;
-        self.map.lock().unwrap().insert(id, Arc::new(Entry { session, output, flow, host_id: host.id.clone(), place: Mutex::new((window.to_string(), None)) }));
+        self.map.lock().unwrap().insert(id, Arc::new(Entry { session, output, flow, clipboard, shortcuts: Mutex::default(), host_id: host.id.clone(), place: Mutex::new((window.to_string(), None)) }));
         Ok(id)
     }
 
@@ -233,7 +268,32 @@ impl Desktops {
     }
     pub fn resize(&self, id: u32, width: u16, height: u16, scale: u32) -> Result<(), Failure> { self.entry(id)?.session.resize(width, height, if scale == 0 { 100 } else { scale }); Ok(()) }
     /// 后台标签暂停出帧；回到前台先来一次整帧。
-    pub fn pause(&self, id: u32, paused: bool) -> Result<(), Failure> { self.entry(id)?.session.set_paused(paused); Ok(()) }
+    pub fn pause(&self, id: u32, paused: bool) -> Result<(), Failure> {
+        self.entry(id)?.session.set_paused(paused);
+        if paused { self.focus(id, false)?; }
+        Ok(())
+    }
+    pub fn focus(&self, id: u32, focused: bool) -> Result<(), Failure> {
+        let entry = self.entry(id)?;
+        let mut active = self.active.lock().unwrap();
+        if focused && *active != Some(id) {
+            if let Some(previous) = active.and_then(|old| self.entry(old).ok()) {
+                previous.shortcuts.lock().unwrap().take();
+                if let Some(clipboard) = &previous.clipboard { clipboard.activate(false); }
+            }
+            *active = Some(id);
+            if let Some(clipboard) = &entry.clipboard { clipboard.activate(true); }
+        } else if !focused && *active == Some(id) {
+            *active = None;
+            entry.shortcuts.lock().unwrap().take();
+            if let Some(clipboard) = &entry.clipboard { clipboard.activate(false); }
+        }
+        Ok(())
+    }
+    pub fn answer(&self, id: u32, token: u32, allow: bool) -> Result<(), Failure> {
+        if let Some(clipboard) = &self.entry(id)?.clipboard { clipboard.answer(token, allow); }
+        Ok(())
+    }
     pub fn reconnect(&self, id: u32) -> Result<(), Failure> { self.entry(id)?.session.reconnect_now(); Ok(()) }
     pub fn lifecycle(&self, id: u32) -> Result<Vec<LifecycleEntry>, Failure> { Ok(self.entry(id)?.session.lifecycle()) }
 
@@ -246,6 +306,7 @@ impl Desktops {
         {
             let mut place = entry.place.lock().unwrap();
             if place.0 != window {
+                entry.shortcuts.lock().unwrap().take();
                 // 记下从哪个窗口来的；回到来处时清掉。
                 let home = if place.1.as_deref() == Some(window) { None } else { place.1.clone().or_else(|| Some(place.0.clone())) };
                 *place = (window.to_string(), home);
@@ -260,6 +321,7 @@ impl Desktops {
 
     /// 关闭会话。等会话线程结束：返回后回环端口已关、通道子进程已结束。
     pub fn close(&self, id: u32) {
+        let _ = self.focus(id, false);
         let entry = self.map.lock().unwrap().remove(&id);
         if let Some(entry) = entry { entry.session.close(); }
     }
@@ -287,18 +349,46 @@ impl Desktops {
     pub fn of_host(&self, host_id: &str) -> Vec<u32> { self.map.lock().unwrap().iter().filter(|(_, entry)| entry.host_id == host_id).map(|(id, _)| *id).collect() }
 }
 
-/// “用系统远程桌面打开”：写一份不含密码的 .rdp，交给 mstsc.exe。只支持直连；经 SSH 通道的要先在隧道页建本地转发。
-pub fn system_client_file(host: &Host, data_dir: &std::path::Path) -> Result<PathBuf, Failure> {
+pub async fn system_client(host: Host, data_dir: PathBuf, defaults: Defaults) -> Result<(), Failure> {
+    host.validate()?;
     let desktop = host.desktop();
-    if desktop.route != "direct" { return Err("这台主机的桌面经 SSH 通道连接。请先在隧道页建立到桌面端口的本地转发，再用系统远程桌面连接 127.0.0.1 上的转发端口。".into()); }
+    let bridge = if desktop.route == "direct" { None } else {
+        let command = tunnel(&host, &desktop.route, &desktop.address, desktop.port)?;
+        Some(LoopbackBridge::start(command).await.map_err(|error| format!("无法建立本地转发：{error}"))?)
+    };
+    let path = system_client_file(&host, &data_dir, bridge.as_ref().map(LoopbackBridge::addr), defaults.resolve(&host))?;
+    let mut child = match std::process::Command::new("mstsc.exe").arg(&path).spawn() {
+        Ok(child) => child,
+        Err(error) => {
+            let _ = std::fs::remove_file(path);
+            return Err(format!("无法启动系统远程桌面：{error}"));
+        }
+    };
+    tauri::async_runtime::spawn(async move {
+        let _ = tauri::async_runtime::spawn_blocking(move || child.wait()).await;
+        if let Some(bridge) = bridge { bridge.close().await; }
+        let _ = std::fs::remove_file(path);
+    });
+    Ok(())
+}
+
+fn system_client_file(host: &Host, data_dir: &std::path::Path, bridge: Option<std::net::SocketAddr>, options: Defaults) -> Result<PathBuf, Failure> {
+    let desktop = host.desktop();
     let directory = data_dir.join("rdp");
     std::fs::create_dir_all(&directory).map_err(|e| format!("无法创建目录：{e}"))?;
     let address = if desktop.address.contains(':') { format!("[{}]", desktop.address) } else { desktop.address.clone() };
-    let mut lines = vec![format!("full address:s:{address}:{}", desktop.port), "prompt for credentials:i:1".to_string(), "authentication level:i:2".to_string(), "enablecredsspsupport:i:1".to_string()];
+    let endpoint = match (desktop.route.as_str(), bridge) {
+        ("direct", None) => format!("{address}:{}", desktop.port),
+        ("ssh" | "jump", Some(addr)) if addr.ip().is_loopback() => addr.to_string(),
+        _ => return Err("本地转发地址不正确。".into()),
+    };
+    let audio = match options.audio.as_str() { "local" => 0, "remote" => 1, _ => 2 };
+    let mut lines = vec![format!("full address:s:{endpoint}"), "prompt for credentials:i:1".to_string(), "authentication level:i:2".to_string(), "enablecredsspsupport:i:1".to_string(),
+        format!("redirectclipboard:i:{}", u8::from(options.clipboard == "auto")), format!("audiomode:i:{audio}"), "audiocapturemode:i:0".into(), "keyboardhook:i:0".into()];
     let clean = |value: &str| value.chars().filter(|c| !c.is_control()).collect::<String>();
     if !desktop.username.is_empty() { lines.push(format!("username:s:{}", clean(&desktop.username))); }
     if !desktop.domain.is_empty() { lines.push(format!("domain:s:{}", clean(&desktop.domain))); }
-    let path = directory.join(format!("{}.rdp", host.id.chars().filter(|c| c.is_ascii_alphanumeric() || *c == '-').collect::<String>()));
+    let path = directory.join(format!("{}.rdp", uuid::Uuid::new_v4().simple()));
     std::fs::write(&path, lines.join("\r\n") + "\r\n").map_err(|e| format!("无法写入 .rdp 文件：{e}"))?;
     Ok(path)
 }
@@ -341,7 +431,7 @@ mod tests {
     fn host(port: u16) -> Host {
         serde_json::from_value(serde_json::json!({ "id": format!("TEST-{}", uuid::Uuid::new_v4().simple()), "name": "靶机", "address": "127.0.0.1", "port": 22, "desktopPort": port, "desktopUsername": USER, "domain": DOMAIN })).unwrap()
     }
-    fn open(password: Option<&str>) -> Open { Open { host_id: String::new(), username: USER.into(), domain: DOMAIN.into(), password: password.map(str::to_string), save: false, width: WIDTH, height: HEIGHT, scale: 100, nla: true } }
+    fn open(password: Option<&str>) -> Open { Open { defaults: Defaults::default(), host_id: String::new(), username: USER.into(), domain: DOMAIN.into(), password: password.map(str::to_string), save: false, width: WIDTH, height: HEIGHT, scale: 100, nla: true } }
     fn record(kind: u8, flags: u8, a: u16, b: u16) -> [u8; 8] { let (a, b) = (a.to_le_bytes(), b.to_le_bytes()); [kind, flags, a[0], a[1], b[0], b[1], 0, 0] }
     fn batch(id: u32, records: &[[u8; 8]]) -> Vec<u8> { [id.to_le_bytes().to_vec(), records.concat()].concat() }
     /// 帧包头：（序号、是否整帧、矩形数、帧缓冲宽、高）。
@@ -405,6 +495,9 @@ mod tests {
         assert_eq!(running.next_input(STEP, |seen| matches!(seen, InputSeen::KeyPressed { .. })), Some(InputSeen::KeyPressed { code: 0x1e, extended: false }));
         assert_eq!(running.next_input(STEP, |seen| matches!(seen, InputSeen::MouseButton { .. })), Some(InputSeen::MouseButton { x: 321, y: 123, button: "Left".into(), pressed: true }));
         assert_eq!(running.next_input(STEP, |seen| matches!(seen, InputSeen::VerticalScroll { .. })), Some(InputSeen::VerticalScroll { value: -120 }));
+        desktops.input(&batch(id, &[record(4, 1, 120, 0), record(6, 1, 0x4e2d, 0), record(6, 0, 0x4e2d, 0)])).unwrap();
+        assert_eq!(running.next_input(STEP, |seen| matches!(seen, InputSeen::HorizontalScroll { .. })), Some(InputSeen::HorizontalScroll { value: 120 }));
+        assert_eq!(running.next_input(STEP, |seen| matches!(seen, InputSeen::UnicodePressed(_))), Some(InputSeen::UnicodePressed(0x4e2d)));
         assert!(desktops.input(&batch(id, &[[9, 0, 0, 0, 0, 0, 0, 0]])).is_err(), "不认识的记录整批拒绝");
         assert!(desktops.input(&[1, 2]).is_err());
         assert!(desktops.input(&batch(id + 100, &[])).unwrap_err().contains("已关闭"));
@@ -559,17 +652,35 @@ mod tests {
     }
 
     #[test]
+    fn host_policy_overrides_defaults_without_replacing_unknown_fields() {
+        let mut host = host(3389);
+        let defaults = Defaults { clipboard: "ask".into(), audio: "remote".into(), latency_ms: Some(160) };
+        host.extra.insert("desktopClipboard".into(), "off".into());
+        host.extra.insert("desktopAudio".into(), "future".into());
+        let resolved = defaults.resolve(&host);
+        assert_eq!((resolved.clipboard.as_str(), resolved.audio.as_str(), resolved.latency_ms), ("off", "remote", Some(160)));
+        assert_eq!(host.extra["desktopAudio"], "future");
+    }
+
+    #[test]
     fn the_system_client_file_carries_the_target_but_never_a_password() {
         let directory = data_dir();
         let mut host = host(3390);
         host.extra.insert("desktopAddress".into(), "desk.example".into());
-        let path = system_client_file(&host, &directory).unwrap();
+        let path = system_client_file(&host, &directory, None, Defaults::default()).unwrap();
         let text = std::fs::read_to_string(&path).unwrap();
         assert!(text.contains("full address:s:desk.example:3390\r\n") && text.contains(&format!("username:s:{USER}\r\n")) && text.contains(&format!("domain:s:{DOMAIN}\r\n")), "{text}");
         assert!(!text.to_lowercase().contains("password"), "{text}");
         assert!(path.starts_with(&directory) && path.extension().is_some_and(|extension| extension == "rdp"));
         host.extra.insert("desktopRoute".into(), "ssh".into());
-        assert!(system_client_file(&host, &directory).unwrap_err().contains("本地转发"));
+        assert!(system_client_file(&host, &directory, None, Defaults::default()).unwrap_err().contains("本地转发"));
+        host.extra.insert("desktopClipboard".into(), "ask".into());
+        host.extra.insert("desktopAudio".into(), "remote".into());
+        let defaults = Defaults { clipboard: "auto".into(), audio: "local".into(), latency_ms: None };
+        let path = system_client_file(&host, &directory, Some("127.0.0.1:23456".parse().unwrap()), defaults.resolve(&host)).unwrap();
+        let text = std::fs::read_to_string(path).unwrap();
+        assert!(text.contains("full address:s:127.0.0.1:23456\r\n") && !text.contains("desk.example"));
+        assert!(text.contains("redirectclipboard:i:0\r\n") && text.contains("audiomode:i:1\r\n"));
         let _ = std::fs::remove_dir_all(directory);
     }
 

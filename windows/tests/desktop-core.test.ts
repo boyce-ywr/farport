@@ -1,6 +1,7 @@
 // `npm test`：Node 自带的测试运行器直接跑 TypeScript（Node 22.18 以上）。不需要 Windows。
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { committedText, Wheel } from "../src/desktop-core.ts";
 import { ackRecord, buttonRecord, encodeBatch, formatFingerprint, formatRate, keyRecord, keySequences, moveRecord, parseFrame, parsePointer, place, releaseAllRecord, remoteSize, routeKey, scancodes, sequenceRecords, toRemote, wheelRecord, wheelUnits } from "../src/desktop-core.ts";
 
 const key = (code: string, modifiers: Partial<{ ctrl: boolean; alt: boolean; altGraph: boolean; meta: boolean }> = {}) => routeKey({ code, ctrl: false, alt: false, altGraph: false, meta: false, ...modifiers });
@@ -50,6 +51,23 @@ test("键盘策略：AltGr（表现为 Ctrl+Alt）不当成前缀组合键", () 
     assert.equal(routed.to, "remote", code);
   }
   assert.deepEqual(key("AltRight", { ctrl: true, alt: true, altGraph: true }), { to: "remote", scancode: 0x38, extended: true });
+});
+
+test("输入法：远端只发物理键，本地只发已提交的 Unicode 标量", () => {
+  assert.deepEqual(key("KeyN"), { to: "remote", scancode: 0x31, extended: false });
+  assert.deepEqual(sequenceRecords(keySequences.winSpace), [[1, 3, 91, 0], [1, 1, 57, 0], [1, 0, 57, 0], [1, 2, 91, 0]]);
+  assert.deepEqual(committedText("中😀\ud800"), [[6, 1, 0x4e2d, 0], [6, 0, 0x4e2d, 0], [6, 1, 0xf600, 1], [6, 0, 0xf600, 1]]);
+  assert.deepEqual(key("Tab", { alt: true }), { to: "local" });
+  assert.deepEqual(key("Delete", { ctrl: true, alt: true }), { to: "local" });
+});
+
+test("滚轮：小数累积、横向和 Shift 滚动向右、一次多格不被协议截断", () => {
+  const wheel = new Wheel();
+  assert.deepEqual(wheel.records(0, 0.5, 0, false), []);
+  assert.deepEqual(wheel.records(0, 0.5, 0, false), [wheelRecord(false, -1)]);
+  assert.deepEqual(wheel.records(3, 0, 1, false), [wheelRecord(true, 120)]);
+  assert.deepEqual(wheel.records(0, 3, 1, true), [wheelRecord(true, 120)]);
+  assert.deepEqual(wheel.records(0, 5, 2, false), [wheelRecord(false, -240), wheelRecord(false, -240), wheelRecord(false, -120)]);
 });
 
 test("输入记录：8 字节一条，小端，前面是会话号", () => {

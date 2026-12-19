@@ -37,7 +37,7 @@ export interface KeyInput { code: string; ctrl: boolean; alt: boolean; /** AltGr
 export type KeyRoute = { to: "remote"; scancode: number; extended: boolean } | { to: "action"; action: LocalAction } | { to: "local" };
 
 /**
- * 桌面有焦点时一个按键去哪里（键盘策略表，一期草稿）：
+ * 桌面有焦点时一个按键去哪里：
  *
  * | 按键 | 去向 |
  * | --- | --- |
@@ -45,8 +45,8 @@ export type KeyRoute = { to: "remote"; scancode: number; extended: boolean } | {
  * | Ctrl+Alt+F / Esc / W | 本地：全屏 / 释放键盘 / 关闭 |
  * | Ctrl+Alt+End | 本地动作：向远端发 Ctrl+Alt+Del（真正的 Ctrl+Alt+Del 被本机系统截走，到不了这里） |
  * | Ctrl+Alt+S、J、←、→、1–9 | 本地：Farport 已有的快捷键 |
- * | Win、Win 加其他键 | 本地（“捕获系统快捷键”要装低级键盘钩子，二期） |
- * | Alt+Tab、Alt+Esc、Ctrl+Alt+Del | 被本机系统截走；工具栏“发送按键”里可以发 |
+ * | Win、Alt+Tab、Alt+Esc | 默认本地，主动捕获时由原生层转发 |
+ * | Ctrl+Alt+Del | 始终本地；工具栏或 Ctrl+Alt+End 发给远端 |
  * | PrintScreen | 本地 |
  * | AltGr 组合 | 远端（左 Ctrl 加右 Alt 原样发过去，不当成前缀） |
  */
@@ -54,6 +54,7 @@ export function routeKey(key: KeyInput): KeyRoute {
   const prefix = key.ctrl && key.alt && !key.altGraph;
   if (prefix && prefixActions[key.code]) return { to: "action", action: prefixActions[key.code] };
   if (prefix && appShortcuts.has(key.code)) return { to: "local" };
+  if ((prefix && key.code === "Delete") || (key.alt && !key.ctrl && ["Tab", "Escape"].includes(key.code))) return { to: "local" };
   if (key.meta || key.code === "MetaLeft" || key.code === "MetaRight" || key.code === "PrintScreen") return { to: "local" };
   const entry = scancodes[key.code];
   return entry ? { to: "remote", scancode: entry[0], extended: entry[1] } : { to: "local" };
@@ -61,7 +62,7 @@ export function routeKey(key: KeyInput): KeyRoute {
 
 /** 工具栏“发送按键”里的组合：按顺序按下，再逆序松开。 */
 export const keySequences: Record<string, string[]> = {
-  ctrlAltDel: ["ControlLeft", "AltLeft", "Delete"], win: ["MetaLeft"], altTab: ["AltLeft", "Tab"], ctrlShiftEsc: ["ControlLeft", "ShiftLeft", "Escape"], altF4: ["AltLeft", "F4"], winR: ["MetaLeft", "KeyR"],
+  ctrlAltDel: ["ControlLeft", "AltLeft", "Delete"], win: ["MetaLeft"], altTab: ["AltLeft", "Tab"], ctrlShiftEsc: ["ControlLeft", "ShiftLeft", "Escape"], altF4: ["AltLeft", "F4"], winR: ["MetaLeft", "KeyR"], winSpace: ["MetaLeft", "Space"],
 };
 
 // ---- 发往后端的输入：每条记录 8 字节，前面是 4 字节会话号（格式见 rdp-core/src/wire.rs） ----
@@ -75,6 +76,15 @@ export const buttonRecord = (button: number, pressed: boolean): InputRecord => [
 export const wheelRecord = (horizontal: boolean, delta: number): InputRecord => [4, horizontal ? 1 : 0, Math.max(-32768, Math.min(32767, Math.round(delta))) & 0xffff, 0];
 export const releaseAllRecord = (): InputRecord => [5, 0, 0, 0];
 export const ackRecord = (sequence: number): InputRecord => [7, 0, sequence & 0xffff, (sequence >>> 16) & 0xffff];
+export function committedText(text: string): InputRecord[] {
+  const result: InputRecord[] = [];
+  for (const character of text) {
+    const value = character.codePointAt(0)!;
+    if (value >= 0xd800 && value <= 0xdfff) continue;
+    result.push([6, 1, value & 0xffff, value >>> 16], [6, 0, value & 0xffff, value >>> 16]);
+  }
+  return result;
+}
 /** 一个组合键的记录：依次按下，逆序松开。不认识的键位忽略。 */
 export function sequenceRecords(codes: string[]): InputRecord[] {
   const keys = codes.map((code) => scancodes[code]).filter((entry): entry is readonly [number, boolean] => entry !== undefined);
@@ -93,6 +103,26 @@ export function encodeBatch(session: number, records: InputRecord[]): Uint8Array
 
 /** 浏览器的滚轮增量换成 RDP 的滚动量（120 为一格）。`mode` 是 `WheelEvent.deltaMode`：0 像素（一格 100）、1 行（一格 3 行）、2 页。向下滚的增量为正，RDP 里向上为正。 */
 export function wheelUnits(delta: number, mode: number): number { return -delta * (mode === 1 ? 40 : mode === 2 ? 120 : 1.2); }
+
+export class Wheel {
+  private remainder = [0, 0];
+  records(x: number, y: number, mode: number, shift: boolean): InputRecord[] {
+    const result: InputRecord[] = [];
+    const sideways = shift && x === 0;
+    const deltas = [sideways ? 0 : wheelUnits(y, mode), -wheelUnits(sideways ? y : x, mode)];
+    deltas.forEach((delta, axis) => {
+      const total = this.remainder[axis] + delta;
+      let units = Math.max(-32768, Math.min(32767, Math.trunc(total)));
+      this.remainder[axis] = total - Math.trunc(total);
+      while (units !== 0) {
+        const part = Math.max(-240, Math.min(240, units));
+        result.push(wheelRecord(axis === 1, part));
+        units -= part;
+      }
+    });
+    return result;
+  }
+}
 
 // ---- 后端发来的二进制包（格式见 rdp-core/src/frame.rs） ----
 
