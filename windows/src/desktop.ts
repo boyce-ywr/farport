@@ -2,7 +2,8 @@
 // 会话本身在 Rust 一侧（src-tauri/src/rdp.rs → rdp-core）；这里和它之间：帧与光标是二进制包，键鼠与帧回执是二进制调用，状态与统计是 JSON。
 import { Channel, invoke } from "@tauri-apps/api/core";
 import { getCurrentWindow } from "@tauri-apps/api/window";
-import { ackRecord, buttonRecord, encodeBatch, formatFingerprint, formatRate, keyRecord, keySequences, moveRecord, parseFrame, parsePointer, place, releaseAllRecord, remoteSize, routeKey, sequenceRecords, toRemote, wheelRecord, wheelUnits, type FramePacket, type InputRecord, type LocalAction, type Placement } from "./desktop-core";
+import { ackRecord, buttonRecord, committedText, encodeBatch, formatFingerprint, formatRate, keyRecord, keySequences, moveRecord, parseFrame, parsePointer, place, releaseAllRecord, remoteSize, routeKey, sequenceRecords, toRemote, Wheel, type FramePacket, type InputRecord, type LocalAction, type Placement } from "./desktop-core";
+import { settings } from "./settings";
 import { failure, t } from "./i18n";
 import { host, saveHosts, state, type Host } from "./state";
 import { ask, dialog, h, menu, toast } from "./ui";
@@ -16,8 +17,20 @@ interface StateMessage {
   messageTemplate?: string; target?: string; asksForCredentials?: boolean;
 }
 interface StatusMessage { type: "status"; fps: number; updates: number; rttMs: number | null; rttLive: boolean; linkKbps: number | null; receivedKbps: number | null; sentKbps: number | null; width: number; height: number }
-type Message = StateMessage | StatusMessage | { type: "resizeRolledBack"; width: number; height: number };
+type Message = StateMessage | StatusMessage | { type: "resizeRolledBack"; width: number; height: number } | { type: "clipboard"; token: number; inbound: boolean } | { type: "shortcutUnavailable" };
 interface Login { username: string; domain: string; password: string | null; save: boolean }
+
+const channelDefaults = () => ({ clipboard: settings.desktopClipboard, audio: settings.desktopAudio, latencyMs: Number(settings.desktopLatency) });
+
+export async function systemClient(hostId: string) {
+  const target = host(hostId);
+  if (!target) return;
+  const notes = [];
+  if (target.desktopRoute === "jump" || target.desktopRoute === "ssh") notes.push(t("系统客户端连接本机转发端口，可能提示证书名称与 127.0.0.1 不符。请核对目标证书，并保持 Farport 运行。"));
+  if ((target.desktopClipboard ?? settings.desktopClipboard) === "ask") notes.push(t("系统客户端不能逐次询问，本次将关闭剪贴板。"));
+  if (notes.length && !await ask(t("用系统远程桌面打开"), notes.join(" "), t("打开"))) return;
+  try { await invoke("rdp_system_client", { hostId, defaults: channelDefaults() }); } catch (error) { toast(failure(error), "error"); }
+}
 
 export interface DesktopCallbacks {
   /** 标题或状态变了，重画标签栏与状态栏。 */
@@ -190,6 +203,11 @@ export class Desktop {
     return place(canvas.width, canvas.height, width, height, this.mode);
   }
   private queue: InputRecord[] = [];
+  private wheel = new Wheel();
+  private capture = false;
+  private windowFocus = () => { if (this.shown()) this.syncFocus(); };
+  private windowBlur = () => { if (this.visible) { this.syncFocus(false); this.releaseKeys(); } };
+  private prompt = h("div", { class: "desktop-consent" });
   private flushing = false;
   private scheduled = false;
   private pendingAck: number | null = null;
@@ -207,7 +225,7 @@ export class Desktop {
   constructor(readonly hostId: string, private callbacks: DesktopCallbacks, private popout = false) {
     this.screen = new Screen(() => { if (this.session !== null) void invoke("rdp_pause", { id: this.session, paused: false }).then(() => this.reattachOutput()); });
     this.overlay = h("div", { class: "desktop-overlay" });
-    this.stage = h("div", { class: "desktop-stage", tabindex: "0" }, this.screen.canvas, this.overlay);
+    this.stage = h("div", { class: "desktop-stage", tabindex: "0", inputmode: "none" }, this.screen.canvas, this.overlay, this.prompt);
     this.toolbar = h("div", { class: "desktop-toolbar" });
     this.element = h("div", { class: "desktop", dataset: { host: hostId } }, this.toolbar, this.stage);
     this.bind();
@@ -261,9 +279,10 @@ export class Desktop {
     this.message(t("正在连接…"));
     this.callbacks.changed();
     try {
-      const id = await invoke<number>("rdp_open", { request: { hostId: this.hostId, username: login.username, domain: login.domain, password: login.password, save: login.save, width, height, scale: this.scale(), nla: this.nla }, output: this.channel() });
+      const id = await invoke<number>("rdp_open", { request: { hostId: this.hostId, defaults: channelDefaults(), username: login.username, domain: login.domain, password: login.password, save: login.save, width, height, scale: this.scale(), nla: this.nla }, output: this.channel() });
       if (generation !== this.generation) { await invoke("rdp_close", { id }); return; }
       this.session = id;
+      this.syncFocus();
       void invoke("rdp_pause", { id, paused: !this.shown() });
     } catch (error) { if (generation === this.generation) this.fail(failure(error)); }
   }
@@ -272,7 +291,10 @@ export class Desktop {
   async adopt(session: number) {
     this.session = session;
     this.message(t("正在连接…"));
-    try { await this.reattachOutput(); } catch (error) { this.session = null; this.fail(failure(error)); }
+    try {
+      this.profile = await invoke<Profile>("rdp_profile", { hostId: this.hostId });
+      if (this.session === session) await this.reattachOutput();
+    } catch (error) { this.fail(failure(error)); }
   }
   private async reattachOutput() {
     if (this.session === null) return;
@@ -314,15 +336,30 @@ export class Desktop {
   }
 
   private control(message: Message) {
+    if (message.type === "shortcutUnavailable") {
+      this.capture = false; this.renderToolbar(); toast(t("无法捕获系统快捷键，请用工具栏发送。"), "error"); return;
+    }
+    if (message.type === "clipboard") {
+      const id = this.session;
+      if (!this.hasKeyboard || !this.shown() || id === null) return;
+      const answer = (allow: boolean) => {
+        this.prompt.replaceChildren();
+        void invoke("rdp_clipboard_answer", { id, token: message.token, allow }).catch(() => {});
+      };
+      this.prompt.replaceChildren(h("span", null, message.inbound ? t("允许远端替换本机剪贴板？") : t("允许远端读取这次复制的内容？")),
+        h("button", { onclick: () => answer(false) }, t("拒绝")), h("button", { class: "primary", onclick: () => answer(true) }, t("仅允许这次")));
+      return;
+    }
     if (message.type === "status") { this.status = message; this.callbacks.changed(); return; }
     if (message.type === "resizeRolledBack") {
       // 远端没有按窗口改分辨率：保持它现在的尺寸，画面照常等比缩放。
-      this.resolutionStuck = true; this.requested = `${message.width}x${message.height}`;
+      this.resolutionStuck = true;
       toast(t("远端没有改用新的分辨率，画面按 {0}×{1} 等比缩放显示。", message.width, message.height));
       this.callbacks.changed();
       return;
     }
     this.phase = message.state;
+    this.syncFocus();
     if (this.countdown !== null) { clearInterval(this.countdown); this.countdown = null; }
     if (message.state === "connecting") this.message((message.attempt ?? 1) > 1 ? t("正在重新连接（第 {0} 次）…", (message.attempt ?? 2) - 1) : t("正在连接…"));
     else if (message.state === "connected") {
@@ -380,7 +417,7 @@ export class Desktop {
   private fail(text: string, detail?: string) {
     this.phase = "failed";
     const buttons: HTMLElement[] = [this.retryButton()];
-    if (this.profile?.route === "direct") buttons.push(h("button", { dataset: { action: "system" }, onclick: () => void this.systemClient() }, t("用系统远程桌面打开")));
+    if (this.profile) buttons.push(h("button", { dataset: { action: "system" }, onclick: () => void systemClient(this.hostId) }, t("用系统远程桌面打开")));
     this.message(text, "error", buttons, detail);
     this.callbacks.changed();
   }
@@ -396,6 +433,8 @@ export class Desktop {
   }
 
   private async closeSession() {
+    this.syncFocus(false);
+    this.queue = [];
     const id = this.session;
     this.session = null;
     this.generation += 1;
@@ -419,7 +458,7 @@ export class Desktop {
     if (this.screen.canvas.width !== width || this.screen.canvas.height !== height) { this.screen.canvas.width = width; this.screen.canvas.height = height; }
     this.screen.draw(this.placement);
     // 窗口大小变了：请远端跟着改分辨率。防抖和失败回滚在后端。
-    if (this.session !== null && this.connected && this.profile?.dynamicResolution !== false && this.shown()) {
+    if (this.session !== null && this.connected && this.profile?.dynamicResolution && this.shown()) {
       const [wantedWidth, wantedHeight] = this.wanted(), key = `${wantedWidth}x${wantedHeight}`;
       if (key !== this.requested) { this.requested = key; this.resolutionStuck = false; void invoke("rdp_resize", { id: this.session, width: wantedWidth, height: wantedHeight, scale: this.scale() }); }
     }
@@ -429,6 +468,7 @@ export class Desktop {
   setVisible(visible: boolean) {
     if (this.visible === visible) return;
     this.visible = visible;
+    this.syncFocus();
     this.applyVisibility();
     if (visible) requestAnimationFrame(() => this.layout()); else this.releaseKeys();
   }
@@ -481,6 +521,10 @@ export class Desktop {
     void invoke("rdp_input", encodeBatch(this.session, records)).catch(() => {}).finally(() => { this.flushing = false; this.flush(); });
   }
   private releaseKeys() { if (this.session !== null && this.connected) { this.queue.push(releaseAllRecord()); this.flush(); } }
+  private syncFocus(focused = this.hasKeyboard && this.shown() && this.connected && document.hasFocus()) {
+    if (!focused) this.prompt.replaceChildren();
+    if (this.session !== null) void invoke("rdp_focus", { id: this.session, focused, capture: this.capture }).catch(() => {});
+  }
   /** 向远端发一个组合键（工具栏“发送按键”）。 */
   sendKeys(name: keyof typeof keySequences) { if (this.session !== null && this.connected) { this.queue.push(...sequenceRecords(keySequences[name])); this.flush(); this.focus(); } }
 
@@ -513,6 +557,8 @@ export class Desktop {
 
   private bind() {
     const canvas = this.screen.canvas;
+    window.addEventListener("focus", this.windowFocus);
+    window.addEventListener("blur", this.windowBlur);
     canvas.addEventListener("pointerdown", (event) => {
       this.focus();
       if (event.button > 4) return;
@@ -531,16 +577,15 @@ export class Desktop {
     canvas.addEventListener("wheel", (event) => {
       event.preventDefault(); event.stopPropagation();
       this.send(moveRecord(...this.position(event)), false);
-      if (event.deltaY !== 0) this.send(wheelRecord(event.shiftKey && event.deltaX === 0, wheelUnits(event.deltaY, event.deltaMode)), false);
-      if (event.deltaX !== 0) this.send(wheelRecord(true, -wheelUnits(event.deltaX, event.deltaMode)), false);
+      for (const record of this.wheel.records(event.deltaX, event.deltaY, event.deltaMode, event.shiftKey)) this.send(record, false);
     }, { passive: false });
     // 鼠标的后退、前进键不要让 WebView 自己去翻页。
     canvas.addEventListener("auxclick", (event) => event.preventDefault());
     canvas.addEventListener("contextmenu", (event) => { event.preventDefault(); event.stopPropagation(); });
     // 失去焦点时松开远端还按着的键，免得修饰键卡住。
-    this.stage.addEventListener("blur", () => this.releaseKeys());
-    this.stage.addEventListener("focus", () => this.element.classList.add("keyboard"));
-    this.stage.addEventListener("blur", () => this.element.classList.remove("keyboard"));
+    this.prompt.addEventListener("mousedown", (event) => event.preventDefault());
+    this.stage.addEventListener("focus", () => { this.element.classList.add("keyboard"); this.syncFocus(); });
+    this.stage.addEventListener("blur", () => { this.releaseKeys(); this.syncFocus(false); this.element.classList.remove("keyboard"); });
   }
 
   // ---------- 工具栏 ----------
@@ -549,9 +594,12 @@ export class Desktop {
     const sendMenu = (event: MouseEvent) => menu(event, [
       { label: "Ctrl+Alt+Del", action: () => this.sendKeys("ctrlAltDel") }, { label: t("Win 键"), action: () => this.sendKeys("win") }, { label: "Alt+Tab", action: () => this.sendKeys("altTab") },
       { label: "Ctrl+Shift+Esc", action: () => this.sendKeys("ctrlShiftEsc") }, { label: "Alt+F4", action: () => this.sendKeys("altF4") }, { label: "Win+R", action: () => this.sendKeys("winR") },
+      { label: t("切换远端输入法（Win+空格）"), action: () => this.sendKeys("winSpace") },
+      { label: t("用本机输入法发送文字…"), action: () => void this.localText() },
+      { label: this.capture ? t("停止捕获系统快捷键") : t("捕获系统快捷键（实验）"), action: () => { this.capture = !this.capture; this.renderToolbar(); if (this.hasKeyboard) this.syncFocus(); else this.focus(); } },
     ]);
     this.toolbar.replaceChildren(
-      h("button", { dataset: { action: "send-keys" }, title: t("这些组合键会被本机系统截走，从这里发给远端"), onclick: sendMenu }, t("发送按键")),
+      h("button", { dataset: { action: "send-keys" }, class: this.capture ? "primary" : "", title: t("这些组合键会被本机系统截走，从这里发给远端"), onclick: sendMenu }, this.capture ? t("发送按键 · 尝试捕获") : t("发送按键")),
       h("button", { dataset: { action: "ctrl-alt-del" }, title: "Ctrl+Alt+End", onclick: () => this.sendKeys("ctrlAltDel") }, "Ctrl+Alt+Del"),
       h("button", { dataset: { action: "scale" }, title: t("等比缩放到窗口，或按 1:1 显示"), onclick: () => { this.mode = this.mode === "fit" ? "actual" : "fit"; this.renderToolbar(); this.layout(); this.focus(); } }, this.mode === "fit" ? t("适应窗口") : "1:1"),
       h("button", { dataset: { action: "fullscreen" }, title: "Ctrl+Alt+F", onclick: () => void this.toggleFullscreen() }, t("全屏")),
@@ -574,13 +622,22 @@ export class Desktop {
   async popOut() {
     if (this.session === null) { toast(t("连上之后才能弹出到独立窗口。"), "error"); return; }
     const id = this.session;
+    this.syncFocus(false);
     try { await invoke("rdp_popout", { id, title: this.title }); } catch (error) { toast(failure(error), "error"); return; }
     // 会话交给新窗口：这边不再收它的帧，也不关闭它。
     this.session = null; this.generation += 1;
     this.callbacks.detached();
   }
 
-  private async systemClient() { try { await invoke("rdp_system_client", { hostId: this.hostId }); } catch (error) { toast(failure(error), "error"); } }
+  private async localText() {
+    const id = this.session;
+    if (id === null || !this.connected) return;
+    const input = h("input", { type: "text", maxlength: "64", autocomplete: "off" });
+    const result = await dialog(t("用本机输入法发送文字…"), [input], [{ label: t("取消"), value: "cancel" }, { label: t("发送文字"), value: "send", kind: "primary" }], () => input.focus());
+    if (id !== this.session || !this.connected) return;
+    if (result === "send") { this.queue.push(...committedText(input.value)); this.flush(); }
+    this.focus();
+  }
 
   async copyDiagnostics() {
     try {
@@ -611,6 +668,8 @@ export class Desktop {
   /** 关闭标签：断开会话。返回后后端已经关掉回环端口。 */
   async dispose() {
     this.disposed = true;
+    window.removeEventListener("focus", this.windowFocus);
+    window.removeEventListener("blur", this.windowBlur);
     this.observer.disconnect();
     if (this.countdown !== null) clearInterval(this.countdown);
     if (document.getElementById("app")!.classList.contains("desktop-fullscreen")) { document.getElementById("app")!.classList.remove("desktop-fullscreen"); void getCurrentWindow().setFullscreen(false); }

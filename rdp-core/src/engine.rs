@@ -28,6 +28,7 @@ pub type CertificateCheck = Arc<dyn Fn(&[u8]) -> bool + Send + Sync>;
 /// 一次连接尝试的参数。
 #[derive(Clone)]
 pub struct EngineRequest {
+    pub channels: crate::channels::Channels,
     /// 引擎实际拨的地址 `主机:端口`。直连时是目标本身，经 SSH 通道时是回环桥的地址。
     pub endpoint: String,
     pub credentials: Credentials,

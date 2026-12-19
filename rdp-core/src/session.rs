@@ -38,6 +38,7 @@ pub fn normalize_size(width: u16, height: u16) -> (u16, u16) {
 /// 会话参数。
 #[derive(Clone, Debug)]
 pub struct SessionConfig {
+    pub channels: crate::channels::Channels,
     /// Farport 所知的桌面目标。证书记录、提示文案都按它，不按引擎实际拨的地址。
     pub address: String,
     pub port: u16,
@@ -66,6 +67,7 @@ pub struct SessionConfig {
 impl SessionConfig {
     pub fn new(address: impl Into<String>, port: u16, credentials: Credentials) -> Self {
         Self {
+            channels: Default::default(),
             address: address.into(),
             port,
             route: Route::Direct,
@@ -508,6 +510,7 @@ impl Worker {
             accepted
         });
         let connection = self.engine.connect(EngineRequest {
+            channels: self.config.channels.clone(),
             endpoint,
             credentials: self.config.credentials.clone(),
             width: self.config.width,

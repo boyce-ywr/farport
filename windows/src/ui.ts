@@ -60,7 +60,7 @@ export function dialog(title: string, body: Child[], buttons: Button[], ready?: 
     const close = (value: string | null) => { overlay.remove(); document.removeEventListener("keydown", onKey, true); resolve(value); };
     const onKey = (event: KeyboardEvent) => {
       // 多个对话框叠加时只有最上层响应按键。
-      if ([...document.querySelectorAll(".overlay")].pop() !== overlay) return;
+      if (event.isComposing || [...document.querySelectorAll(".overlay")].pop() !== overlay) return;
       if (event.key === "Escape") { event.stopPropagation(); close(null); }
       if (event.key === "Enter" && !(event.target instanceof HTMLTextAreaElement) && !(event.target instanceof HTMLButtonElement)) {
         const primary = buttons.find((button) => button.kind === "primary");

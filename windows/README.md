@@ -1,12 +1,12 @@
 # 栖远 Farport · Windows 版
 
-Windows 版使用 Tauri 2（Rust 后端 + WebView2 界面）、xterm.js 终端，SSH 与 SFTP 调用系统自带的 OpenSSH（`C:\Windows\System32\OpenSSH\ssh.exe`）。与 Mac 版共用主机配置格式和中英文词条（`Sources/WorkbenchCore/Resources/en.json`）。内嵌远程桌面使用仓库里的 [RDP 核心](../rdp-core/README.md)，Mac 版目前只保留配置字段，尚未接入 RDP 界面。
+Windows 版使用 Tauri 2（Rust 后端 + WebView2 界面）、xterm.js 终端，SSH 与 SFTP 调用系统自带的 OpenSSH（`C:\Windows\System32\OpenSSH\ssh.exe`）。与 Mac 版共用主机配置格式和中英文词条（`Sources/WorkbenchCore/Resources/en.json`）。两端的内嵌远程桌面共用仓库里的 [RDP 核心](../rdp-core/README.md)。
 
 ## 当前范围
 
 - 主机管理：添加、编辑、删除、排序、搜索、测试连接；`hosts.json` 与 Mac 版格式相同，可在设置中导入导出（不含密码和私钥）。
 - 终端：标签、左右/上下分屏；本机 PowerShell、CMD 和已安装的 WSL 发行版；SSH 主机。
-- [远程桌面（RDP）](../docs/usage.md#远程桌面rdpwindows-版)：在终端页打开桌面标签，默认直连 3389。需要 WebGL2。支持键鼠、缩放、发送系统组合键；暂不支持 RDP 剪贴板和音频。
+- [远程桌面（RDP）](../docs/usage.md#远程桌面rdpwindows-版)：在终端页打开桌面标签，默认直连 3389。需要 WebGL2。支持键鼠、缩放、全屏和独立窗口、远端输入法、文本/位图/文件剪贴板、远端声音本机播放，也可通过直连或 SSH 转发交给系统客户端打开。
 - 会话页：SSH 主机上的 tmux、Zellij（≥0.44）、herdr（≥0.9），列出会话与窗格，新建、重命名、结束、进入。选中“本机终端”时管理此电脑上的 herdr 会话（在 PATH 和 `%LOCALAPPDATA%\Programs\Herdr\bin` 中查找 `herdr.exe`）；Windows 原生没有 tmux 与 Zellij。
 - Agent 页：读取 SSH 主机上 Claude Code、Codex、Pi 的全部会话记录（名称、目录、ID、最后活跃时间，不读聊天正文），可搜索；在新标签恢复指定会话、在指定目录新建会话、打开工具自带的会话选择器、在指定目录开终端。恢复前在目标机复核记录未变。正在运行的会话排在前面；工具没有登记会话 ID 的进程按工作目录推断并标注“推断”。需要目标机有 python3。扫描脚本与 Mac 版共用。
 - 文件页：左右两个分栏，各自可选“此电脑”或任一主机；新建文件夹、重命名、删除、双向及跨主机传输；可把选中的项目拖到另一分栏，或拖到任一文件夹上放进该文件夹。
@@ -71,7 +71,7 @@ Windows 版使用 Tauri 2（Rust 后端 + WebView2 界面）、xterm.js 终端�
 
 ## 构建与发布
 
-构建必须在 Windows 上进行，需要 Node.js（运行前端测试需 22.18 以上）、Rust 1.94 以上（MSVC 工具链）和 VS Build Tools（“使用 C++ 的桌面开发”）。保留仓库根目录的 `rdp-core`，不能只复制 `windows` 子目录。
+构建必须在 Windows 上进行，需要 Node.js（运行前端测试需 22.18 以上）、Rust 1.94 以上（MSVC 工具链）和 VS Build Tools（“使用 C++ 的桌面开发”）。音频依赖 Opus，请把 CMake 加入 `PATH`，可用 VS 自带的版本。保留仓库根目录的 `rdp-core`，不能只复制 `windows` 子目录。
 
 ```powershell
 cd windows

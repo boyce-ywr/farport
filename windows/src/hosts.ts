@@ -1,6 +1,7 @@
 import { invoke } from "@tauri-apps/api/core";
 import { open as pickFile, save as pickSave } from "@tauri-apps/plugin-dialog";
 import { connectPreferred, entryMultiplexer, openPlain } from "./connect";
+import { systemClient } from "./desktop";
 import { browse } from "./files";
 import { failure, setLanguage, t } from "./i18n";
 import { hostColor, hostColors, saveSettings, settings, type Settings } from "./settings";
@@ -11,6 +12,9 @@ import { checkForUpdates } from "./update";
 
 let root: HTMLElement;
 let query = "";
+
+const clipboardOptions = (): [string, string][] => [["auto", t("自动同步")], ["ask", t("每次询问")], ["off", t("关闭")]];
+const audioOptions = (): [string, string][] => [["local", t("本机播放")], ["remote", t("远端播放")], ["off", t("关闭")]];
 
 function select(id: string | null) { state.selected = id; hooks.render(); }
 function go(id: string | null, view: "sessions" | "files" | "monitor" | "transfers") {
@@ -51,6 +55,9 @@ export async function edit(existing?: Host) {
   const routeValue = ["ssh", "jump"].includes(text("desktopRoute")) ? text("desktopRoute") : "direct";
   const route = h("select", { dataset: { field: "desktopRoute" } }, option("direct", t("直连"), routeValue), option("ssh", t("经这台主机的 SSH 通道"), routeValue), option("jump", t("经跳板机"), routeValue));
   const dynamic = h("input", { type: "checkbox", dataset: { field: "desktopDynamicResolution" }, checked: draft.desktopDynamicResolution !== false });
+  const policy = (field: string, choices: [string, string][]) => h("select", { dataset: { field } }, option("", t("跟随全局设置"), text(field)), ...choices.map(([key, label]) => option(key, label, text(field))));
+  const clipboard = policy("desktopClipboard", clipboardOptions()), audio = policy("desktopAudio", audioOptions());
+  const original = [clipboard.value, audio.value];
   const result = h("p", { class: "muted", id: "test-result" });
   const read = (): Host => {
     const next: Host = { ...draft, name: inputs.name.value.trim() || inputs.address.value.trim(), address: inputs.address.value.trim(), port: Number(inputs.port.value) || 0,
@@ -69,6 +76,8 @@ export async function edit(existing?: Host) {
     keep("domain", desktop.domain.value.trim() || undefined);
     keep("desktopRoute", route.value !== routeValue ? (route.value === "direct" ? undefined : route.value) : draft.desktopRoute as string | undefined);
     keep("desktopDynamicResolution", dynamic.checked ? undefined : false);
+    if (clipboard.value !== original[0]) keep("desktopClipboard", clipboard.value || undefined);
+    if (audio.value !== original[1]) keep("desktopAudio", audio.value || undefined);
     return next;
   };
   let testing = 0;
@@ -107,6 +116,7 @@ export async function edit(existing?: Host) {
         h("div", { class: "row top" }, h("label", { class: "grow" }, t("主协议"), protocol), h("label", { class: "grow" }, t("桌面连接路径"), route)),
         h("div", { class: "row top" }, h("label", { class: "grow" }, t("桌面地址"), desktop.address), h("label", { class: "narrow" }, t("桌面端口"), desktop.port)),
         h("div", { class: "row top" }, h("label", { class: "grow" }, t("桌面登录名"), desktop.username), h("label", { class: "grow" }, t("域"), desktop.domain)),
+        h("div", { class: "row top" }, h("label", { class: "grow" }, t("桌面剪贴板"), clipboard), h("label", { class: "grow" }, t("桌面音频"), audio)),
         h("label", { class: "check" }, dynamic, t("远端分辨率跟随窗口大小")),
         h("p", { class: "muted" }, t("桌面密码在连接时输入，可保存到 Windows 凭据管理器，不写入主机配置。经 SSH 通道时，Farport 在本机 127.0.0.1 上临时开一个端口转给 ssh，会话结束即关闭。"))),
       section(t("工作区偏好"),
@@ -178,6 +188,10 @@ async function settingsDialog() {
         h("label", { class: "grow" }, t("终端字体"), select("fontName", [["Cascadia Mono", "Cascadia Mono"], ["Consolas", "Consolas"], ["Courier New", "Courier New"], ["monospace", t("系统等宽字体")]]))),
       h("div", { class: "row" }, size, h("button", { class: "icon", id: "font-smaller", title: t("减小字体"), onclick: () => step(-1) }, "−"), h("button", { class: "icon", id: "font-larger", title: t("增大字体"), onclick: () => step(1) }, "+"))),
     section(t("语言 / Language"), h("label", null, t("界面语言"), lang)),
+    section(t("远程桌面"),
+      h("div", { class: "row top" }, h("label", { class: "grow" }, t("桌面剪贴板"), select("desktopClipboard", clipboardOptions())), h("label", { class: "grow" }, t("桌面音频"), select("desktopAudio", audioOptions())),
+        h("label", { class: "grow" }, t("播放缓冲"), select("desktopLatency", ["40", "100", "160", "240", "300"].map((ms) => [ms, `${ms} ms`])))),
+      h("p", { class: "muted" }, t("新连接生效。自动同步会共享文本、图片和文件；不信任的主机请选择每次询问或关闭。声音断续时可加大缓冲。"))),
     section(t("本机终端"),
       h("div", { class: "row top" }, h("label", { class: "grow" }, "Shell", shell), h("label", { class: "grow" }, t("本机终端打开方式"), select("localEntryMultiplexer", [["", t("普通终端")], ["herdr", "herdr"]]))),
       h("p", { class: "muted" }, t("用于侧栏“本机终端”、Ctrl+Shift+T 和“新建本机终端”。选择 herdr 时：没有会话先询问新建，一个直接进入，多个让你选择。分屏和“打开普通终端”仍是普通 Shell。"))),
@@ -252,6 +266,7 @@ export function renderSidebar() {
         ssh && entry !== null && { label: t("连接并进入 {0}", entry === "zellij" ? "Zellij" : entry), action: () => { select(item.id); void connectPreferred(item.id); } },
         ssh && { label: t("连接普通终端"), action: () => { select(item.id); openPlain(item.id); } },
         { label: t("打开远程桌面…"), action: () => { select(item.id); hooks.openDesktop(item.id); } },
+        { label: t("用系统远程桌面打开"), action: () => void systemClient(item.id) },
         null,
         { label: t("管理会话"), action: () => go(item.id, "sessions") },
         { label: t("浏览文件"), action: () => go(item.id, "files") },

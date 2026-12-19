@@ -617,6 +617,12 @@ fn rdp_resize(desktops: State<rdp::Desktops>, id: u32, width: u16, height: u16, 
 #[tauri::command]
 fn rdp_pause(desktops: State<rdp::Desktops>, id: u32, paused: bool) -> Result<(), Failure> { desktops.pause(id, paused) }
 #[tauri::command]
+fn rdp_focus(window: tauri::Window, desktops: State<rdp::Desktops>, id: u32, focused: bool, capture: bool) -> Result<(), Failure> {
+    desktops.keyboard(&window, id, focused, capture)
+}
+#[tauri::command]
+fn rdp_clipboard_answer(desktops: State<rdp::Desktops>, id: u32, token: u32, allow: bool) -> Result<(), Failure> { desktops.answer(id, token, allow) }
+#[tauri::command]
 fn rdp_reconnect(desktops: State<rdp::Desktops>, id: u32) -> Result<(), Failure> { desktops.reconnect(id) }
 #[tauri::command]
 fn rdp_lifecycle(desktops: State<rdp::Desktops>, id: u32) -> Result<Vec<farport_rdp_core::LifecycleEntry>, Failure> { desktops.lifecycle(id) }
@@ -638,10 +644,9 @@ async fn rdp_popout(app: tauri::AppHandle, desktops: State<'_, rdp::Desktops>, i
         .additional_browser_args(&app.state::<BrowserArgs>().0).build().map(|_| ()).map_err(|e| format!("无法打开新窗口：{e}"))
 }
 /// 用系统远程桌面（mstsc.exe）打开：写一份不含密码的 .rdp 交给它。
-#[tauri::command(async)]
-fn rdp_system_client(host_id: String) -> Result<(), Failure> {
-    let path = rdp::system_client_file(&store::host(&host_id)?, &store::data_dir()?)?;
-    std::process::Command::new("mstsc.exe").arg(path).spawn().map(|_| ()).map_err(|e| format!("无法启动系统远程桌面：{e}"))
+#[tauri::command]
+async fn rdp_system_client(host_id: String, defaults: rdp::Defaults) -> Result<(), Failure> {
+    rdp::system_client(store::host(&host_id)?, store::data_dir()?, defaults).await
 }
 
 #[tauri::command]
@@ -716,7 +721,7 @@ pub fn run() {
             term_spawn, term_directory, term_write, term_write_bytes, term_resize, term_kill, mux_overview, mux_action, tmux_directory, tmux_selection, tmux_clipboard_relay, diagnostics,
             files_list, files_mkdir, files_rename, files_delete, files_stat, files_read, files_save, files_chmod, files_touch, hosts_import_ssh_config, default_ssh_config, open_data_dir, attach_insert, media_open, media_close, open_url, reveal_local, site_open, site_close, site_browse, clipboard_text, transfers_list, transfer_enqueue, transfer_action,
             attach_destination, attach_send, attach_cancel, attach_cleanup, composer_stage, composer_sweep, clipboard_files, tunnels_list, tunnel_start, tunnel_action, services_load, services_save, service_open, agent_listing, agent_live, monitor_start, monitor_stop, askpass_answer, update_proxy, app_version,
-            rdp_profile, rdp_open, rdp_input, rdp_resize, rdp_pause, rdp_reconnect, rdp_lifecycle, rdp_attach, rdp_close, rdp_trust, rdp_popout, rdp_system_client
+            rdp_profile, rdp_open, rdp_input, rdp_resize, rdp_pause, rdp_focus, rdp_clipboard_answer, rdp_reconnect, rdp_lifecycle, rdp_attach, rdp_close, rdp_trust, rdp_popout, rdp_system_client
         ])
         .run(tauri::generate_context!())
         .expect("启动 Farport 失败");

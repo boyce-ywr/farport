@@ -17,6 +17,9 @@
 
 pub mod cabi;
 pub mod cert;
+pub mod channels;
+#[cfg(windows)]
+mod win_clipboard;
 pub mod engine;
 pub mod failure;
 pub mod frame;

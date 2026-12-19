@@ -50,8 +50,16 @@ async-trait = { version = "0.1", optional = true }
 rcgen = { version = "0.14", default-features = false, features = ["crypto", "pem", "aws_lc_rs"], optional = true }
 
 [dev-dependencies]
+ironrdp-cliprdr = "=0.9.1"
 farport-rdp-core = { path = ".", features = ["test-target"] }
 tokio = { version = "1", features = ["macros", "rt-multi-thread", "net", "io-util", "io-std", "process", "sync", "time"] }
+
+[target.'cfg(windows)'.dependencies]
+ironrdp = { version = "=0.18.0", default-features = false, features = ["client-clipboard", "client-sound"] }
+ironrdp-cfg = "=0.4.0"
+ironrdp-cliprdr = "=0.9.1"
+ironrdp-cliprdr-native = "=0.9.1"
+windows-sys = { version = "0.61", features = ["Win32_UI_WindowsAndMessaging", "Win32_System_DataExchange", "Win32_System_Threading", "Win32_System_Com"] }
 
 # 动态分辨率缺陷的上游修复（提交 f7d8a4dc，在 0.18.0 的 tag 之后一天）只改了这两个包。
 # vendor/ 里是 crates.io 上 0.18.0 对应的原包加这一个补丁，见 vendor/README.md。

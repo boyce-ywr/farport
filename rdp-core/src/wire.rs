@@ -85,6 +85,18 @@ mod tests {
     }
 
     #[test]
+    fn ime_physical_keys_and_committed_unicode_stay_distinct() {
+        let batch = [record(1, 1, 0x31, 0), record(1, 0, 0x31, 0), record(6, 1, 0x4e2d, 0), record(6, 0, 0xf600, 1)].concat();
+        assert_eq!(decode(&batch).unwrap(), vec![
+            ShellMessage::Input(InputEvent::Key { code: 0x31, extended: false, pressed: true }),
+            ShellMessage::Input(InputEvent::Key { code: 0x31, extended: false, pressed: false }),
+            ShellMessage::Input(InputEvent::Unicode { character: '中', pressed: true }),
+            ShellMessage::Input(InputEvent::Unicode { character: '😀', pressed: false }),
+        ]);
+        assert!(decode(&record(6, 1, 0xd800, 0)).is_err());
+    }
+
+    #[test]
     fn every_record_type_decodes() {
         let batch: Vec<u8> = [
             record(1, 0b01, 0x1e, 0),

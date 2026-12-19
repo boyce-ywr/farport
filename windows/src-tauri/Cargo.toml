@@ -25,6 +25,9 @@ base64 = "0.22"
 # 内嵌 RDP 的共享核心（IronRDP 0.18.0 加一个上游补丁，见 ../../rdp-core/vendor/README.md）。
 farport-rdp-core = { path = "../../rdp-core" }
 
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.61", features = ["Win32_UI_WindowsAndMessaging", "Win32_UI_Input_KeyboardAndMouse", "Win32_System_Threading", "Win32_System_LibraryLoader"] }
+
 [dev-dependencies]
 # 进程内靶机，给 rdp.rs 的端到端测试用。
 farport-rdp-core = { path = "../../rdp-core", features = ["test-target"] }
