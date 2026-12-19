@@ -139,7 +139,8 @@ fun TerminalScreen(
     val rtt by controller.session.latencyMs.collectAsState()
     val echo = controller.latency.lastDrawnMs
 
-    DisposableEffect(controller, clipboard) {
+    // 切会话时这个界面是复用的：controller / input 都是键，粘贴请求跟着换到当前会话
+    DisposableEffect(controller, input, clipboard) {
         controller.clipboardSink = { text -> clipboard?.setPrimaryClip(ClipData.newPlainText("terminal", text)) }
         controller.pasteRequest = {
             clipboard?.primaryClip?.getItemAt(0)?.coerceToText(context)?.toString()?.let(input::paste)

@@ -42,6 +42,10 @@ dependencies {
     testImplementation("org.json:json:20240303")
     // TerminalController 在 Main 调度器上收集会话状态：单测里换成测试调度器
     testImplementation("org.jetbrains.kotlinx:kotlinx-coroutines-test:1.10.2")
+    // 切会话后输入法连接跟着换的设备端测试（Compose 测试规则）；只进测试 APK
+    androidTestImplementation(composeBom)
+    androidTestImplementation("androidx.compose.ui:ui-test-junit4")
+    androidTestImplementation("androidx.compose.ui:ui-test-manifest")
     androidTestImplementation("androidx.test:runner:1.6.2")
     androidTestImplementation("androidx.test.ext:junit:1.2.1")
 }
