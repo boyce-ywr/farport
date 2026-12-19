@@ -15,11 +15,16 @@ enum RemoteDesktopCredentialStore {
         guard SecItemCopyMatching(query as CFDictionary, &result) == errSecSuccess, let data = result as? Data else { return nil }
         return String(data: data, encoding: .utf8)
     }
-    static func save(_ password: String, host: UUID, endpoint: ScreenSharingEndpoint, username: String) {
-        delete(host: host, endpoint: endpoint, username: username)
-        SecItemAdd([kSecClass as String: kSecClassGenericPassword, kSecAttrService as String: service, kSecAttrLabel as String: "Farport 远程桌面",
-                    kSecAttrAccount as String: account(host: host, endpoint: endpoint, username: username), kSecValueData as String: Data(password.utf8),
-                    kSecAttrAccessible as String: kSecAttrAccessibleWhenUnlocked] as CFDictionary, nil)
+    @discardableResult static func save(_ password: String, host: UUID, endpoint: ScreenSharingEndpoint, username: String) -> Bool {
+        let query: [String: Any] = [kSecClass as String: kSecClassGenericPassword, kSecAttrService as String: service,
+                                    kSecAttrAccount as String: account(host: host, endpoint: endpoint, username: username)]
+        let data = Data(password.utf8)
+        let status = SecItemUpdate(query as CFDictionary, [kSecValueData as String: data] as CFDictionary)
+        guard status == errSecItemNotFound else { return status == errSecSuccess }
+        var item = query
+        item[kSecAttrLabel as String] = "Farport 远程桌面"; item[kSecValueData as String] = data
+        item[kSecAttrAccessible as String] = kSecAttrAccessibleWhenUnlockedThisDeviceOnly
+        return SecItemAdd(item as CFDictionary, nil) == errSecSuccess
     }
     static func delete(host: UUID, endpoint: ScreenSharingEndpoint, username: String) {
         SecItemDelete([kSecClass as String: kSecClassGenericPassword, kSecAttrService as String: service, kSecAttrAccount as String: account(host: host, endpoint: endpoint, username: username)] as CFDictionary)
@@ -62,18 +67,22 @@ private final class CredentialRequest: @unchecked Sendable {
 
 @MainActor
 final class RemoteDesktopSession: ObservableObject, Identifiable {
-    enum Phase: Equatable { case connecting, credentials(RFBCredentialKind), connected, failed(String), closed }
+    enum Phase: Equatable {
+        case connecting, credentials(RFBCredentialKind), connected, failed(String), closed
+        case rdpLogin, certificate(RDPCertificate, String), withoutNLA(String), retry(Int, Int)
+    }
     struct Status: Equatable { var fps = 0; var kilobytesPerSecond = 0; var latency: TimeInterval?; var encoding = "" }
 
     let id = UUID()
     let host: HostProfile
     let endpoint: ScreenSharingEndpoint
     let throughSSH: Bool
-    private let transport: SSHTransport
-    @Published private(set) var phase: Phase = .connecting
+    let transport: SSHTransport
+    let isRDP: Bool
+    @Published var phase: Phase = .connecting
     @Published private(set) var info: RFBServerInfo?
     @Published private(set) var status = Status()
-    @Published private(set) var size = CGSize.zero
+    @Published var size = CGSize.zero
     @Published private(set) var cursor: NSCursor?
     @Published private(set) var utf8Clipboard = false
     @Published var notice: String?
@@ -90,14 +99,14 @@ final class RemoteDesktopSession: ObservableObject, Identifiable {
     var onLayoutChange: (() -> Void)?
     @Published var savedUsername: String
     /// 登录框的上一次错误（认证失败后重新询问时显示）。
-    @Published private(set) var credentialError: String?
+    @Published var credentialError: String?
     private(set) var client: RFBClient?
     private var process: Process?
     private var errorPipe: Pipe?
     private var pipes: [Pipe] = []
     private var sshErrors = ""
     /// 每次连接递增；旧连接迟到的回调（如重连时旧客户端的关闭事件）按代数丢弃。
-    private var generation = 0
+    var generation = 0
     private var pendingCredential: CredentialRequest?
     private var usedSavedPassword: (username: String, password: String)?
     private var skipSavedPassword = false
@@ -112,20 +121,43 @@ final class RemoteDesktopSession: ObservableObject, Identifiable {
     private var hadFocus = false
     private var lastRemoteText: String?
     private var sshClipboardBlocked: String?
-    private var visible = true
+    var visible = true
     private var noticeTask: Task<Void, Never>?
     lazy var view: RemoteDesktopNSView = RemoteDesktopNSView(session: self)
     var onClose: (() -> Void)?
-    var title: String { host.name + " · " + L10n.text("桌面") }
+    var systemFallback: ((RemoteDesktopSession) -> Void)?
+    var title: String { host.name + " · " + (isRDP ? "RDP" : L10n.text("桌面")) }
+    var rdp: RDPClient?
+    var framebuffer: RFBFramebuffer? { rdp?.framebuffer ?? client?.framebuffer }
+    var domain = ""
+    var pendingLogin: (password: String, save: Bool, fromKeychain: Bool)?
+    var lastPin: String?
+    var lastRequest: RDPSize?
+    var nla = true
+    var onLogin: ((String, String) -> Void)?
+    @Published var metrics = ""
+    @Published var detail = ""
+    @Published var actualSize = false
+    @Published var commandAsWin = false
 
-    init(host: HostProfile, endpoint: ScreenSharingEndpoint, throughSSH: Bool, transport: SSHTransport) {
+    init(host: HostProfile, endpoint: ScreenSharingEndpoint, throughSSH: Bool, transport: SSHTransport, isRDP: Bool = false) {
         self.host = host; self.endpoint = endpoint; self.throughSSH = throughSSH; self.transport = transport
-        savedUsername = RemoteDesktopPreferences.load(host.id)?.username ?? ""
+        self.isRDP = isRDP
+        savedUsername = isRDP ? host.desktopUsername ?? "" : RemoteDesktopPreferences.load(host.id)?.username ?? ""
+        if isRDP {
+            domain = host.domain ?? ""
+            commandAsWin = UserDefaults.standard.bool(forKey: "rdp.commandWin." + host.id.uuidString)
+        }
     }
 
     // MARK: 连接
 
     func connect() {
+        if isRDP {
+            if case .retry = phase { rdp?.reconnect(); return }
+            disconnect(keepPhase: true); nla = true; credentialError = nil; detail = ""; phase = .rdpLogin
+            return
+        }
         disconnect(keepPhase: true)
         generation += 1
         phase = .connecting; info = nil; credentialError = nil
@@ -258,6 +290,10 @@ final class RemoteDesktopSession: ObservableObject, Identifiable {
     }
 
     func disconnect(keepPhase: Bool = false) {
+        if isRDP {
+            generation += 1; view.releaseInput(); rdp = nil; pendingLogin = nil; cursor = nil; actualSize = false
+            view.framebufferChanged()
+        }
         pendingCredential?.answer(nil); pendingCredential = nil
         if !keepPhase { phase = .closed }
         client?.stop(); client = nil
@@ -275,6 +311,7 @@ final class RemoteDesktopSession: ObservableObject, Identifiable {
     func setVisible(_ value: Bool) {
         guard visible != value else { return }
         visible = value
+        if isRDP { if !value { view.releaseInput() }; rdp?.pause(!value) }
         client?.setPaused(!value)
         if value { view.framebufferChanged() }
     }
@@ -294,7 +331,7 @@ final class RemoteDesktopSession: ObservableObject, Identifiable {
         noticeTask = Task { [weak self] in try? await Task.sleep(for: .seconds(4)); self?.notice = nil }
     }
 
-    private func updateCursor(_ rgba: [UInt8], _ width: Int, _ height: Int, _ hotX: Int, _ hotY: Int) {
+    func updateCursor(_ rgba: [UInt8], _ width: Int, _ height: Int, _ hotX: Int, _ hotY: Int) {
         guard width > 0, height > 0, let representation = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: width, pixelsHigh: height, bitsPerSample: 8, samplesPerPixel: 4,
                                                                          hasAlpha: true, isPlanar: false, colorSpaceName: .deviceRGB, bitmapFormat: .alphaNonpremultiplied, bytesPerRow: width * 4, bitsPerPixel: 32),
               let data = representation.bitmapData else { cursor = nil; view.window?.invalidateCursorRects(for: view); return }

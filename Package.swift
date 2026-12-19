@@ -1,5 +1,8 @@
 // swift-tools-version: 6.0
 import PackageDescription
+import Foundation
+
+let rdpLibrary = URL(fileURLWithPath: #filePath).deletingLastPathComponent().appendingPathComponent(".build/rdp-core").path
 
 let package = Package(
     name: "SSHWorkbench",
@@ -18,7 +21,11 @@ let package = Package(
     targets: [
         .target(name: "WorkbenchCore", resources: [.copy("Resources/en.json")]),
         .target(name: "OpenSSHBackend", dependencies: ["WorkbenchCore"], resources: [.copy("Resources")]),
-        .target(name: "RemoteDesktop", dependencies: ["WorkbenchCore"], linkerSettings: [.linkedLibrary("z")]),
+        .systemLibrary(name: "CFarportRDP"),
+        .target(name: "RemoteDesktop", dependencies: ["WorkbenchCore", "CFarportRDP"], linkerSettings: [
+            .unsafeFlags(["-L", rdpLibrary]), .linkedLibrary("farport_rdp_core"), .linkedLibrary("z"), .linkedLibrary("iconv"),
+            .linkedFramework("Security"), .linkedFramework("CoreFoundation"), .linkedFramework("SystemConfiguration")
+        ]),
         .executableTarget(name: "WorkbenchApp", dependencies: ["WorkbenchCore", "OpenSSHBackend", "RemoteDesktop", .product(name: "SwiftTerm", package: "swiftterm")]),
         .executableTarget(name: "WorkbenchAskpass", dependencies: ["WorkbenchCore"]),
         .executableTarget(name: "WorkbenchCheck", dependencies: ["WorkbenchCore", "OpenSSHBackend"]),

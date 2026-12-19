@@ -144,7 +144,6 @@ final class AppStore: ObservableObject {
         hosts.removeAll { $0.id == profile.id }
         do { try paths.save(hosts, to: paths.hosts) } catch { errorMessage = error.localizedDescription }
         forgetCredentials(profile)
-        RemoteDesktopCredentialStore.deleteAll(host: profile.id)
     }
     func rememberSession(_ host: HostProfile, session: String) {
         guard let index = hosts.firstIndex(where: { $0.id == host.id }) else { return }
@@ -211,6 +210,7 @@ final class AppStore: ObservableObject {
         do { try paths.save(reordered, to: paths.hosts); hosts = reordered } catch { errorMessage = error.localizedDescription }
     }
     func forgetCredentials(_ profile: HostProfile) {
+        RemoteDesktopCredentialStore.deleteAll(host: profile.id)
         let query: [String: Any] = [kSecClass as String: kSecClassGenericPassword, kSecAttrService as String: "local.sshworkbench.credentials", kSecReturnAttributes as String: true, kSecMatchLimit as String: kSecMatchLimitAll]
         var results: CFTypeRef?
         if SecItemCopyMatching(query as CFDictionary, &results) == errSecSuccess, let records = results as? [[String: Any]] {

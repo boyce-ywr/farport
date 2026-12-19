@@ -57,10 +57,11 @@ struct SessionTabs: View {
                         }
                     }
                 }.onChange(of: workspace.page == .files ? workspace.activeTabID : workspace.layout.selectedTabID) { _, identifier in if let identifier { reader.scrollTo(identifier, anchor: .center) } }
+                    .onChange(of: workspace.selectedDesktopID) { _, identifier in if let identifier { reader.scrollTo(identifier, anchor: .center) } }
                     .onChange(of: workspace.layout.tabs.map(\.id)) { _, _ in if let identifier = workspace.page == .files ? workspace.activeTabID : workspace.layout.selectedTabID { reader.scrollTo(identifier, anchor: .center) } }
             }
             Button { query = ""; showTabList.toggle() } label: {
-                Label("\(displayedSessions.count)", systemImage: "list.bullet").font(.system(size: 11)).frame(minWidth: 42, minHeight: 36)
+                Label("\(tabCount)", systemImage: "list.bullet").font(.system(size: 11)).frame(minWidth: 42, minHeight: 36)
             }.buttonStyle(.borderless).help(L10n.text("全部标签：搜索、切换与关闭"))
                 .popover(isPresented: $showTabList) { tabList }
             Menu {
@@ -70,9 +71,11 @@ struct SessionTabs: View {
                 Divider()
                 Button(L10n.text("左右分栏 · ⌘D")) { workspace.newTerminal(split: true) }
                 Button(L10n.text("上下分栏 · ⌘⇧D")) { workspace.newTerminal(split: true, axis: .topBottom) }
-                if let host = workspace.host {
+                if !workspace.store.hosts.isEmpty {
                     Divider()
-                    Button(L10n.text("打开 \(host.name) 的远程桌面…")) { workspace.screenSharingHost = host }
+                    Menu(L10n.text("打开远程桌面…")) {
+                        ForEach(workspace.store.hosts) { host in Button(host.name) { workspace.screenSharingHost = host } }
+                    }
                 }
             } label: { Image(systemName: "plus").frame(width: 28, height: 36) }.menuStyle(.borderlessButton).frame(width: 30)
         }.padding(.horizontal, 10).padding(.vertical, 3)
@@ -82,12 +85,18 @@ struct SessionTabs: View {
         if workspace.page == .files { return workspace.orderedFileSessions }
         return workspace.layout.tabs.compactMap { tab in workspace.sessions.first { $0.id == tab.terminals.first } }
     }
+    private var tabCount: Int { displayedSessions.count + (workspace.page == .terminal ? workspace.desktops.count : 0) }
     private var tabList: some View {
         VStack(alignment: .leading, spacing: 12) {
-            Text("\(workspace.page == .files ? L10n.text("文件来源") : L10n.text("全部标签")) · \(displayedSessions.count)").font(.headline)
+            Text("\(workspace.page == .files ? L10n.text("文件来源") : L10n.text("全部标签")) · \(tabCount)").font(.headline)
             TextField(L10n.text("搜索主机、会话或地址"), text: $query).textFieldStyle(.roundedBorder)
             ScrollView {
                 LazyVStack(spacing: 5) {
+                    if workspace.page == .terminal {
+                        ForEach(workspace.desktops.filter { query.isEmpty || ($0.title + " " + $0.endpoint.forwardingTarget).localizedCaseInsensitiveContains(query) }) { desktop in
+                            RemoteDesktopTabButton(desktop: desktop, workspace: workspace, selectedAction: { showTabList = false })
+                        }
+                    }
                     ForEach(displayedSessions.filter { query.isEmpty || (workspace.sessionLabel($0) + " " + $0.subtitle).localizedCaseInsensitiveContains(query) }) { session in
                         let tab = workspace.layout.tab(containing: session.id)
                         HStack {
@@ -143,11 +152,12 @@ struct FileSourceBar: View {
 private struct RemoteDesktopTabButton: View {
     @ObservedObject var desktop: RemoteDesktopSession
     @ObservedObject var workspace: Workspace
+    var selectedAction: (() -> Void)?
     var body: some View {
         let selected = workspace.selectedDesktopID == desktop.id
         let markColor = (workspace.store.hosts.first(where: { $0.id == desktop.host.id }) ?? desktop.host).markColor
         HStack(spacing: 0) {
-            Button { workspace.chooseDesktop(desktop) } label: {
+            Button { workspace.chooseDesktop(desktop); selectedAction?() } label: {
                 HStack(spacing: 7) {
                     Image(systemName: desktop.poppedOut ? "macwindow.on.rectangle" : "display").foregroundStyle(markColor)
                     Text(desktop.title).lineLimit(1).truncationMode(.middle)

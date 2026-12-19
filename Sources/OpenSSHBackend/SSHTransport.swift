@@ -134,6 +134,7 @@ public final class SSHTransport: @unchecked Sendable {
         return environment
     }
     public func options(for host: HostProfile, reuseConnection: Bool = true) throws -> [String] {
+        guard host.hasSSH else { throw WorkbenchError.message(L10n.text("此主机未配置 SSH。")) }
         try host.validate()
         let socketName = String(connectionDigest(host).prefix(12)) + "-%C"
         var arguments = ["-p", String(host.port), "-o", "ConnectTimeout=15", "-o", "ConnectionAttempts=1",

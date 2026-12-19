@@ -21,7 +21,7 @@ public struct HostProfile: Identifiable, Codable, Hashable, Sendable {
         set { preferredMultiplexer = newValue; prefersTmux = newValue == .tmux }
     }
 
-    // 远程桌面（RDP）字段，与 Windows 版 hosts.json 同名。Mac 版目前只读出、原样写回，不使用。
+    // 远程桌面（RDP）字段，与 Windows 版 hosts.json 同名。
     // 全部是可选类型：自动生成的解码对非可选属性要求键存在，旧文件里没有这些键会整个解码失败；
     // 值为 nil 时编码不写出，旧版本读到的文件和从前一样。
     // 字符串取值按 String 存、不用枚举：将来出现不认识的取值不能让整份 hosts.json 读不出来，写回时保留原文。
@@ -48,6 +48,12 @@ public struct HostProfile: Identifiable, Codable, Hashable, Sendable {
     public var desktopAudio: String? = nil
     /// 这台主机有没有配置 SSH。`protocol` 不认识的取值按默认（有）处理。
     public var hasSSH: Bool { `protocol` != "rdp" }
+    public var rdpAddress: String { desktopAddress.flatMap { $0.isEmpty ? nil : $0 } ?? address }
+    public var rdpPort: Int { desktopPort ?? 3389 }
+    public var rdpRoute: String {
+        guard let desktopRoute, desktopRoute == "ssh" || desktopRoute == "jump" else { return "direct" }
+        return desktopRoute
+    }
 
     public init(id: UUID = UUID(), name: String = "", address: String = "", port: Int = 22,
                 username: String = "", group: String = "", identityFile: String = "",
@@ -57,7 +63,7 @@ public struct HostProfile: Identifiable, Codable, Hashable, Sendable {
         self.jumpHost = jumpHost; self.prefersTmux = prefersTmux; self.lastSession = lastSession; self.color = color
     }
 
-    public var subtitle: String { "\(username.isEmpty ? "" : username + "@")\(address):\(port)" }
+    public var subtitle: String { hasSSH ? "\(username.isEmpty ? "" : username + "@")\(address):\(port)" : "RDP · \(rdpAddress):\(rdpPort)" }
     public var connectionKey: String { [address, String(port), username, identityFile, jumpHost, configFile ?? ""].joined(separator: "\0") }
 
     public func validate() throws {
@@ -66,6 +72,9 @@ public struct HostProfile: Identifiable, Codable, Hashable, Sendable {
               address.rangeOfCharacter(from: .whitespacesAndNewlines.union(.controlCharacters)) == nil,
               !address.contains("@"), !address.contains("/") else { throw WorkbenchError.message(L10n.text("主机地址应为 IP、域名或 SSH 配置别名，不能包含空格、@ 或 /。")) }
         guard (1...65535).contains(port) else { throw WorkbenchError.message(L10n.text("端口必须在 1–65535 之间。")) }
+        if desktopPort != nil || desktopAddress != nil || !hasSSH {
+            _ = try ScreenSharingEndpoint(host: rdpAddress, port: rdpPort)
+        }
         guard username.rangeOfCharacter(from: .whitespacesAndNewlines.union(.controlCharacters)) == nil,
               !username.hasPrefix("-") else { throw WorkbenchError.message(L10n.text("用户名格式不正确。")) }
         guard !identityFile.contains("\0"), !identityFile.contains("\n"),

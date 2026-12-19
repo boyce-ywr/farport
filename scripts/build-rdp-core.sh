@@ -5,6 +5,7 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 export PATH="$HOME/.cargo/bin:$PATH"
+export MACOSX_DEPLOYMENT_TARGET=14.0
 command -v cargo >/dev/null || { echo "需要 Rust 1.94 以上（https://rustup.rs）" >&2; exit 1; }
 out="$PWD/.build/rdp-core"
 mkdir -p "$out"

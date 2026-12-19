@@ -2,6 +2,7 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 bash scripts/prepare-swiftterm.sh
+bash scripts/build-rdp-core.sh
 swift build --build-system native
 .build/debug/workbench-tests
 if [ "${1:-}" = "--integration" ] || [ "${1:-}" = "--stress" ]; then

@@ -1,0 +1,37 @@
+use farport_rdp_core::cert::fingerprint;
+use farport_rdp_core::target::{self, Identity, InputSeen, Security, solid};
+use std::os::unix::fs::OpenOptionsExt;
+use std::io::Write;
+use std::time::Duration;
+
+fn main() {
+    let identity = Identity::generate();
+    let server = target::serve_with(Security::Nla, 0, identity.clone());
+    let port = server.port;
+    let pin = fingerprint(&server.certificate_der);
+    let mut secret = std::fs::OpenOptions::new().write(true).create_new(true).mode(0o600).open("password").unwrap();
+    secret.write_all(target::PASSWORD.as_bytes()).unwrap();
+    std::fs::write("ready", format!("{port} {pin}\n")).unwrap();
+    server.display.send(solid(64, 128, 200, 100, [0x10, 0x80, 0xf0, 0xff])).unwrap();
+    let wait = Duration::from_secs(20);
+    for expected in [
+        InputSeen::KeyPressed { code: 0x1d, extended: false },
+        InputSeen::KeyPressed { code: 0x2e, extended: false },
+        InputSeen::KeyReleased { code: 0x2e, extended: false },
+        InputSeen::KeyReleased { code: 0x1d, extended: false },
+        InputSeen::KeyPressed { code: 0x5c, extended: true },
+        InputSeen::KeyReleased { code: 0x5c, extended: true },
+        InputSeen::MouseButton { x: 512, y: 384, button: "Left".into(), pressed: true },
+        InputSeen::MouseButton { x: 512, y: 384, button: "Left".into(), pressed: false },
+        InputSeen::VerticalScroll { value: -120 },
+    ] {
+        assert_eq!(server.next_input(wait, |event| !matches!(event, InputSeen::MouseMove { .. } | InputSeen::Other)), Some(expected));
+    }
+    println!("PASS · 靶机收到 Ctrl+C、右 Win 与失焦释放、中心点击和滚轮 -120");
+    drop(server);
+    std::thread::sleep(Duration::from_millis(1400));
+    let server = target::serve_with(Security::Nla, port, identity);
+    server.display.send(solid(64, 128, 200, 100, [0xff, 0, 0, 0xff])).unwrap();
+    assert_eq!(server.next_input(wait, |event| matches!(event, InputSeen::KeyPressed { .. })), Some(InputSeen::KeyPressed { code: 0x1e, extended: false }));
+    println!("PASS · 靶机重启后收到 A 键");
+}

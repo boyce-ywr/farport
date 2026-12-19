@@ -18,7 +18,7 @@ struct WorkspaceRoot: View {
             VStack(spacing: 0) {
                 pageBar
                 Divider()
-                if [.terminal, .files].contains(workspace.page), !workspace.sessions.isEmpty { SessionTabs(workspace: workspace); Divider() }
+                if workspace.page == .terminal || (workspace.page == .files && !workspace.sessions.isEmpty) { SessionTabs(workspace: workspace); Divider() }
                 if let draft = workspace.attachmentDraft {
                     CompactAttachmentNotice(draft: draft) { workspace.attachmentDraft = nil }
                 }
@@ -161,7 +161,7 @@ struct WorkspaceRoot: View {
         }
     }
     private var showingLocalTerminal: Bool { workspace.page == .terminal && (workspace.selectedTerminal?.isLocal ?? (workspace.host == nil)) }
-    private var displayHost: HostProfile? { workspace.page == .files ? workspace.fileHost : (workspace.page == .terminal ? (workspace.selectedTerminal?.host ?? workspace.host) : workspace.host) }
+    private var displayHost: HostProfile? { workspace.page == .files ? workspace.fileHost : (workspace.page == .terminal ? (workspace.selectedDesktop?.host ?? workspace.selectedTerminal?.host ?? workspace.host) : workspace.host) }
     private func hostRow(_ host: HostProfile) -> some View {
         let selected = (workspace.page == .files ? workspace.fileHost?.id : workspace.selectedHostID) == host.id
         return HStack(spacing: 10) {
@@ -169,7 +169,7 @@ struct WorkspaceRoot: View {
                 .frame(width: 34, height: 36).background(host.markColor.opacity(0.1), in: RoundedRectangle(cornerRadius: 8))
             VStack(alignment: .leading, spacing: 4) {
                 Text(host.name).font(.system(size: 12, weight: selected ? .semibold : .medium)).lineLimit(1)
-                Text(verbatim: "\(host.address):\(host.port)").font(.system(size: 10, design: .monospaced)).foregroundStyle(.secondary).lineLimit(1)
+                Text(verbatim: host.hasSSH ? "\(host.address):\(host.port)" : host.subtitle).font(.system(size: 10, design: .monospaced)).foregroundStyle(.secondary).lineLimit(1)
             }
             Spacer(minLength: 0)
             if selected { RoundedRectangle(cornerRadius: 2).fill(host.markColor).frame(width: 3, height: 22) }
@@ -177,11 +177,13 @@ struct WorkspaceRoot: View {
             .contentShape(Rectangle()).onTapGesture { workspace.selectHost(host) }
             .onTapGesture(count: 2) { workspace.connectPreferred(host) }
             .contextMenu {
-                Button(L10n.text("连接普通终端")) { workspace.connect(host) }
-                Button(L10n.text("管理会话")) { workspace.selectedHostID = host.id; workspace.page = .tmux }
-                Button(L10n.text("浏览文件")) { workspace.browseFiles(.host(host.id)) }
-                Button(L10n.text("主机监控")) { workspace.selectedHostID = host.id; workspace.page = .monitor }
-                Button(L10n.text("打开远程 Mac 桌面…")) { workspace.screenSharingHost = host }
+                if host.hasSSH {
+                    Button(L10n.text("连接普通终端")) { workspace.connect(host) }
+                    Button(L10n.text("管理会话")) { workspace.selectedHostID = host.id; workspace.page = .tmux }
+                    Button(L10n.text("浏览文件")) { workspace.browseFiles(.host(host.id)) }
+                    Button(L10n.text("主机监控")) { workspace.selectedHostID = host.id; workspace.page = .monitor }
+                }
+                Button(L10n.text("打开远程桌面…")) { workspace.screenSharingHost = host }
                 Divider()
                 let peers = store.hosts.filter { $0.group == host.group }.map(\.id), position = peers.firstIndex(of: host.id) ?? 0
                 Button(L10n.text("上移")) { store.moveHost(host.id, .up) }.disabled(position == 0)
@@ -228,13 +230,19 @@ struct WorkspaceRoot: View {
             } label: { Label(displayHost?.name ?? L10n.text("此 Mac"), systemImage: "server.rack").lineLimit(1) }.menuStyle(.borderlessButton).frame(maxWidth: 160)
             WorkspaceToolsMenu(workspace: workspace, store: store)
             Button { workspace.showTransferTray.toggle() } label: { Image(systemName: "tray.and.arrow.down").frame(width: 26, height: 32) }.help(L10n.text("传输队列"))
-            if workspace.page == .terminal {
+            if workspace.page == .terminal && workspace.selectedDesktop == nil {
                 Button { workspace.showTerminalSearch.toggle() } label: { Image(systemName: "magnifyingglass").frame(width: 26, height: 32) }.help(L10n.text("查找终端内容 · ⌘F"))
                 Button { workspace.chooseAttachments() } label: { Image(systemName: "paperclip").frame(width: 26, height: 32) }.help(L10n.text("发送附件")).disabled(workspace.selectedTerminal?.connected != true)
             }
         }.font(.system(size: 11)).buttonStyle(.borderless).padding(.horizontal, 10).padding(.vertical, 4)
     }
     @ViewBuilder private var content: some View {
+        if let host = workspace.page == .files ? workspace.fileHost : workspace.host, !host.hasSSH,
+           [.files, .tmux, .monitor, .tunnels].contains(workspace.page) || (workspace.page == .terminal && workspace.sessions.isEmpty && workspace.selectedDesktop == nil) {
+            EmptyWorkspace(symbol: "desktopcomputer", title: host.name, detail: L10n.text("此主机未配置 SSH。"), action: L10n.text("打开远程桌面…")) { workspace.screenSharingHost = host }
+        } else { pageContent }
+    }
+    @ViewBuilder private var pageContent: some View {
         switch workspace.page {
         case .terminal: TerminalWorkspace(workspace: workspace, store: store, addHost: { editingHost = HostProfile() })
         case .tmux:
@@ -250,11 +258,15 @@ struct WorkspaceRoot: View {
     }
     private var statusBar: some View {
         HStack(spacing: 15) {
-            Label(workspace.page == .files ? (workspace.fileHost == nil ? L10n.text("本机文件") : "SFTP") : (showingLocalTerminal ? L10n.text("本机 Shell") : "OpenSSH"), systemImage: showingLocalTerminal ? "terminal" : "lock.shield").foregroundStyle(.secondary)
-            Text("UTF-8").foregroundStyle(.tertiary)
+            if workspace.page == .terminal, let desktop = workspace.selectedDesktop {
+                Label(desktop.isRDP ? "RDP" : "VNC", systemImage: "display").foregroundStyle(.secondary)
+            } else {
+                Label(workspace.page == .files ? (workspace.fileHost == nil ? L10n.text("本机文件") : "SFTP") : (showingLocalTerminal ? L10n.text("本机 Shell") : "OpenSSH"), systemImage: showingLocalTerminal ? "terminal" : "lock.shield").foregroundStyle(.secondary)
+                Text("UTF-8").foregroundStyle(.tertiary)
+            }
             Spacer()
             StatusClock()
-            if let terminal = workspace.selectedTerminal, workspace.page == .terminal {
+            if let terminal = workspace.selectedTerminal, workspace.page == .terminal, workspace.selectedDesktop == nil {
                 TerminalStatus(session: terminal, showReconnect: true)
             }
             Text(L10n.text("\(store.hosts.count) 台主机 · \(workspace.sessions.count) 个终端")).foregroundStyle(.secondary)
@@ -264,6 +276,11 @@ struct WorkspaceRoot: View {
         guard !didPrepareQA, store.isTestWorkspace, let output = ProcessInfo.processInfo.environment["SWB_QA_OUTPUT"] else { return }
         didPrepareQA = true
         let screen = ProcessInfo.processInfo.environment["SWB_QA_SCREEN"] ?? "terminal"
+        if screen == "rdp" {
+            do { try await RDPChecks.run(workspace: workspace); NSApp.terminate(nil) }
+            catch { fputs("FAIL · \(error.localizedDescription)\n", stderr); exit(1) }
+            return
+        }
         if screen == "preferred-tmux" {
             do { try await PreferredTmuxChecks.run(workspace: workspace, output: URL(fileURLWithPath: output)); NSApp.terminate(nil) }
             catch { fputs("FAIL · \(error.localizedDescription)\n", stderr); workspace.sessions.forEach { $0.close() }; exit(1) }

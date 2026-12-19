@@ -4,7 +4,7 @@
 
 ## 本地构建
 
-需要 macOS、Swift 6 工具链及 Xcode Command Line Tools。项目使用 Swift Package Manager，部署目标为 macOS 14。打包入口会先准备固定版本的 SwiftTerm 原始源码和构建信息，再使用仓库根目录的 `Package.swift` 正常构建。
+需要 macOS、Swift 6 工具链、Xcode Command Line Tools 和 rustup 管理的 Rust 1.94 以上版本。部署目标为 macOS 14。打包入口先准备固定版本的 SwiftTerm 和 RDP 静态库，再用 Swift Package Manager 构建。通用包需要先执行 `rustup target add aarch64-apple-darwin x86_64-apple-darwin`，本机调试只需当前架构。
 
 ```bash
 git clone https://github.com/boyce-ywr/farport.git
@@ -35,7 +35,22 @@ open "dist/preview/Farport Preview.app"
 
 SwiftTerm 固定在 1.20.0、提交 `5d14406844143538cd8f8851d2d8a67c1fe443e5`。`scripts/prepare-swiftterm.sh` 从该提交导出未修改的库源码，使用上游原生成器通过 Swift 解释执行生成版本信息；`BuildSupport/SwiftTerm/Package.swift` 保留库目标、Metal 资源、部署目标和 Swift 5 语言模式，不依赖当前系统无法启动的 SwiftPM 插件宿主。`scripts/package.sh` 会核对全部原始文件的 Git blob 和生成结果，失败即停止。旧 `Package.resolved` 的远程库锁改由该精确提交及源码核对承担；SwiftTerm 示例 CLI 的 ArgumentParser 不属于本应用运行时依赖。
 
-直接运行 `swift build` 或专项脚本前，先执行 `bash scripts/prepare-swiftterm.sh`；`scripts/package.sh` 和 `scripts/check.sh` 已包含此步骤。准备过程只写入 `.build/`，首次联网通过本机代理获取固定提交，不修改系统 CLT、安全设置或第三方源码。详情见 [插件构建问题及修复](issues/2026-10-28-CLT构建插件阻塞正式发布.md)。
+直接运行 `swift build` 或专项脚本前，先执行 `bash scripts/prepare-swiftterm.sh` 和 `bash scripts/build-rdp-core.sh`；`scripts/package.sh` 和 `scripts/check.sh` 已包含这两步。SwiftTerm 只写入 `.build/`，Rust 产物在 `rdp-core/target/` 和 `.build/rdp-core/`。详情见 [插件构建问题及修复](issues/2026-10-28-CLT构建插件阻塞正式发布.md)。
+
+### Mac 内嵌 RDP
+
+主机右键或标签栏「+」→「打开远程桌面…」→ Windows · RDP。默认直连 3389，可改为经主机 SSH 或跳板机；跳板用自己的 SSH 身份。首次登录核对证书指纹，记录在工作区的 `rdp_known_hosts.json`。密码仅在勾选保存且 NLA 成功后写入钥匙串，和 SSH、VNC 分开。旧版 Mac 重写主机文件可能丢失新增字段，降级前请备份 `hosts.json`。
+
+中文使用远端输入法，左 ⌘ 默认作 Ctrl，右 ⌘ 作 Win；⌃⌥F 全屏，⌃⌥Esc 释放键盘，⌃⌥W 关闭，⌃⌥退格发送 Ctrl+Alt+Del。1:1 暂停跟随窗口，按屏幕物理像素显示，可滚动查看。状态栏的「—」表示核心未提供数据，连接时测得的延迟不是持续采样。
+
+运行 `bash scripts/check.sh` 后，在已解锁的 Mac 上执行 `bash scripts/check-rdp-mac.sh`。脚本用独立目录，短暂写入并删除一个随机测试钥匙串条目，再直连本机 IronRDP 靶机，核对像素、键鼠、1:1、退避重连。只跑不需要靶机的部分：
+
+```bash
+qa=$(mktemp -d)
+SWB_HOME="$qa" SWB_QA_SCREEN=rdp SWB_QA_OUTPUT="$qa/screen.png" SWB_QA_EXIT=1 .build/debug/SSHWorkbench
+```
+
+可选实机验证仅限专用测试机：在空白隔离目录配置一条 `protocol=rdp`、`desktopUsername=farport-probe` 的主机及所需 SSH 信任记录，额外传入 `SWB_QA_RDP_PASSWORD_FILE`（本机 0600 临时文件路径）和 `SWB_QA_RDP_PIN`（独立核对的小写 SHA-256）。验证登录、图层、状态和动态分辨率，并发送 Win 和 Esc。测试结束由操作者注销并移除专用账户、配置目录和临时文件。不要用管理员或工作账户测试。
 
 脚本在检测到本机 `127.0.0.1:7897` 代理时，仅为本次 Git 网络请求启用它，不修改全局配置。生产分发目前使用 ad-hoc 签名；Developer ID 签名和 Apple 公证尚未完成。
 

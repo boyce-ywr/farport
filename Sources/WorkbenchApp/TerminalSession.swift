@@ -1004,6 +1004,7 @@ final class Workspace: ObservableObject {
         }
     }
     func connect(_ host: HostProfile, tmux: String? = nil, multiplexer: MultiplexerAttachment? = nil, split: Bool = false, sessionName: String? = nil, axis: TerminalSplitAxis = .leftRight, directoryResolver: (() async -> String?)? = nil) {
+        guard host.hasSSH else { screenSharingHost = host; return }
         cancelPreferredTmuxConnection()
         let preserveSplit = split && layout.primary != nil
         let session = TerminalSession(host: host, tmuxID: tmux, multiplexer: multiplexer, transport: store.transport, directoryResolver: directoryResolver)
@@ -1130,6 +1131,7 @@ final class Workspace: ObservableObject {
     func connectPreferred(_ host: HostProfile) {
         cancelPreferredTmuxConnection()
         selectedHostID = host.id
+        guard host.hasSSH else { screenSharingHost = host; return }
         guard let kind = host.entryMultiplexer else { connect(host); return }
         page = .terminal
         let request = kind == .tmux ? PreferredTmuxConnection(host: host, service: TmuxService(transport: store.transport, host: host))
@@ -1213,28 +1215,38 @@ enum WorkspacePage: String, CaseIterable {
 }
 
 extension Workspace {
-    func openDesktop(host: HostProfile, endpoint: ScreenSharingEndpoint, throughSSH: Bool) {
-        let session = RemoteDesktopSession(host: host, endpoint: endpoint, throughSSH: throughSSH, transport: store.transport)
+    func openDesktop(host: HostProfile, endpoint: ScreenSharingEndpoint, throughSSH: Bool, isRDP: Bool = false) {
+        let session = RemoteDesktopSession(host: host, endpoint: endpoint, throughSSH: throughSSH, transport: store.transport, isRDP: isRDP)
         session.onClose = { [weak self, weak session] in if let self, let session { self.removeDesktop(session) } }
         session.onLayoutChange = { [weak self] in self?.updateDesktopVisibility() }
-        RemoteDesktopWindows.shared.systemFallback = { [weak self] desktop in self?.openSystemScreenSharing(desktop) }
-        RemoteDesktopWindows.shared.register(session)
-        session.rememberPreferences()
+        session.systemFallback = { [weak self] desktop in self?.openSystemScreenSharing(desktop) }
+        if isRDP {
+            session.onLogin = { [weak self] username, domain in
+                guard let self, var current = self.store.hosts.first(where: { $0.id == host.id }),
+                      current.rdpAddress == endpoint.host, current.rdpPort == endpoint.port,
+                      current.desktopUsername != username || (current.domain ?? "") != domain else { return }
+                current.desktopUsername = username; current.domain = domain.isEmpty ? nil : domain
+                do { try self.store.saveHost(current) } catch { self.store.errorMessage = error.localizedDescription }
+            }
+        } else { session.rememberPreferences() }
         desktops.append(session)
-        page = .terminal; selectedDesktopID = session.id
+        selectedHostID = host.id; page = .terminal; selectedDesktopID = session.id
         session.connect()
-        DispatchQueue.main.async { session.view.window?.makeFirstResponder(session.view) }
+        if !isRDP { DispatchQueue.main.async { session.view.window?.makeFirstResponder(session.view) } }
     }
     func chooseDesktop(_ session: RemoteDesktopSession) {
-        page = .terminal; selectedDesktopID = session.id
+        selectedHostID = session.host.id; page = .terminal; selectedDesktopID = session.id
         if session.poppedOut { RemoteDesktopWindows.shared.show(session) }
-        else { DispatchQueue.main.async { session.view.window?.makeFirstResponder(session.view) } }
+        else if session.phase == .connected { DispatchQueue.main.async { session.view.window?.makeFirstResponder(session.view) } }
     }
     func closeDesktop(_ session: RemoteDesktopSession) { session.close() }
     private func removeDesktop(_ session: RemoteDesktopSession) {
-        RemoteDesktopWindows.shared.remove(session)
+        RemoteDesktopWindows.shared.dock(session)
         desktops.removeAll { $0.id == session.id }
-        if selectedDesktopID == session.id { selectedDesktopID = nil; if let terminal = selectedTerminal { selectTerminal(terminal) } }
+        if selectedDesktopID == session.id {
+            if let remaining = desktops.last { chooseDesktop(remaining) }
+            else { selectedDesktopID = nil; if let terminal = selectedTerminal { selectTerminal(terminal) } }
+        }
     }
     /// 只有正在显示（当前标签或独立窗口）的桌面请求画面更新，其余暂停以节省带宽。
     func updateDesktopVisibility() {
@@ -1244,7 +1256,8 @@ extension Workspace {
     func openSystemScreenSharing(_ desktop: RemoteDesktopSession) {
         do {
             store.screenSharingSessions.removeAll { !$0.running }
-            let session = try ScreenSharingSession(host: desktop.host, endpoint: desktop.endpoint, throughSSH: desktop.throughSSH, transport: store.transport)
+            guard store.screenSharingSessions.count < 8 else { throw WorkbenchError.message(L10n.text("请先断开不再使用的桌面通道。")) }
+            let session = try ScreenSharingSession(host: desktop.host, endpoint: desktop.endpoint, throughSSH: desktop.throughSSH, transport: store.transport, isRDP: desktop.isRDP)
             store.screenSharingSessions.append(session)
         } catch { desktop.show(error.localizedDescription) }
     }
