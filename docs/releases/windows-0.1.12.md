@@ -63,8 +63,12 @@
 
 **发布前**
 
-- 前端测试 `npm test` 14 项通过；`scripts/check-rdp-core.sh`（vendor 补丁逐字节核对、锁文件、核心单元与集成测试）通过。
-- 正式包在 Windows Server 2025 构建机上由 `windows/scripts/build-release.ps1` 打出。
+- Mac：`scripts/check-rdp-core.sh` 通过（vendor 补丁与 crates.io 原包逐字节一致，两份锁文件都是 IronRDP 0.18.0，核心 67 项测试，C 接口经头文件链接）；前端 `npm test` 14 项通过。
+- Windows Server 2025 构建机（经 SSH 登录，非交互会话）：前端 14 项、`cargo test --lib` 22 项通过。这种会话里凭据管理器可能不可用，凭据保存一项此时会自行跳过，不算实测；附件真机测试没有设置目标主机，跳过。
+- 同一台机器上 `rdp-core` 的 `cargo test`（69 项）有两项在 Windows 上不稳定，Mac 上稳定通过，没有改核心：
+  - “界面未回执时 50 个小更新合成一帧”：单独跑 5 次失败 3 次，失败时合成的那一帧是整屏 640×480。看起来是测试先等到了连接时的整帧，首个整屏绘制被并进了后面那一帧，属于测试时序问题。
+  - “经通道连到关闭的端口应报通道失败”：报成了“连不上”（`negotiation: early eof`），没带出通道子进程的 `connect failed`。可能是 Windows 上连接关闭的端口要重试数秒，桥先看到了断开。实际影响是经 SSH 转发而目标端口不通时，提示可能是“连不上”而不是通道错误。
+- 正式包由 `windows/scripts/build-release.ps1` 在构建机上打出，`farport.exe` 的文件版本与产品版本都是 0.1.12；安装包签名用 `tauri.conf.json` 里的公钥校验通过，`latest.json` 里的签名与 `.sig` 一致。
 
 ## 没有验证的部分
 
