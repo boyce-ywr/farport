@@ -69,11 +69,17 @@ struct HostEditor: View {
                                 }.labelsHidden().accessibilityIdentifier("host.group")
                             }
                         }
+                        Picker(L10n.text("主协议"), selection: Binding(get: { profile.hasSSH }, set: { ssh in
+                            profile.protocol = ssh ? nil : "rdp"
+                            if !ssh && profile.desktopRoute == "ssh" { profile.desktopRoute = nil }
+                        })) {
+                            Text("SSH").tag(true); Text(L10n.text("只有远程桌面（未配置 SSH）")).tag(false)
+                        }.pickerStyle(.segmented)
                         field(L10n.text("地址 / SSH 别名")) { TextField(L10n.text("hostname 或 192.168.1.10"), text: $profile.address).accessibilityIdentifier("host.address") }
                         HStack(alignment: .top, spacing: 16) {
                             field(L10n.text("用户名")) { TextField(L10n.text("留空使用 SSH 默认用户"), text: $profile.username).accessibilityIdentifier("host.username") }
                             field(L10n.text("端口")) { TextField("22", value: $profile.port, format: .number.grouping(.never)).accessibilityIdentifier("host.port") }.frame(width: 110)
-                        }
+                        }.disabled(!profile.hasSSH)
                     }
                     section(L10n.text("认证与跳转"), symbol: "key") {
                         field(L10n.text("私钥文件")) {
@@ -85,6 +91,12 @@ struct HostEditor: View {
                         field(L10n.text("跳板机 / ProxyJump")) { TextField(L10n.text("可选，例如 user@jump:22"), text: $profile.jumpHost) }
                         Label(L10n.text("密码与私钥口令在连接时输入，不写入主机配置。"), systemImage: "lock.shield").font(.system(size: 11)).foregroundStyle(.secondary)
                         if let config = profile.configFile { Text(L10n.text("SSH 配置：\(config)")).font(.caption).foregroundStyle(.secondary).lineLimit(2).truncationMode(.middle).help(config) }
+                    }
+                    section("Windows · RDP", symbol: "desktopcomputer") {
+                        RDPSettings(profile: $profile)
+                        Button(L10n.text("清除已保存的桌面密码")) {
+                            if confirm(L10n.text("清除已保存的桌面密码"), L10n.text("将清除此主机所有 RDP 和 VNC 密码。")) { RemoteDesktopCredentialStore.deleteAll(host: profile.id) }
+                        }
                     }
                     section(L10n.text("工作区偏好"), symbol: "rectangle.3.group") {
                         Picker(L10n.text("连接时进入"), selection: $profile.entryMultiplexer) {
@@ -113,7 +125,7 @@ struct HostEditor: View {
                     Button(L10n.text("停止测试")) { connectionTest.reset() }
                 } else {
                     Button { connectionTest.start(profile: profile, transport: store.transport) } label: { Label(L10n.text("测试连接"), systemImage: "network") }
-                        .accessibilityIdentifier("host.testConnection")
+                        .accessibilityIdentifier("host.testConnection").disabled(!profile.hasSSH)
                 }
                 Spacer()
                 Button(L10n.text("取消")) { connectionTest.reset(); dismiss() }.keyboardShortcut(.cancelAction)

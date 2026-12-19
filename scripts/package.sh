@@ -3,6 +3,7 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 bash scripts/prepare-swiftterm.sh
 python3 scripts/check-swiftterm-source.py
+bash scripts/build-rdp-core.sh
 configuration=release
 architectures=(arm64 x86_64)
 preview=false
@@ -23,6 +24,7 @@ if nc -z -w 1 127.0.0.1 7897 2>/dev/null; then
 fi
 export GIT_HTTP_LOW_SPEED_LIMIT=1024 GIT_HTTP_LOW_SPEED_TIME=20
 for architecture in "${architectures[@]}"; do
+  lipo -verify_arch "$architecture" .build/rdp-core/libfarport_rdp_core.a || { echo "RDP 库缺少 $architecture，请先运行 rustup target add aarch64-apple-darwin x86_64-apple-darwin" >&2; exit 1; }
   if [ "$architecture" = "x86_64" ]; then
     swift build --build-system native -c "$configuration" --arch "$architecture" -Xswiftc -runtime-compatibility-version -Xswiftc none
   else
@@ -66,6 +68,7 @@ cp -R "$resource" "$app/Contents/Resources/SwiftTerm_SwiftTerm.bundle"
 cp -R ".build/$resourceArchitecture-apple-macosx/$configuration/SSHWorkbench_WorkbenchCore.bundle" "$app/Contents/Resources/SSHWorkbench_WorkbenchCore.bundle"
 cp -R ".build/$resourceArchitecture-apple-macosx/$configuration/SSHWorkbench_OpenSSHBackend.bundle" "$app/Contents/Resources/SSHWorkbench_OpenSSHBackend.bundle"
 install -m 644 .build/swiftterm/LICENSE "$app/Contents/Resources/ThirdParty/SwiftTerm-LICENSE.txt"
+install -m 644 THIRD_PARTY_NOTICES.md "$app/Contents/Resources/ThirdParty/THIRD_PARTY_NOTICES.md"
 codesign --force --sign - --timestamp=none "$app"
 codesign --verify --deep --strict "$app"
 plutil -lint "$app/Contents/Info.plist"

@@ -14,6 +14,7 @@ private struct RemoteDesktopSurface: NSViewRepresentable {
 struct RemoteDesktopTab: View {
     @ObservedObject var session: RemoteDesktopSession
     var windowed = false
+    @Environment(\.displayScale) private var displayScale
     var body: some View {
         VStack(spacing: 0) {
             header
@@ -28,7 +29,12 @@ struct RemoteDesktopTab: View {
                         }
                     }.frame(maxWidth: .infinity, maxHeight: .infinity)
                 } else {
-                    RemoteDesktopSurface(session: session).id(session.id)
+                    if session.actualSize, session.phase == .connected {
+                        ScrollView([.horizontal, .vertical]) {
+                            RemoteDesktopSurface(session: session).id(session.id)
+                                .frame(width: session.size.width / displayScale, height: session.size.height / displayScale)
+                        }
+                    } else { RemoteDesktopSurface(session: session).id(session.id) }
                     overlay
                 }
             }.background(Color(red: 0.07, green: 0.08, blue: 0.09))
@@ -48,6 +54,16 @@ struct RemoteDesktopTab: View {
             Text(session.title).lineLimit(1)
             if let info = session.info, !info.name.isEmpty { Text(info.name).foregroundStyle(.secondary).lineLimit(1) }
             Spacer(minLength: 0)
+            if session.isRDP {
+                RDPControls(session: session)
+            } else {
+                rfbControls
+            }
+            windowControls
+        }.font(.system(size: 10, weight: .semibold)).buttonStyle(.borderless).padding(.horizontal, 8).frame(minHeight: 30)
+            .background(Color.teal.opacity(0.12))
+    }
+    @ViewBuilder private var rfbControls: some View {
             Menu {
                 Picker(L10n.text("画质"), selection: $session.quality) {
                     Text(L10n.text("清晰（无损）")).tag(RFBQuality.lossless)
@@ -65,6 +81,8 @@ struct RemoteDesktopTab: View {
             } label: { Image(systemName: "keyboard") }.menuStyle(.borderlessButton).frame(width: 26).help(L10n.text("键盘映射"))
             Toggle(isOn: $session.clipboardEnabled) { Image(systemName: "doc.on.clipboard") }.toggleStyle(.button)
                 .help(session.clipboardEnabled ? L10n.text("文本剪贴板同步：开（桌面获得焦点时双向同步）") : L10n.text("文本剪贴板同步：关"))
+    }
+    @ViewBuilder private var windowControls: some View {
             if windowed {
                 Button { RemoteDesktopWindows.shared.dock(session) } label: { Image(systemName: "rectangle.on.rectangle") }.help(L10n.text("收回到标签"))
             } else {
@@ -73,8 +91,6 @@ struct RemoteDesktopTab: View {
             Button { RemoteDesktopWindows.shared.toggleFullScreen(session) } label: { Image(systemName: "arrow.up.left.and.arrow.down.right") }.help(L10n.text("全屏 · ⌃⌥F"))
             Button { session.connect() } label: { Image(systemName: "arrow.clockwise") }.help(L10n.text("重新连接"))
             Button { session.close() } label: { Image(systemName: "xmark") }.help(L10n.text("关闭桌面 · ⌃⌥W"))
-        }.font(.system(size: 10, weight: .semibold)).buttonStyle(.borderless).padding(.horizontal, 8).frame(minHeight: 30)
-            .background(Color.teal.opacity(0.12))
     }
 
     @ViewBuilder private var overlay: some View {
@@ -83,13 +99,29 @@ struct RemoteDesktopTab: View {
             VStack(spacing: 10) { ProgressView(); Text(session.throughSSH ? L10n.text("正在经 SSH 连接远程桌面…") : L10n.text("正在直连远程桌面…")).foregroundStyle(.secondary) }
         case .credentials(let kind):
             RemoteDesktopLogin(session: session, kind: kind)
+        case .rdpLogin: RDPLogin(session: session)
+        case .certificate(let certificate, let message): RDPCertificatePrompt(session: session, certificate: certificate, message: message)
+        case .withoutNLA(let message):
+            VStack(spacing: 14) {
+                Text(message).frame(maxWidth: 360)
+                HStack {
+                    Button(L10n.text("取消")) { session.close() }.keyboardShortcut(.defaultAction)
+                    Button(L10n.text("继续")) { session.continueWithoutNLA() }
+                }
+            }.padding(20).background(.regularMaterial, in: RoundedRectangle(cornerRadius: 12))
+        case .retry(let attempt, let seconds):
+            VStack(spacing: 12) {
+                Text(L10n.text("连接中断，\(seconds) 秒后第 \(attempt) 次重连。"))
+                Button(L10n.text("立即重连")) { session.connect() }
+            }.padding(20).background(.regularMaterial, in: RoundedRectangle(cornerRadius: 12))
         case .failed(let message):
             VStack(spacing: 12) {
                 Image(systemName: "exclamationmark.triangle").font(.system(size: 28)).foregroundStyle(.orange)
                 Text(message).multilineTextAlignment(.center).frame(maxWidth: 460).textSelection(.enabled)
+                if !session.detail.isEmpty { DisclosureGroup(L10n.text("详情")) { Text(session.detail).font(.caption).textSelection(.enabled) }.frame(maxWidth: 460) }
                 HStack {
                     Button(L10n.text("重新连接")) { session.connect() }.buttonStyle(.borderedProminent)
-                    Button(L10n.text("用系统屏幕共享打开")) { RemoteDesktopWindows.shared.openSystemScreenSharing(session) }
+                    Button(session.isRDP ? L10n.text("用系统远程桌面打开") : L10n.text("用系统屏幕共享打开")) { session.systemFallback?(session) }
                 }
             }.padding(24).background(.regularMaterial, in: RoundedRectangle(cornerRadius: 12))
         case .closed:
@@ -103,6 +135,21 @@ struct RemoteDesktopTab: View {
 
     private var statusBar: some View {
         HStack(spacing: 12) {
+            if session.isRDP {
+                Label(session.throughSSH ? "RDP · SSH" : (session.phase == .connected ? "RDP · TLS" : "RDP"), systemImage: session.phase == .connected ? "lock.fill" : "display").foregroundStyle(.teal)
+                Text(session.endpoint.forwardingTarget).lineLimit(1).truncationMode(.middle)
+                if session.phase == .connected {
+                    if session.nla { Text("NLA") }
+                    Text("\(Int(session.size.width))×\(Int(session.size.height))")
+                    Text(session.metrics).lineLimit(1).layoutPriority(1)
+                }
+            } else {
+                rfbStatus
+            }
+            Spacer()
+        }.font(.system(size: 10).monospacedDigit()).padding(.horizontal, 10).frame(height: 22).background(Color.primary.opacity(0.035))
+    }
+    @ViewBuilder private var rfbStatus: some View {
             if session.throughSSH { Label(L10n.text("经 SSH 加密"), systemImage: "lock.fill").foregroundStyle(.teal) }
             else { Label(L10n.text("未加密直连"), systemImage: "exclamationmark.shield").foregroundStyle(.orange) }
             Text(session.endpoint.forwardingTarget).foregroundStyle(.secondary)
@@ -114,8 +161,6 @@ struct RemoteDesktopTab: View {
                 if !session.status.encoding.isEmpty { Text(session.status.encoding) }
                 if session.clipboardEnabled { Text(session.utf8Clipboard ? L10n.text("剪贴板 UTF-8") : L10n.text("剪贴板 Latin-1")).foregroundStyle(.secondary) }
             }
-            Spacer()
-        }.font(.system(size: 10).monospacedDigit()).padding(.horizontal, 10).frame(height: 22).background(Color.primary.opacity(0.035))
     }
 }
 
@@ -170,11 +215,13 @@ final class RemoteDesktopWindows: NSObject, NSWindowDelegate {
         window.contentView = NSHostingView(rootView: RemoteDesktopTab(session: session, windowed: true))
         window.center(); window.delegate = self
         windows[session.id] = window
+        sessionsByID[session.id] = session
         session.poppedOut = true
         window.makeKeyAndOrderFront(nil)
-        DispatchQueue.main.async { window.makeFirstResponder(session.view) }
+        DispatchQueue.main.async { if session.phase == .connected { window.makeFirstResponder(session.view) } }
     }
     func dock(_ session: RemoteDesktopSession) {
+        sessionsByID.removeValue(forKey: session.id)
         guard let window = windows.removeValue(forKey: session.id) else { session.poppedOut = false; return }
         window.delegate = nil
         if window.styleMask.contains(.fullScreen) { window.toggleFullScreen(nil) }
@@ -189,14 +236,7 @@ final class RemoteDesktopWindows: NSObject, NSWindowDelegate {
     func windowWillClose(_ notification: Notification) {
         guard let window = notification.object as? NSWindow, let identifier = windows.first(where: { $0.value === window })?.key else { return }
         windows.removeValue(forKey: identifier); window.contentView = nil
-        sessionsByID[identifier]?.poppedOut = false
+        sessionsByID.removeValue(forKey: identifier)?.poppedOut = false
     }
-    /// 关闭会话时一并关闭其窗口。
-    func remove(_ session: RemoteDesktopSession) { dock(session); sessionsByID.removeValue(forKey: session.id) }
-    func register(_ session: RemoteDesktopSession) { sessionsByID[session.id] = session }
     private var sessionsByID: [UUID: RemoteDesktopSession] = [:]
-
-    /// 备用入口：内嵌客户端无法满足时改用系统屏幕共享（沿用原有 SSH 通道实现）。
-    func openSystemScreenSharing(_ session: RemoteDesktopSession) { systemFallback?(session) }
-    var systemFallback: ((RemoteDesktopSession) -> Void)?
 }

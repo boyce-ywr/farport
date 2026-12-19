@@ -13,13 +13,17 @@ final class ScreenSharingSession: ObservableObject, Identifiable {
     @Published private(set) var localPort: Int?
     private var relay: ScreenSharingRelay?
     private var stopped = false
-    init(host: HostProfile, endpoint: ScreenSharingEndpoint, throughSSH: Bool, transport: SSHTransport) throws {
+    private let isRDP: Bool
+    init(host: HostProfile, endpoint: ScreenSharingEndpoint, throughSSH: Bool, transport: SSHTransport, isRDP: Bool = false) throws {
+        self.isRDP = isRDP
         hostID = host.id; destination = endpoint.forwardingTarget
-        guard let application = NSWorkspace.shared.urlForApplication(withBundleIdentifier: "com.apple.ScreenSharing") else {
-            throw WorkbenchError.message(L10n.text("找不到 macOS 屏幕共享应用。"))
+        let bundle = isRDP ? "com.microsoft.rdc.macos" : "com.apple.ScreenSharing"
+        guard let application = NSWorkspace.shared.urlForApplication(withBundleIdentifier: bundle) else {
+            throw WorkbenchError.message(isRDP ? L10n.text("请先安装 Microsoft Windows App。") : L10n.text("找不到 macOS 屏幕共享应用。"))
         }
         if throughSSH {
-            let arguments = try transport.screenSharingArguments(for: host, endpoint: endpoint)
+            if isRDP, !confirm(L10n.text("经 SSH 打开系统远程桌面？"), L10n.text("系统客户端将连接 127.0.0.1，可能提示证书名称不符。请核对真实目标 \(endpoint.forwardingTarget) 的证书。")) { throw WorkbenchError.cancelled }
+            let arguments = try isRDP ? transport.rdpArguments(for: host, endpoint: endpoint) : transport.screenSharingArguments(for: host, endpoint: endpoint)
             let environment = transport.environment(for: host)
             state = L10n.text("正在建立本机桌面入口…"); running = true
             relay = try ScreenSharingRelay(makeProcess: {
@@ -29,7 +33,8 @@ final class ScreenSharingSession: ObservableObject, Identifiable {
                 DispatchQueue.main.async {
                     guard let self, !self.stopped else { return }
                     self.localPort = port
-                    if let url = try? ScreenSharingEndpoint(host: "127.0.0.1", port: port).url { self.open(url, application: application) }
+                    do { try self.open(ScreenSharingEndpoint(host: "127.0.0.1", port: port), application: application) }
+                    catch { self.stop(); self.state = error.localizedDescription }
                 }
             }, failure: { [weak self] message in
                 DispatchQueue.main.async {
@@ -38,12 +43,20 @@ final class ScreenSharingSession: ObservableObject, Identifiable {
                 }
             })
         } else {
-            guard let url = endpoint.url else { throw WorkbenchError.message(L10n.text("桌面地址无效。")) }
-            open(url, application: application)
+            try open(endpoint, application: application)
         }
     }
-    private func open(_ url: URL, application: URL) {
-        state = L10n.text("正在打开系统屏幕共享…")
+    private func open(_ endpoint: ScreenSharingEndpoint, application: URL) throws {
+        let url: URL
+        if isRDP {
+            url = FileManager.default.temporaryDirectory.appendingPathComponent("Farport-\(id).rdp")
+            try Data("full address:s:\(endpoint.forwardingTarget)\r\nprompt for credentials:i:1\r\n".utf8).write(to: url, options: .withoutOverwriting)
+            DispatchQueue.main.asyncAfter(deadline: .now() + 60) { try? FileManager.default.removeItem(at: url) }
+            state = L10n.text("正在打开系统远程桌面…")
+        } else {
+            guard let target = endpoint.url else { throw WorkbenchError.message(L10n.text("桌面地址无效。")) }
+            url = target; state = L10n.text("正在打开系统屏幕共享…")
+        }
         NSWorkspace.shared.open([url], withApplicationAt: application, configuration: NSWorkspace.OpenConfiguration()) { [weak self] _, error in
             DispatchQueue.main.async {
                 guard let self, !self.stopped else { return }
@@ -59,18 +72,71 @@ final class ScreenSharingSession: ObservableObject, Identifiable {
 struct ScreenSharingView: View {
     let host: HostProfile
     @ObservedObject var store: AppStore
-    var workspace: Workspace?
+    let workspace: Workspace
     @Environment(\.dismiss) private var dismiss
     @ViewState private var throughSSH = true
     @ViewState private var target = "127.0.0.1"
     @ViewState private var port = 5900
     @ViewState private var errorMessage: String?
+    @ViewState private var rdp: HostProfile
+    @ViewState private var savedHost: HostProfile
+    @ViewState private var useRDP: Bool
+    init(host: HostProfile, store: AppStore, workspace: Workspace) {
+        self.host = host; self.store = store; self.workspace = workspace
+        _rdp = State(initialValue: host)
+        _savedHost = State(initialValue: host)
+        _useRDP = State(initialValue: !host.hasSSH || host.desktopProtocol == "rdp")
+    }
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
             HStack { Text(L10n.text("远程桌面")).font(.title2); Spacer(); Button(L10n.text("关闭")) { dismiss() }.keyboardShortcut(.cancelAction) }
             Text("\(host.name) · \(host.subtitle)").font(.caption).foregroundStyle(.secondary)
+            Picker(L10n.text("桌面协议"), selection: $useRDP) {
+                Text("Windows · RDP").tag(true)
+                Text("Mac / Linux · VNC").tag(false)
+            }.pickerStyle(.segmented).onChange(of: useRDP) { _, _ in errorMessage = nil }
+            if useRDP {
+                RDPSettings(profile: $rdp)
+                HStack {
+                    if let errorMessage { Text(errorMessage).font(.caption).foregroundStyle(.red) }
+                    Spacer()
+                    Button(L10n.text("用系统远程桌面打开")) { openRDP(system: true) }
+                    Button(L10n.text("在 Farport 中打开")) { openRDP(system: false) }.buttonStyle(.borderedProminent).keyboardShortcut(.defaultAction)
+                }
+            } else { vncSettings }
+            Divider()
+            Text(L10n.text("桌面通道与终端独立；关闭此面板不会断开。退出 Farport 会关闭 SSH 桌面通道，直连窗口由系统客户端管理。"))
+                .font(.caption).foregroundStyle(.secondary)
+            ScrollView {
+                VStack(spacing: 10) { ForEach(store.screenSharingSessions.filter { $0.hostID == host.id }) { session in ScreenSharingRow(session: session) } }
+            }.frame(height: 110)
+        }.padding(24).frame(width: 660)
+            .onAppear {
+                if let saved = RemoteDesktopPreferences.load(host.id) { throughSSH = saved.throughSSH; target = saved.target; port = saved.port }
+                if !host.hasSSH { throughSSH = false; target = host.address }
+            }
+    }
+    private func openRDP(system: Bool) {
+        do {
+            guard store.hosts.contains(savedHost) else { throw WorkbenchError.message(L10n.text("主机配置已变化，请关闭后重新打开桌面入口。")) }
+            let endpoint = try ScreenSharingEndpoint(host: rdp.rdpAddress, port: rdp.rdpPort)
+            _ = try store.transport.rdpArguments(for: rdp, endpoint: endpoint)
+            rdp.desktopProtocol = "rdp"
+            if savedHost != rdp { try store.saveHost(rdp); savedHost = rdp }
+            let tunnel = rdp.rdpRoute != "direct"
+            if system {
+                store.screenSharingSessions.removeAll { !$0.running }
+                guard store.screenSharingSessions.count < 8 else { throw WorkbenchError.message(L10n.text("请先断开不再使用的桌面通道。")) }
+                store.screenSharingSessions.append(try ScreenSharingSession(host: rdp, endpoint: endpoint, throughSSH: tunnel, transport: store.transport, isRDP: true))
+                errorMessage = nil
+            } else {
+                workspace.openDesktop(host: rdp, endpoint: endpoint, throughSSH: tunnel, isRDP: true); dismiss()
+            }
+        } catch { errorMessage = error.localizedDescription }
+    }
+    @ViewBuilder private var vncSettings: some View {
             Picker(L10n.text("连接方式"), selection: $throughSSH) {
-                Text(L10n.text("经 SSH 安全连接")).tag(true)
+                Text(L10n.text("经 SSH 安全连接")).tag(true).disabled(!host.hasSSH)
                 Text(L10n.text("可信局域网 / VPN 直连")).tag(false)
             }.pickerStyle(.segmented)
                 .onChange(of: throughSSH) { _, useSSH in target = useSSH ? "127.0.0.1" : host.address }
@@ -88,17 +154,7 @@ struct ScreenSharingView: View {
                 if let errorMessage { Text(errorMessage).font(.caption).foregroundStyle(.red) }
                 Spacer()
                 Button(L10n.text("用系统屏幕共享打开")) { connect() }
-                if workspace != nil { Button(L10n.text("在 Farport 中打开")) { openEmbedded() }.buttonStyle(.borderedProminent).keyboardShortcut(.defaultAction) }
-            }
-            Divider()
-            Text(L10n.text("桌面通道与终端独立；关闭此面板不会断开。退出 Farport 会关闭 SSH 桌面通道，直连窗口由系统客户端管理。"))
-                .font(.caption).foregroundStyle(.secondary)
-            ScrollView {
-                VStack(spacing: 10) { ForEach(store.screenSharingSessions.filter { $0.hostID == host.id }) { session in ScreenSharingRow(session: session) } }
-            }.frame(height: 125)
-        }.padding(24).frame(width: 660)
-            .onAppear {
-                if let saved = RemoteDesktopPreferences.load(host.id) { throughSSH = saved.throughSSH; target = saved.target; port = saved.port }
+                Button(L10n.text("在 Farport 中打开")) { openEmbedded() }.buttonStyle(.borderedProminent).keyboardShortcut(.defaultAction)
             }
     }
     private func openEmbedded() {
@@ -107,7 +163,10 @@ struct ScreenSharingView: View {
                 throw WorkbenchError.message(L10n.text("主机配置已变化，请关闭后重新打开桌面入口。"))
             }
             let endpoint = try ScreenSharingEndpoint(host: target, port: port)
-            workspace?.openDesktop(host: host, endpoint: endpoint, throughSSH: throughSSH)
+            if savedHost.desktopProtocol == "rdp", savedHost.hasSSH, store.hosts.contains(savedHost) {
+                var vnc = savedHost; vnc.desktopProtocol = "vnc"; try store.saveHost(vnc)
+            }
+            workspace.openDesktop(host: host, endpoint: endpoint, throughSSH: throughSSH)
             dismiss()
         } catch { errorMessage = error.localizedDescription }
     }

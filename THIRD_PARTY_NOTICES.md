@@ -9,6 +9,16 @@ Farport 自有代码采用 [MIT 许可证](LICENSE)。第三方组件仍遵循�
 - 许可证：MIT。上游许可文本包含 Miguel de Icaza、xterm.js authors、SourceLair、Christopher Jeffrey 的署名。
 - 完整许可随应用位于 `Contents/Resources/ThirdParty/SwiftTerm-LICENSE.txt`；构建时从锁定版本的依赖中复制，不改写许可。
 
+## IronRDP 0.18.0
+
+macOS 通过 `farport-rdp-core` 静态链接 [Devolutions/IronRDP](https://github.com/Devolutions/IronRDP)。依赖版本见 `rdp-core/Cargo.lock`，动态分辨率补丁及来源见 `rdp-core/vendor/README.md`。IronRDP 采用 MIT 或 Apache-2.0 双许可，以下为使用的 MIT 许可：
+
+> Permission is hereby granted, free of charge, to any person obtaining a copy of this software and associated documentation files (the "Software"), to deal in the Software without restriction, including without limitation the rights to use, copy, modify, merge, publish, distribute, sublicense, and/or sell copies of the Software, and to permit persons to whom the Software is furnished to do so, subject to the following conditions:
+>
+> The above copyright notice and this permission notice shall be included in all copies or substantial portions of the Software.
+>
+> THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
+
 ## OpenSSH
 
 客户端调用 macOS 系统自带的 `ssh`，未将另一份 OpenSSH 二进制打包到应用中。

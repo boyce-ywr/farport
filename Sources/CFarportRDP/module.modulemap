@@ -1,0 +1,4 @@
+module CFarportRDP {
+    header "../../rdp-core/include/farport_rdp.h"
+    export *
+}

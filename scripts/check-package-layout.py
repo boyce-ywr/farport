@@ -16,9 +16,11 @@ with tempfile.TemporaryDirectory(prefix="farport-package-check-") as temporary:
         (root / directory).mkdir(parents=True)
     shutil.copy2(repository / "scripts/package.sh", root / "scripts/package.sh")
     (root / "scripts/prepare-swiftterm.sh").write_text("#!/bin/bash\nexit 0\n")
+    (root / "scripts/build-rdp-core.sh").write_text("#!/bin/bash\nexit 0\n")
     (root / "scripts/check-swiftterm-source.py").write_text("print('fixture')\n")
     shutil.copy2(repository / "Resources/Info.plist", root / "Resources/Info.plist")
     (root / "LICENSE").write_text("fixture")
+    (root / "THIRD_PARTY_NOTICES.md").write_text("IronRDP fixture")
     (root / ".build/swiftterm/LICENSE").write_text("fixture")
     (root / ".build/AppIcon.icns").write_bytes(b"fixture")
     for architecture in ("arm64", "x86_64"):
@@ -60,6 +62,7 @@ exit 0
     package("--arm64-only")
     normal = root / "dist/arm64/Farport.app"
     assert info(normal)["CFBundleIdentifier"] == "local.sshworkbench.mac"
+    assert (normal / "Contents/Resources/ThirdParty/THIRD_PARTY_NOTICES.md").read_text() == "IronRDP fixture"
     (normal / "normal-marker").write_text("keep")
     (root / "dist/Farport.app/alias-marker").write_text("keep")
     for arguments in (("--arm64-only", "--preview"), ("--preview", "--arm64-only")):
