@@ -27,6 +27,41 @@ struct RDPSettings: View {
     }
 }
 
+/// 工具栏“特殊键”菜单：本机会截走或不便按出的组合键。按下后依次松开，键位都是 Set 1 扫描码。
+enum RDPSpecialKey: CaseIterable {
+    case ctrlAltDelete, taskManager, altTab, altF4, windows, run, explorer, desktop, lock, inputMethod, printScreen
+    var scans: [UInt16] {
+        switch self {
+        case .ctrlAltDelete: [0x1D, 0x38, 0xE053]
+        case .taskManager: [0x1D, 0x2A, 0x01]
+        case .altTab: [0x38, 0x0F]
+        case .altF4: [0x38, 0x3E]
+        case .windows: [0xE05B]
+        case .run: [0xE05B, 0x13]
+        case .explorer: [0xE05B, 0x12]
+        case .desktop: [0xE05B, 0x20]
+        case .lock: [0xE05B, 0x26]
+        case .inputMethod: [0xE05B, 0x39]
+        case .printScreen: [0xE037]
+        }
+    }
+    var title: String {
+        switch self {
+        case .ctrlAltDelete: L10n.text("发送 Ctrl+Alt+Del")
+        case .taskManager: L10n.text("Ctrl+Shift+Esc（任务管理器）")
+        case .altTab: "Alt+Tab"
+        case .altF4: L10n.text("Alt+F4（关闭窗口）")
+        case .windows: "Win"
+        case .run: L10n.text("Win+R（运行）")
+        case .explorer: L10n.text("Win+E（文件资源管理器）")
+        case .desktop: L10n.text("Win+D（显示桌面）")
+        case .lock: L10n.text("Win+L（锁定）")
+        case .inputMethod: L10n.text("Win+空格（切换输入法）")
+        case .printScreen: "Print Screen"
+        }
+    }
+}
+
 struct RDPControls: View {
     @ObservedObject var session: RemoteDesktopSession
     var body: some View {
@@ -34,15 +69,23 @@ struct RDPControls: View {
             Text(L10n.text("适应窗口")).tag(false)
             Text("1:1").tag(true)
         }.labelsHidden().pickerStyle(.segmented).controlSize(.small).frame(width: 125).disabled(session.phase != .connected)
+        Toggle(isOn: $session.readOnly) { Image(systemName: session.readOnly ? "eye" : "hand.point.up.left") }.toggleStyle(.button)
+            .help(session.readOnly ? L10n.text("只读：开（不发送键盘和鼠标）") : L10n.text("只读：关"))
         Menu {
-            Button(L10n.text("发送 Ctrl+Alt+Del")) { session.sendShortcut([0x1D, 0x38, 0xE053]) }
-            Button("Alt+Tab") { session.sendShortcut([0x38, 0x0F]) }
-            Button("Win") { session.sendShortcut([0xE05B]) }
+            Button(L10n.text("拷贝截图")) { session.copyScreenshot() }
+            Button(L10n.text("保存截图…")) { session.saveScreenshot() }
+        } label: { Image(systemName: "camera") }.menuStyle(.borderlessButton).frame(width: 26).help(L10n.text("截图"))
+            .disabled(session.phase != .connected)
+        Menu {
+            ForEach(Array(RDPSpecialKey.allCases.enumerated()), id: \.offset) { index, key in
+                if index == 4 || index == 10 { Divider() }
+                Button(key.title) { session.sendShortcut(key.scans) }.disabled(session.readOnly || session.phase != .connected)
+            }
             Divider()
             Toggle(L10n.text("左 ⌘ 映射为 Win（默认 Ctrl）"), isOn: $session.commandAsWin)
             Text(L10n.text("右 ⌘ 为 Win，中文请切换远端输入法。"))
-            Text(L10n.text("Farport 快捷键：⌃⌥F 全屏 · ⌃⌥Esc 释放键盘 · ⌃⌥W 关闭桌面"))
-        } label: { Image(systemName: "keyboard") }.menuStyle(.borderlessButton).frame(width: 26)
+            Text(L10n.text("Farport 快捷键：⌃⌥F 全屏 · ⌃⌥Esc 释放键盘 · ⌃⌥W 关闭桌面 · ⌃⌥⌫ Ctrl+Alt+Del"))
+        } label: { Image(systemName: "keyboard") }.menuStyle(.borderlessButton).frame(width: 26).help(L10n.text("特殊键"))
             .onChange(of: session.commandAsWin) { _, value in
                 session.view.releaseInput(); UserDefaults.standard.set(value, forKey: "rdp.commandWin." + session.host.id.uuidString)
             }

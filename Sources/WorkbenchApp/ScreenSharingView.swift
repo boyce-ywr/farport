@@ -14,8 +14,11 @@ final class ScreenSharingSession: ObservableObject, Identifiable {
     private var relay: ScreenSharingRelay?
     private var stopped = false
     private let isRDP: Bool
-    init(host: HostProfile, endpoint: ScreenSharingEndpoint, throughSSH: Bool, transport: SSHTransport, isRDP: Bool = false) throws {
+    /// 写进 .rdp 的登录名提示（不含密码）。
+    private let rdpUsername: String
+    init(host: HostProfile, endpoint: ScreenSharingEndpoint, throughSSH: Bool, transport: SSHTransport, isRDP: Bool = false, username: String? = nil, domain: String? = nil) throws {
         self.isRDP = isRDP
+        rdpUsername = Self.rdpUsername(username ?? host.desktopUsername ?? "", domain: domain ?? host.domain ?? "")
         hostID = host.id; destination = endpoint.forwardingTarget
         let bundle = isRDP ? "com.microsoft.rdc.macos" : "com.apple.ScreenSharing"
         guard let application = NSWorkspace.shared.urlForApplication(withBundleIdentifier: bundle) else {
@@ -50,7 +53,7 @@ final class ScreenSharingSession: ObservableObject, Identifiable {
         let url: URL
         if isRDP {
             url = FileManager.default.temporaryDirectory.appendingPathComponent("Farport-\(id).rdp")
-            try Data("full address:s:\(endpoint.forwardingTarget)\r\nprompt for credentials:i:1\r\n".utf8).write(to: url, options: .withoutOverwriting)
+            try Data(Self.rdpFile(target: endpoint.forwardingTarget, username: rdpUsername).utf8).write(to: url, options: .withoutOverwriting)
             DispatchQueue.main.asyncAfter(deadline: .now() + 60) { try? FileManager.default.removeItem(at: url) }
             state = L10n.text("正在打开系统远程桌面…")
         } else {
@@ -64,6 +67,18 @@ final class ScreenSharingSession: ObservableObject, Identifiable {
                 else { self.state = L10n.text("已打开系统客户端；登录与桌面状态请以系统窗口为准。") }
             }
         }
+    }
+    /// `.rdp` 文件内容：地址、登录名提示和“询问凭据”，不含密码。字段里不能有换行。
+    nonisolated static func rdpFile(target: String, username: String) -> String {
+        var lines = ["full address:s:\(target)", "prompt for credentials:i:1"]
+        if !username.isEmpty { lines.append("username:s:\(username)") }
+        return lines.joined(separator: "\r\n") + "\r\n"
+    }
+    nonisolated static func rdpUsername(_ username: String, domain: String) -> String {
+        let clean = { (text: String) in text.trimmingCharacters(in: .whitespacesAndNewlines).filter { !$0.isNewline && $0 != "\0" } }
+        let user = clean(username), realm = clean(domain)
+        guard !user.isEmpty else { return "" }
+        return realm.isEmpty || user.contains("\\") || user.contains("@") ? user : realm + "\\" + user
     }
     func stop() { stopped = true; relay?.stop(); relay = nil; running = false; state = L10n.text("桌面通道已停止") }
     deinit { relay?.stop() }

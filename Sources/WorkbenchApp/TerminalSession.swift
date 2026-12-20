@@ -1257,7 +1257,8 @@ extension Workspace {
         do {
             store.screenSharingSessions.removeAll { !$0.running }
             guard store.screenSharingSessions.count < 8 else { throw WorkbenchError.message(L10n.text("请先断开不再使用的桌面通道。")) }
-            let session = try ScreenSharingSession(host: desktop.host, endpoint: desktop.endpoint, throughSSH: desktop.throughSSH, transport: store.transport, isRDP: desktop.isRDP)
+            let session = try ScreenSharingSession(host: desktop.host, endpoint: desktop.endpoint, throughSSH: desktop.throughSSH, transport: store.transport, isRDP: desktop.isRDP,
+                                                   username: desktop.isRDP ? desktop.savedUsername : nil, domain: desktop.isRDP ? desktop.domain : nil)
             store.screenSharingSessions.append(session)
         } catch { desktop.show(error.localizedDescription) }
     }

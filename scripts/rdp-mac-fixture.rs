@@ -24,10 +24,16 @@ fn main() {
         InputSeen::MouseButton { x: 512, y: 384, button: "Left".into(), pressed: true },
         InputSeen::MouseButton { x: 512, y: 384, button: "Left".into(), pressed: false },
         InputSeen::VerticalScroll { value: -120 },
+        InputSeen::KeyPressed { code: 0x1d, extended: false },
+        InputSeen::KeyPressed { code: 0x2a, extended: false },
+        InputSeen::KeyPressed { code: 0x01, extended: false },
+        InputSeen::KeyReleased { code: 0x01, extended: false },
+        InputSeen::KeyReleased { code: 0x2a, extended: false },
+        InputSeen::KeyReleased { code: 0x1d, extended: false },
     ] {
         assert_eq!(server.next_input(wait, |event| !matches!(event, InputSeen::MouseMove { .. } | InputSeen::Other)), Some(expected));
     }
-    println!("PASS · 靶机收到 Ctrl+C、右 Win 与失焦释放、中心点击和滚轮 -120");
+    println!("PASS · 靶机收到 Ctrl+C、右 Win 与失焦释放、中心点击、滚轮 -120 和特殊键 Ctrl+Shift+Esc，只读期间的按键与点击没有漏出");
     drop(server);
     std::thread::sleep(Duration::from_millis(1400));
     let server = target::serve_with(Security::Nla, port, identity);
