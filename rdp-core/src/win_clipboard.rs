@@ -1,4 +1,4 @@
-use crate::channels::{checked, supported};
+use crate::channels::{checked, inbound_formats, supported};
 use ironrdp::client::rdp::{RdpClient, RdpInputSender};
 use ironrdp_cliprdr::backend::{ClipboardMessage as Message, ClipboardMessageProxy, CliprdrBackend, CliprdrBackendFactory};
 use ironrdp_cliprdr::pdu::{ClipboardFormat, ClipboardFormatId as Id, ClipboardGeneralCapabilityFlags, FileContentsRequest, FileContentsResponse, FileDescriptor, FormatDataRequest, FormatDataResponse, LockDataId};
@@ -228,7 +228,7 @@ impl CliprdrBackend for Backend {
     fn on_format_list_response(&mut self, ok: bool) { self.proxy.clipboard.state.lock().unwrap().flush(Some(ok)); }
     fn on_process_negotiated_capabilities(&mut self, flags: ClipboardGeneralCapabilityFlags) { self.native.lock().unwrap().on_process_negotiated_capabilities(flags); }
     fn on_remote_copy(&mut self, formats: &[ClipboardFormat]) {
-        let formats: Vec<_> = formats.iter().filter(|format| supported(format)).cloned().collect();
+        let formats = inbound_formats(formats);
         {
             let mut state = self.proxy.clipboard.state.lock().unwrap();
             state.pending = None;

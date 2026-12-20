@@ -118,6 +118,12 @@ struct LocalShell { id: String, title: String }
 #[tauri::command(async)]
 fn local_shells() -> Vec<LocalShell> {
     let mut shells = vec![LocalShell { id: "powershell".into(), title: "PowerShell".into() }, LocalShell { id: "cmd".into(), title: "CMD".into() }];
+    // 没装过发行版的机器上，系统自带的 wsl.exe 会另开一个控制台窗口提示“按任意键安装”，盖住 Farport 并抢走焦点。
+    // 发行版登记在当前用户的 Lxss 键下：没有这个键就不调 wsl.exe。
+    let mut registered = std::process::Command::new("reg.exe");
+    registered.args(["query", r"HKCU\Software\Microsoft\Windows\CurrentVersion\Lxss"]).stdin(std::process::Stdio::null()).stdout(std::process::Stdio::null()).stderr(std::process::Stdio::null());
+    { use std::os::windows::process::CommandExt; registered.creation_flags(0x0800_0000); }
+    if !registered.status().is_ok_and(|status| status.success()) { return shells; }
     let mut command = std::process::Command::new("wsl.exe");
     command.args(["-l", "-q"]);
     { use std::os::windows::process::CommandExt; command.creation_flags(0x0800_0000); }

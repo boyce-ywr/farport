@@ -217,6 +217,8 @@ export class Desktop {
   private queue: InputRecord[] = [];
   private wheel = new Wheel();
   private capture = false;
+  /** 开着捕获时界面仍收到了几次 Win 键（钩子没拦住），诊断用。 */
+  private captureMissed = 0;
   private windowFocus = () => { if (this.shown()) this.syncFocus(); };
   private windowBlur = () => { if (this.visible) { this.syncFocus(false); this.releaseKeys(); } };
   private prompt = h("div", { class: "desktop-consent" });
@@ -586,6 +588,11 @@ export class Desktop {
   /** 桌面有键盘焦点时处理一个按键。返回 true 表示这个键已经处理（发给了远端或执行了本地动作），别的快捷键处理不要再碰它。 */
   key(event: KeyboardEvent): boolean {
     if (!this.hasKeyboard) return false;
+    // 开着“捕获系统快捷键”却在这里收到了 Win：说明原生钩子没拦住，本机会接着打开开始菜单。说一次，指向工具栏。
+    if (this.capture && !this.viewOnly && event.type === "keydown" && (event.code === "MetaLeft" || event.code === "MetaRight")) {
+      this.captureMissed += 1;
+      if (this.captureMissed === 1) toast(t("本机系统先处理了 Win 键，捕获没有生效。请用工具栏“发送按键”发送 Win、Alt+Tab 等组合。"), "error");
+    }
     const route = routeKey({ code: event.code, ctrl: event.ctrlKey, alt: event.altKey, altGraph: event.getModifierState("AltGraph"), meta: event.metaKey });
     if (route.to === "local") return false;
     event.preventDefault(); event.stopImmediatePropagation();
@@ -655,7 +662,7 @@ export class Desktop {
       { label: keyLabels.winSpace(), disabled: this.viewOnly, action: () => this.sendKeys("winSpace") },
       { label: t("用本机输入法发送文字…"), disabled: this.viewOnly, action: () => void this.localText() },
       null,
-      { label: this.capture ? t("停止捕获系统快捷键") : t("捕获系统快捷键（实验）"), disabled: this.viewOnly, action: () => { this.capture = !this.capture; this.renderToolbar(); if (this.hasKeyboard) this.syncFocus(); else this.focus(); } },
+      { label: this.capture ? t("停止捕获系统快捷键") : t("捕获系统快捷键（实验）"), disabled: this.viewOnly, action: () => { this.capture = !this.capture; this.captureMissed = 0; this.renderToolbar(); if (this.hasKeyboard) this.syncFocus(); else this.focus(); } },
     ]);
     const shotMenu = (event: MouseEvent) => menu(event, [
       { label: t("复制截图到剪贴板"), disabled: this.session === null, action: () => void this.screenshot("copy") },
@@ -744,7 +751,7 @@ export class Desktop {
       const stats = this.screen.stats;
       const keyboard = this.session === null ? null : await invoke<KeyboardState>("rdp_keyboard_state", { id: this.session }).catch(() => null);
       const keys = keyboard ? `keyboard hook: capture=${this.capture} installed=${keyboard.installed} installs=${keyboard.installs} failures=${keyboard.failures} callbacks=${keyboard.callbacks} candidates=${keyboard.candidates} injected=${keyboard.injected} forwarded=${keyboard.forwarded} last-key=${keyboard.lastKey}` : "keyboard hook: (no session)";
-      await navigator.clipboard.writeText(`${base}\n\ndesktop session lifecycle:\n${lines.join("\n") || "(none)"}\n\nrenderer: frames=${stats.frames} full=${stats.full} rects=${stats.rects} dropped=${stats.dropped} upload-ms=${stats.uploadMs.toFixed(1)} texture=${this.screen.width}x${this.screen.height} context-lost=${stats.lost}\nview-only=${this.viewOnly}\n${keys}`);
+      await navigator.clipboard.writeText(`${base}\n\ndesktop session lifecycle:\n${lines.join("\n") || "(none)"}\n\nrenderer: frames=${stats.frames} full=${stats.full} rects=${stats.rects} dropped=${stats.dropped} upload-ms=${stats.uploadMs.toFixed(1)} texture=${this.screen.width}x${this.screen.height} context-lost=${stats.lost}\nview-only=${this.viewOnly}\n${keys} win-reached-page=${this.captureMissed}`);
       toast(t("已复制连接诊断（不含密码与密钥内容）。"));
     } catch (error) { toast(failure(error), "error"); }
   }

@@ -11,6 +11,11 @@
 //!
 //! 只读时一个都不转发。钩子线程只在桌面有焦点时存在，失焦即卸载并让远端松开所有键。
 //! 每次回调都计数（[`Counters`]），“复制连接诊断”里能看到钩子到底有没有被系统调用、转发了几个键。
+//!
+//! 已知限制（2026-12-20 在 Windows Server 2025 上实测，见 `docs/issues/2026-12-20-Windows内嵌RDP系统快捷键与实机补测.md`）：
+//! Farport 的窗口在前台时，这个钩子装上了却收不到回调，Win、Alt+Tab 仍由本机处理；同一会话里别的窗口在前台时，
+//! 同样的钩子收得到。在远程桌面会话里和挪到控制台之后结果相同，不是嵌套远程桌面造成的。换到主线程、给钩子线程建窗口
+//! 都没有改善。这时界面会提示改用工具栏的“发送按键”。
 use super::{Desktops, Entry, Failure};
 use farport_rdp_core::{InputEvent, SessionState};
 use std::cell::RefCell;

@@ -13,7 +13,7 @@
 //!
 //! `--stdin` 的命令，一行一条：`win`、`alt+tab`、`ctrl+shift+esc` 这类组合（依次按下、逆序松开）；
 //! `run <命令>`（Win+R 后敲进去回车）；`text <文字>`（Unicode 字符事件）；`shot <路径>`（存当前画面）；
-//! `wait <毫秒>`；`quit`。用它从“外层客户端”往一个会话里送按键，验证嵌套远程桌面里的按键路径。
+//! `click <x> <y>`（左键单击）；`wait <毫秒>`；`quit`。用它从“外层客户端”往一个会话里送按键，验证嵌套远程桌面里的按键路径。
 //!
 //! 密码只从环境变量 `FARPORT_PROBE_PASSWORD` 读。不带 `--trust-first` 也不带 `--pin` 时，
 //! 遇到系统不信任的证书会像产品一样停下并打印指纹。
@@ -367,6 +367,18 @@ fn command(session: &Session, sink: &Counting, line: &str) {
             }
         }
         "wait" => std::thread::sleep(Duration::from_millis(rest.parse().unwrap_or(0))),
+        "click" => {
+            let mut numbers = rest.split_whitespace().filter_map(|value| value.parse::<u16>().ok());
+            let (Some(x), Some(y)) = (numbers.next(), numbers.next()) else {
+                println!("用法：click <x> <y>");
+                return;
+            };
+            session.input(InputEvent::MouseMove { x, y });
+            std::thread::sleep(Duration::from_millis(50));
+            session.input(InputEvent::MouseButton { button: farport_rdp_core::MouseButton::Left, pressed: true });
+            std::thread::sleep(Duration::from_millis(50));
+            session.input(InputEvent::MouseButton { button: farport_rdp_core::MouseButton::Left, pressed: false });
+        }
         "shot" => {
             let screen = sink.screen.lock().unwrap();
             match write_bmp(std::path::Path::new(rest), &screen.pixels, (usize::from(screen.width), usize::from(screen.height))) {

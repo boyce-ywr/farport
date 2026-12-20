@@ -33,6 +33,19 @@ pub(crate) fn supported(format: &ClipboardFormat) -> bool {
         || (format.id().is_registered() && format.name() == Some(&ClipboardFormatName::FILE_LIST))
 }
 
+/// 远端发来的格式列表里，`CF_DIB` 排在 `CF_DIBV5` 前面时，后者是远端系统从前者合成的：
+/// Windows 从带 `BI_BITFIELDS` 掩码的 `CF_DIB` 合成 `CF_DIBV5` 时会把掩码当像素，整幅图错开 3 个像素。
+/// 这时只要 `CF_DIB`，本机需要 `CF_DIBV5` 时由本机系统从它转换。本机发往远端的方向，原生后端已经这样做了。
+#[cfg(any(windows, test))]
+pub(crate) fn inbound_formats(formats: &[ClipboardFormat]) -> Vec<ClipboardFormat> {
+    let mut kept: Vec<ClipboardFormat> = formats.iter().filter(|format| supported(format)).cloned().collect();
+    let first_bitmap = kept.iter().find(|format| matches!(format.id(), Id::CF_DIB | Id::CF_DIBV5)).map(ClipboardFormat::id);
+    if first_bitmap == Some(Id::CF_DIB) {
+        kept.retain(|format| format.id() != Id::CF_DIBV5);
+    }
+    kept
+}
+
 #[cfg(any(windows, test))]
 pub(crate) fn checked<'data>(id: Id, response: FormatDataResponse<'data>) -> FormatDataResponse<'data> {
     if id != Id::CF_UNICODETEXT || response.is_error() {
@@ -57,6 +70,18 @@ pub(crate) fn checked<'data>(id: Id, response: FormatDataResponse<'data>) -> For
 mod tests {
     use super::*;
     use ironrdp_cliprdr::pdu::{FileDescriptor, PackedFileList};
+
+    #[test]
+    fn a_dibv5_synthesized_from_the_remote_dib_is_not_taken() {
+        let named = |id: u32, name: &'static str| ClipboardFormat::new(Id::new(id)).with_name(ClipboardFormatName::new(name));
+        // 远端 .NET 程序复制的图片：rdpclip 列出 System.Drawing.Bitmap、CF_DIB、CF_DIBV5（实机上看到的顺序）。
+        let remote = [named(49498, "System.Drawing.Bitmap"), ClipboardFormat::new(Id::CF_DIB), ClipboardFormat::new(Id::CF_DIBV5)];
+        assert_eq!(inbound_formats(&remote).iter().map(ClipboardFormat::id).collect::<Vec<_>>(), [Id::CF_DIB]);
+        // 程序自己先放的是 CF_DIBV5：那份是原始数据，两个都留。
+        let original = [ClipboardFormat::new(Id::CF_DIBV5), ClipboardFormat::new(Id::CF_DIB), ClipboardFormat::new(Id::CF_UNICODETEXT)];
+        assert_eq!(inbound_formats(&original).iter().map(ClipboardFormat::id).collect::<Vec<_>>(), [Id::CF_DIBV5, Id::CF_DIB, Id::CF_UNICODETEXT]);
+        assert_eq!(inbound_formats(&[ClipboardFormat::new(Id::CF_DIBV5)]).len(), 1);
+    }
 
     #[test]
     fn audio_latency_defaults_and_bounds() {
