@@ -8,7 +8,12 @@
 //! … -- 10.0.0.5 --user alice --resize 1600x900 --trust-first                连上 6 秒后改分辨率
 //! … -- 10.0.0.5 --user alice --stir --trust-first                           让远端画面动起来
 //! … -- 10.0.0.5 --user alice --pin <sha256>                                 只认这个指纹
+//! … -- 10.0.0.5 --user alice --seconds 3600 --stdin --trust-first             连上后从标准输入读命令
 //! ```
+//!
+//! `--stdin` 的命令，一行一条：`win`、`alt+tab`、`ctrl+shift+esc` 这类组合（依次按下、逆序松开）；
+//! `run <命令>`（Win+R 后敲进去回车）；`text <文字>`（Unicode 字符事件）；`shot <路径>`（存当前画面）；
+//! `wait <毫秒>`；`quit`。用它从“外层客户端”往一个会话里送按键，验证嵌套远程桌面里的按键路径。
 //!
 //! 密码只从环境变量 `FARPORT_PROBE_PASSWORD` 读。不带 `--trust-first` 也不带 `--pin` 时，
 //! 遇到系统不信任的证书会像产品一样停下并打印指纹。
@@ -125,13 +130,14 @@ struct Args {
     stir: Option<String>,
     screenshot: Option<std::path::PathBuf>,
     pause: bool,
+    stdin: bool,
 }
 
 const DEFAULT_STIR: &str = "powershell -NoProfile -Command \"mode con cols=200 lines=60; 1..4000 | % { Write-Host ('#' * (($_ * 7) % 190)) -ForegroundColor ($_ % 15) -BackgroundColor (($_ + 5) % 15) }\"";
 
 fn parse() -> Result<Args, String> {
     let mut args = std::env::args().skip(1);
-    let mut parsed = Args { host: String::new(), port: 3389, user: String::new(), domain: None, via: None, seconds: 10, width: 1920, height: 1080, nla: true, pin: None, trust_first: false, resize: Vec::new(), stir: None, screenshot: None, pause: false };
+    let mut parsed = Args { host: String::new(), port: 3389, user: String::new(), domain: None, via: None, seconds: 10, width: 1920, height: 1080, nla: true, pin: None, trust_first: false, resize: Vec::new(), stir: None, screenshot: None, pause: false, stdin: false };
     let mut target = None;
     let size = |text: String| -> Result<(u16, u16), String> {
         let (width, height) = text.split_once('x').ok_or("尺寸的格式是 宽x高")?;
@@ -152,6 +158,7 @@ fn parse() -> Result<Args, String> {
             "--stir" => parsed.stir = Some(DEFAULT_STIR.to_owned()),
             "--run" => parsed.stir = Some(value("--run")?),
             "--pause" => parsed.pause = true,
+            "--stdin" => parsed.stdin = true,
             "--screenshot" => parsed.screenshot = Some(value("--screenshot")?.into()),
             other if other.starts_with("--") => return Err(format!("不认识的参数 {other}")),
             other => target = Some(other.to_owned()),
@@ -236,8 +243,27 @@ fn main() {
         let mut stirred = args.stir.is_none();
         let mut paused = !args.pause;
         let mut ended = false;
+        let commands = args.stdin.then(|| {
+            let (sender, receiver) = std::sync::mpsc::channel::<String>();
+            std::thread::spawn(move || {
+                for line in std::io::stdin().lines().map_while(Result::ok) {
+                    if sender.send(line).is_err() {
+                        break;
+                    }
+                }
+            });
+            receiver
+        });
         while connected.elapsed() < Duration::from_secs(args.seconds) {
             std::thread::sleep(Duration::from_millis(100));
+            if let Some(line) = commands.as_ref().and_then(|commands| commands.try_recv().ok()) {
+                let line = line.trim();
+                println!("[{:>6}ms] command {line}", started.elapsed().as_millis());
+                if line == "quit" {
+                    break;
+                }
+                command(&session, &sink, line);
+            }
             if states.lock().unwrap().iter().any(SessionState::is_terminal) {
                 ended = true;
                 break;
@@ -300,6 +326,68 @@ fn print_log(session: &Session) {
     let origin = log.first().map(|entry| entry.at_ms).unwrap_or(0);
     for entry in log {
         println!("  +{:>6}ms {:<16} {}", entry.at_ms - origin, entry.phase, entry.detail);
+    }
+}
+
+/// 组合键里的一个键：名字 → 扫描码（Set 1）与 E0 前缀。
+fn named_key(name: &str) -> Option<(u8, bool)> {
+    Some(match name {
+        "ctrl" => (0x1d, false),
+        "alt" => (0x38, false),
+        "shift" => (0x2a, false),
+        "win" => (0x5b, true),
+        "rwin" => (0x5c, true),
+        "tab" => (0x0f, false),
+        "esc" => (0x01, false),
+        "enter" => (0x1c, false),
+        "space" => (0x39, false),
+        "del" => (0x53, true),
+        "end" => (0x4f, true),
+        "f4" => (0x3e, false),
+        "r" => (0x13, false),
+        "d" => (0x20, false),
+        "e" => (0x12, false),
+        "l" => (0x26, false),
+        "x" => (0x2d, false),
+        "s" => (0x1f, false),
+        _ => return None,
+    })
+}
+
+/// 执行一条 `--stdin` 命令。
+fn command(session: &Session, sink: &Counting, line: &str) {
+    let (verb, rest) = line.split_once(' ').unwrap_or((line, ""));
+    match verb {
+        "run" => stir(session, rest),
+        "text" => {
+            for character in rest.chars() {
+                session.input(InputEvent::Unicode { character, pressed: true });
+                session.input(InputEvent::Unicode { character, pressed: false });
+                std::thread::sleep(Duration::from_millis(8));
+            }
+        }
+        "wait" => std::thread::sleep(Duration::from_millis(rest.parse().unwrap_or(0))),
+        "shot" => {
+            let screen = sink.screen.lock().unwrap();
+            match write_bmp(std::path::Path::new(rest), &screen.pixels, (usize::from(screen.width), usize::from(screen.height))) {
+                Ok(()) => println!("screenshot {rest} {}x{}", screen.width, screen.height),
+                Err(error) => println!("screenshot failed: {error}"),
+            }
+        }
+        chord => {
+            let Some(keys) = chord.split('+').map(named_key).collect::<Option<Vec<_>>>() else {
+                println!("不认识的命令 {line}");
+                return;
+            };
+            for &(code, extended) in &keys {
+                session.input(InputEvent::Key { code, extended, pressed: true });
+                std::thread::sleep(Duration::from_millis(60));
+            }
+            for &(code, extended) in keys.iter().rev() {
+                session.input(InputEvent::Key { code, extended, pressed: false });
+                std::thread::sleep(Duration::from_millis(60));
+            }
+        }
     }
 }
 

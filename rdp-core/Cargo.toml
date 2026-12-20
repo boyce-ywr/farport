@@ -66,3 +66,8 @@ windows-sys = { version = "0.61", features = ["Win32_UI_WindowsAndMessaging", "W
 [patch.crates-io]
 ironrdp-client = { path = "vendor/ironrdp-client" }
 ironrdp-session = { path = "vendor/ironrdp-session" }
+
+# 进程内靶机做成独立程序：监听回环端口、打印收到的每个输入。实机验证壳的键盘与系统快捷键时用。
+[[example]]
+name = "rdp-target"
+required-features = ["test-target"]
