@@ -119,7 +119,7 @@ enum RDPLiveChecks {
         return seconds(usage.ru_utime) + seconds(usage.ru_stime)
     }
 
-    /// 本机切到简体拼音输入法，向本进程投递真实键盘事件，看按键是否仍以扫描码到远端、没有被本机输入法组字。结束后恢复原输入法。
+    /// 本机切到简体拼音输入法，向本进程的事件队列投递键盘事件，看按键是否仍以扫描码到远端、没有被本机输入法组字。结束后恢复原输入法。
     @discardableResult
     static func localInputMethod(_ desktop: RemoteDesktopSession, window: NSWindow, source: String = "com.apple.inputmethod.SCIM.ITABC") async throws -> Int {
         let filter = [kTISPropertyInputSourceID as String: source] as CFDictionary
@@ -134,15 +134,22 @@ enum RDPLiveChecks {
         let current = TISCopyCurrentKeyboardInputSource().takeRetainedValue()
         let identifier = Unmanaged<CFString>.fromOpaque(TISGetInputSourceProperty(current, kTISPropertyInputSourceID)).takeUnretainedValue() as String
         let before = desktop.view.rdpKeyEvents
-        let codes: [CGKeyCode] = [45, 34, 4, 0, 31, 49, 36] // n i h a o 空格 回车
-        for code in codes {
-            CGEvent(keyboardEventSource: nil, virtualKey: code, keyDown: true)?.postToPid(getpid())
-            CGEvent(keyboardEventSource: nil, virtualKey: code, keyDown: false)?.postToPid(getpid())
+        // 真实按键要靠 CGEvent 投递，但本机测试进程没有辅助功能权限，投递的事件到不了应用（英文输入法下对照也是 0）。
+        // 这里改为把键盘事件放进应用自己的事件队列：从 NSApplication.sendEvent 开始走完整条应用内路径
+        // （本地事件监视器、窗口、第一响应者），本机输入法若要介入也只能在这条路径上。
+        let codes: [(UInt16, String)] = [(45, "n"), (34, "i"), (4, "h"), (0, "a"), (31, "o"), (49, " "), (36, "\r")]
+        for (code, text) in codes {
+            for type in [NSEvent.EventType.keyDown, .keyUp] {
+                if let event = NSEvent.keyEvent(with: type, location: .zero, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber,
+                                                context: nil, characters: text, charactersIgnoringModifiers: text, isARepeat: false, keyCode: code) {
+                    NSApp.postEvent(event, atStart: false)
+                }
+            }
             try await Task.sleep(for: .milliseconds(80))
         }
         try await Task.sleep(for: .milliseconds(800))
         let seen = desktop.view.rdpKeyEvents - before
-        print("IME · 本机输入法 \(identifier) 下投递 \(codes.count) 个真实按键，桌面视图以扫描码转发 \(seen) 个；视图 inputContext=\(desktop.view.inputContext == nil ? "nil" : "有")；key=\(window.isKeyWindow) active=\(NSApp.isActive)")
+        print("IME · 本机输入法 \(identifier) 下经应用事件队列投递 \(codes.count) 个按键，桌面视图以扫描码转发 \(seen) 个；视图 inputContext=\(desktop.view.inputContext == nil ? "nil" : "有")；key=\(window.isKeyWindow) active=\(NSApp.isActive)")
         return seen
     }
 

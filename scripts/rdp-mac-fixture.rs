@@ -33,6 +33,14 @@ fn main() {
     ] {
         assert_eq!(server.next_input(wait, |event| !matches!(event, InputSeen::MouseMove { .. } | InputSeen::Other)), Some(expected));
     }
+    if std::env::var_os("SWB_QA_RDP_LOCAL_IME").is_some() {
+        for round in ["ABC", "简体拼音"] {
+            for code in [0x31, 0x17, 0x23, 0x1e, 0x18, 0x39, 0x1c] {
+                assert_eq!(server.next_input(wait, |event| matches!(event, InputSeen::KeyPressed { .. })), Some(InputSeen::KeyPressed { code, extended: false }), "{round}");
+            }
+        }
+        println!("PASS · 靶机在本机 ABC 与简体拼音下都收到 n i h a o 空格 回车 的扫描码");
+    }
     println!("PASS · 靶机收到 Ctrl+C、右 Win 与失焦释放、中心点击、滚轮 -120 和特殊键 Ctrl+Shift+Esc，只读期间的按键与点击没有漏出");
     drop(server);
     std::thread::sleep(Duration::from_millis(1400));

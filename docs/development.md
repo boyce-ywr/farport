@@ -41,7 +41,7 @@ SwiftTerm 固定在 1.20.0、提交 `5d14406844143538cd8f8851d2d8a67c1fe443e5`�
 
 主机右键或标签栏「+」→「打开远程桌面…」→ Windows · RDP。默认直连 3389，可改为经主机 SSH 或跳板机；跳板用自己的 SSH 身份。首次登录核对证书指纹，记录在工作区的 `rdp_known_hosts.json`。密码仅在勾选保存且 NLA 成功后写入钥匙串，和 SSH、VNC 分开。旧版 Mac 重写主机文件可能丢失新增字段，降级前请备份 `hosts.json`。
 
-中文使用远端输入法，左 ⌘ 默认作 Ctrl，右 ⌘ 作 Win；⌃⌥F 全屏，⌃⌥Esc 释放键盘，⌃⌥W 关闭，⌃⌥退格发送 Ctrl+Alt+Del。1:1 暂停跟随窗口，按屏幕物理像素显示，可滚动查看。状态栏的「—」表示核心未提供数据，连接时测得的延迟不是持续采样。
+中文使用远端输入法，左 ⌘ 默认作 Ctrl，右 ⌘ 作 Win；⌃⌥F 全屏，⌃⌥Esc 释放键盘，⌃⌥W 关闭，⌃⌥退格发送 Ctrl+Alt+Del。工具栏有只读、截图和特殊键菜单，用法见 [使用说明](usage.md#远程桌面rdpmac-版)。状态栏的「—」表示拿不到数据；标“连接时”的延迟只量了一次，不是持续采样。
 
 运行 `bash scripts/check.sh` 后，在已解锁的 Mac 上执行 `bash scripts/check-rdp-mac.sh`。脚本用独立目录，短暂写入并删除一个随机测试钥匙串条目，再直连本机 IronRDP 靶机，核对像素、键鼠、1:1、退避重连。只跑不需要靶机的部分：
 
@@ -50,7 +50,16 @@ qa=$(mktemp -d)
 SWB_HOME="$qa" SWB_QA_SCREEN=rdp SWB_QA_OUTPUT="$qa/screen.png" SWB_QA_EXIT=1 .build/debug/SSHWorkbench
 ```
 
-可选实机验证仅限专用测试机：在空白隔离目录配置一条 `protocol=rdp`、`desktopUsername=farport-probe` 的主机及所需 SSH 信任记录，额外传入 `SWB_QA_RDP_PASSWORD_FILE`（本机 0600 临时文件路径）和 `SWB_QA_RDP_PIN`（独立核对的小写 SHA-256）。验证登录、图层、状态和动态分辨率，并发送 Win 和 Esc。测试结束由操作者注销并移除专用账户、配置目录和临时文件。不要用管理员或工作账户测试。
+可选实机验证仅限专用测试机，用 `scripts/check-rdp-mac-live.sh`：它建一个隔离工作区，写一条 `protocol=rdp` 的主机（给了跳板就走“经跳板机”，并从本机 `known_hosts` 拷跳板的主机密钥）。账户名必须以 `farport-probe` 开头，口令放本机 0600 临时文件，证书 SHA-256 要先经 SSH 独立读出：
+
+```bash
+RDP_LIVE_ADDRESS=<桌面地址> RDP_LIVE_USER=farport-probe-x RDP_LIVE_PASSWORD=<0600 口令文件> RDP_LIVE_PIN=<小写 SHA-256> \
+RDP_LIVE_JUMP=<user@跳板> RDP_LIVE_OUTPUT=<截图目录> bash scripts/check-rdp-mac-live.sh
+```
+
+不带 `RDP_LIVE_STAGES` 时验证登录、图层、状态栏延迟、动态分辨率，并发送 Win 和 Esc。`RDP_LIVE_STAGES=perf RDP_LIVE_SIZE=1920x1080` 量 1080p 下的输入→画面耗时、进程 CPU、帧率和 Mac 侧每帧处理耗时；`ime` 用扫描码在远端微软拼音里打字并截图；`dpi` 按 200% 缩放请求分辨率再恢复。命令文字用 Unicode 字符事件输入，绕开远端输入法；首次登录要等桌面出来，可用 `SWB_QA_RDP_SETTLE` 改等待秒数（默认 10）。测试结束由操作者注销并删除专用账户、配置目录、ProfileList 项和临时文件。不要用管理员或工作账户测试。
+
+`SWB_QA_RDP_LOCAL_IME=1 bash scripts/check-rdp-mac.sh` 会临时把本机输入法切到简体拼音（结束后切回），检查按键仍以扫描码到靶机。`RDP_UI_OUTPUT=<目录>` 会把已连接和重连中的窗口截图拷出来，核对中英文界面。`python3 scripts/check-l10n.py` 核对源码里的中文词条和 rdp-core 的失败提示都有英文，`check.sh` 会先跑它。
 
 脚本在检测到本机 `127.0.0.1:7897` 代理时，仅为本次 Git 网络请求启用它，不修改全局配置。生产分发目前使用 ad-hoc 签名；Developer ID 签名和 Apple 公证尚未完成。
 

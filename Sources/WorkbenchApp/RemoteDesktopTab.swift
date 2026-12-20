@@ -163,7 +163,7 @@ struct RemoteDesktopTab: View {
                 if session.keepsLastFrame { Text(L10n.text("重连中")).foregroundStyle(.orange) }
                 if session.phase == .connected {
                     if session.nla { Text("NLA") }
-                    Text("\(Int(session.size.width))×\(Int(session.size.height))")
+                    Text(verbatim: "\(Int(session.size.width))×\(Int(session.size.height))")
                     Text(session.metrics).lineLimit(1).layoutPriority(1)
                 }
             } else {
@@ -177,7 +177,7 @@ struct RemoteDesktopTab: View {
             else { Label(L10n.text("未加密直连"), systemImage: "exclamationmark.shield").foregroundStyle(.orange) }
             Text(session.endpoint.forwardingTarget).foregroundStyle(.secondary)
             if session.phase == .connected {
-                Text("\(Int(session.size.width))×\(Int(session.size.height))")
+                Text(verbatim: "\(Int(session.size.width))×\(Int(session.size.height))")
                 Text("\(session.status.fps) fps")
                 Text(session.status.kilobytesPerSecond >= 1024 ? String(format: "%.1f MB/s", Double(session.status.kilobytesPerSecond) / 1024) : "\(session.status.kilobytesPerSecond) KB/s")
                 if let latency = session.status.latency { Text(L10n.text("延迟约 \(Int(latency * 1000)) ms")) }

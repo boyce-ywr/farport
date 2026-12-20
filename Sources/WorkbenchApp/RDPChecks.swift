@@ -127,8 +127,9 @@ enum RDPChecks {
         desktop.lastRDPStatus = RDPStatusLine(fps: 1, latency: 4, link: -1, received: -1, sent: -1, live: true); desktop.renderMetrics()
         let server = desktop.metrics
         desktop.stopLatencyProbe(); desktop.metrics = ""
-        guard dash.contains("延迟 —") && dash.contains("↓12.3 Mbps ↑80 kbps"), live.contains("延迟 13 ms（到 SSH 主机）"),
-              once.contains("15 ms（连接时，到 SSH 主机）"), server.contains("延迟 4 ms  ·  带宽 —") else {
+        func line(_ delay: String, _ speed: String) -> String { L10n.text("延迟 \(delay)  ·  带宽 \(speed)") }
+        guard dash.hasSuffix(line("—", "↓12.3 Mbps ↑80 kbps")), live.hasSuffix(line("13 ms" + L10n.text("（到 SSH 主机）"), "↓12.3 Mbps ↑80 kbps")),
+              once.hasSuffix(line("15 ms" + L10n.text("（连接时，到 SSH 主机）"), "↓12.3 Mbps ↑80 kbps")), server.hasSuffix(line("4 ms", "—")) else {
             throw WorkbenchError.message("状态栏文字不符：\(dash) | \(live) | \(once) | \(server)")
         }
         let bracketed = RDPLatencyProbe.parseJump("ywr@[2001:db8::1]:2222")
@@ -152,8 +153,17 @@ enum RDPChecks {
         print("PASS · 状态栏延迟与带宽文字、跳板第一跳解析（ssh -G）、.rdp 只含地址与登录名、桌面视图不接本机输入法")
     }
 
+    /// 把窗口内容存成 PNG，供人工核对界面文字（画面本身在 IOSurface 图层里，不一定画得出来）。
+    static func capture(_ window: NSWindow, _ name: String) {
+        guard let output = ProcessInfo.processInfo.environment["SWB_QA_OUTPUT"], let content = window.contentView,
+              let rep = content.bitmapImageRepForCachingDisplay(in: content.bounds) else { return }
+        content.cacheDisplay(in: content.bounds, to: rep)
+        try? rep.representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: output).deletingLastPathComponent().appendingPathComponent(name))
+    }
+
     private static func exerciseInput(_ desktop: RemoteDesktopSession, window: NSWindow) async throws {
         let view = desktop.view
+        desktop.readOnly = true; try await Task.sleep(for: .milliseconds(300)); capture(window, "ui-connected.png"); desktop.readOnly = false
         let pixel = 128 * 1024 + 64
         guard desktop.size == CGSize(width: 1024, height: 768), view.displayedSnapshot()?[pixel] == 0xFFF08010 else {
             throw WorkbenchError.message("靶机 BGRA 初始颜色不符")
@@ -203,14 +213,24 @@ enum RDPChecks {
         if let wheel = CGEvent(scrollWheelEvent2Source: nil, units: .line, wheelCount: 1, wheel1: -1, wheel2: 0, wheel3: 0), let event = NSEvent(cgEvent: wheel) { view.scrollWheel(with: event) }
         desktop.sendShortcut(RDPSpecialKey.taskManager.scans)
         try await Task.sleep(for: .milliseconds(300))
-        guard desktop.latencySample?.live == true, desktop.metrics.contains(" ms"), !desktop.metrics.contains("连接时") else {
+        if ProcessInfo.processInfo.environment["SWB_QA_RDP_LOCAL_IME"] != nil {
+            // 本机输入法：先在 ABC 下对照，再切到简体拼音；靶机按顺序核对两轮 n i h a o 空格 回车 的扫描码。
+            let plain = try await RDPLiveChecks.localInputMethod(desktop, window: window, source: "com.apple.keylayout.ABC")
+            let pinyin = try await RDPLiveChecks.localInputMethod(desktop, window: window)
+            guard plain == 7, pinyin == 7 else { throw WorkbenchError.message("本机输入法下按键没有全部以扫描码转发：ABC \(plain)、拼音 \(pinyin)") }
+            print("PASS · 本机 ABC 与简体拼音下按键都以扫描码转发，本机输入法没有组字")
+        }
+        guard desktop.latencySample?.live == true, desktop.metrics.contains(" ms"), !desktop.metrics.contains(L10n.text("（连接时）")) else {
             throw WorkbenchError.message("直连回环的 ICMP 延迟没有进状态栏：\(desktop.metrics) · \(String(describing: desktop.latencySample))")
         }
         print("PASS · 直连回环 ICMP 实时延迟：\(desktop.metrics)")
         var retries = Set<Int>(), keptFrame = false
         for _ in 0..<150 {
             if case .retry(let number, let delay) = desktop.phase, (number == 1 && delay == 1) || (number == 2 && delay == 2) { retries.insert(number) }
-            if desktop.keepsLastFrame, view.layer?.contents != nil, !desktop.retryReason.isEmpty, desktop.retryUntil != nil { keptFrame = true }
+            if desktop.keepsLastFrame, view.layer?.contents != nil, !desktop.retryReason.isEmpty, desktop.retryUntil != nil {
+                if !keptFrame, case .retry = desktop.phase { try await Task.sleep(for: .milliseconds(150)); capture(window, "ui-retry.png") }
+                keptFrame = true
+            }
             if desktop.phase == .connected, view.displayedSnapshot()?[pixel] == 0xFF0000FF { break }
             try await Task.sleep(for: .milliseconds(80))
         }
@@ -221,12 +241,7 @@ enum RDPChecks {
         print("PASS · 重连期间保留最后一帧、显示原因与倒计时，恢复后清除")
         desktop.sendShortcut([0x1E])
         try await Task.sleep(for: .milliseconds(200))
-        if ProcessInfo.processInfo.environment["SWB_QA_RDP_LOCAL_IME"] != nil {
-            // 对照：英文输入法下投递的真实按键能到视图，再看简体拼音下是否同样到、没被本机输入法组字。
-            let plain = try await RDPLiveChecks.localInputMethod(desktop, window: window, source: "com.apple.keylayout.ABC")
-            let pinyin = try await RDPLiveChecks.localInputMethod(desktop, window: window)
-            print("IME · 本机对照：ABC 转发 \(plain) 个，简体拼音转发 \(pinyin) 个")
-        }
+
         print("PASS · 1:1、等比坐标、自动重连 1/2 秒退避、恢复后的 BGRA 像素")
     }
 }

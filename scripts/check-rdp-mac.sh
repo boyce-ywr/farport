@@ -12,6 +12,7 @@ rustc --edition 2024 scripts/rdp-mac-fixture.rs --extern "farport_rdp_core=$targ
 home=$(mktemp -d "$PWD/.build/rdp-ui.XXXXXX")
 cleanup() {
   if [ -n "${server:-}" ]; then kill "$server" 2>/dev/null || true; fi
+  if [ -n "${RDP_UI_OUTPUT:-}" ]; then cp "$home"/ui-*.png "$RDP_UI_OUTPUT"/ 2>/dev/null || true; fi
   rm -rf "$home"
 }
 trap cleanup EXIT
