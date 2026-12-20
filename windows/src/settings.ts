@@ -13,6 +13,8 @@ const defaults = {
   desktopClipboard: "auto" as "auto" | "ask" | "off",
   desktopAudio: "local" as "local" | "remote" | "off",
   desktopLatency: "100",
+  /** 远程桌面连上之后意外断开时自动重连。 */
+  desktopReconnect: true,
   showHiddenFiles: false,
   /** 文件区（右侧分栏）跟随聚焦终端报告的当前目录（需要 Shell 发出 OSC 7）。 */
   followTerminalDirectory: false,

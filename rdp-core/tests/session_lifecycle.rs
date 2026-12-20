@@ -127,11 +127,21 @@ fn phases(session: &Session) -> Vec<&'static str> {
     session.lifecycle().iter().map(|entry| entry.phase).collect()
 }
 
+/// 等一条引擎通知进连接记录。
+fn events_processed(session: &Session, notice: &str) {
+    let deadline = Instant::now() + STEP;
+    while !session.lifecycle().iter().any(|entry| entry.phase == "notice" && entry.detail == notice) {
+        assert!(Instant::now() < deadline, "会话没有处理到通知 {notice}");
+        std::thread::sleep(Duration::from_millis(2));
+    }
+}
+
 #[test]
 fn a_session_connects_shows_frames_and_closes_cleanly() {
     let engine = FakeEngine::default();
     let (session, events, sink) = start(&engine, config());
     assert!(!session.input(InputEvent::Key { code: 0x1e, extended: false, pressed: true }), "没连上时输入送不出去");
+    assert_eq!(session.snapshot(), None, "还没有画面时没有截图");
 
     let attempt = engine.next();
     assert_eq!(attempt.request.endpoint, "desk.example:3389");
@@ -152,6 +162,13 @@ fn a_session_connects_shows_frames_and_closes_cleanly() {
     assert_eq!(last.rects, vec![Rect { x: 100, y: 50, width: 20, height: 10 }]);
     assert_eq!(last.packet_len, 16 + 8 + 20 * 10 * 4);
     assert!(sink.screen.lock().unwrap().is(120, 59, 0x0010_2030), "脏矩形之外不动");
+
+    // 截图拿到的是会话帧缓冲里的整幅画面，与界面上看到的一致。
+    let snapshot = session.snapshot().expect("有画面时能截图");
+    assert_eq!((snapshot.width, snapshot.height, snapshot.pixels.len()), (640, 480, 640 * 480));
+    assert_eq!(snapshot.pixels[50 * 640 + 100] & 0x00ff_ffff, 0x00ff_8000);
+    assert_eq!(snapshot.pixels[0] & 0x00ff_ffff, 0x0010_2030);
+    assert_eq!(&snapshot.rgba()[(50 * 640 + 100) * 4..][..4], &[0xff, 0x80, 0x00, 0xff]);
 
     // 输入到达引擎。
     assert!(session.input(InputEvent::Key { code: 0x1e, extended: false, pressed: true }));
@@ -186,8 +203,10 @@ fn a_dropped_connection_is_retried_with_growing_delays_until_they_run_out() {
     assert_eq!(failure.kind, FailureKind::Unreachable);
 
     // 重连前的等待时间按配置递增，状态里报了第几次、等多久。
-    let waits: Vec<(u32, u64)> = events.states().iter().filter_map(|state| if let SessionState::Reconnecting { retry, delay_ms, .. } = state { Some((*retry, *delay_ms)) } else { None }).collect();
-    assert_eq!(waits, vec![(1, 40), (2, 80), (3, 160)]);
+    let waits: Vec<(u32, u32, u64)> = events.states().iter().filter_map(|state| if let SessionState::Reconnecting { retry, limit, delay_ms, .. } = state { Some((*retry, *limit, *delay_ms)) } else { None }).collect();
+    assert_eq!(waits, vec![(1, 3, 40), (2, 3, 80), (3, 3, 160)]);
+    let json = events.states().iter().find(|state| matches!(state, SessionState::Reconnecting { .. })).unwrap().to_json("desk.example:3389");
+    assert_eq!((json["state"].as_str(), json["retry"].as_u64(), json["limit"].as_u64(), json["delayMs"].as_u64()), (Some("reconnecting"), Some(1), Some(3), Some(40)), "{json}");
     let started = engine.started.lock().unwrap().clone();
     assert_eq!(started.len(), 4, "首次连接加三次重连");
     let gaps: Vec<Duration> = started.windows(2).map(|pair| pair[1] - pair[0]).collect();
@@ -219,6 +238,35 @@ fn reconnecting_succeeds_and_the_first_frame_afterwards_is_full() {
     let frame = sink.frames()[before].clone();
     assert!(frame.full, "尺寸变了，先发整帧");
     assert_eq!(frame.rects, vec![Rect { x: 0, y: 0, width: 800, height: 600 }]);
+    // 状态栏的统计里带上“重连过几次”。
+    events.wait("统计里的重连次数", STEP, |all| all.iter().any(|event| matches!(event, SessionEvent::Status(status) if status.reconnects == 1 && status.width == 800)));
+    session.close();
+}
+
+#[test]
+fn view_only_drops_input_but_still_lets_held_keys_go() {
+    let engine = FakeEngine::default();
+    let (session, events, _sink) = start(&engine, config());
+    let attempt = engine.next();
+    attempt.connect(640, 480);
+    events.wait_state("连上", STEP, |state| matches!(state, SessionState::Connected { .. }));
+    assert!(session.input(InputEvent::Key { code: 0x1d, extended: false, pressed: true }));
+
+    // 打开只读：先让远端松开所有键，之后键盘、鼠标、滚轮都不发。
+    session.set_view_only(true);
+    assert!(session.view_only());
+    assert!(!session.input(InputEvent::Key { code: 0x1e, extended: false, pressed: true }));
+    assert!(!session.input(InputEvent::MouseMove { x: 5, y: 5 }));
+    assert!(!session.input(InputEvent::Wheel { horizontal: false, delta: 120 }));
+    assert!(!session.input(InputEvent::Unicode { character: '中', pressed: true }));
+    assert!(session.input(InputEvent::ReleaseAll), "失焦时松开按键仍要送达");
+    assert_eq!(*attempt.inputs.lock().unwrap(), vec![InputEvent::Key { code: 0x1d, extended: false, pressed: true }, InputEvent::ReleaseAll, InputEvent::ReleaseAll]);
+
+    // 关掉只读：恢复正常。
+    session.set_view_only(false);
+    assert!(session.input(InputEvent::MouseMove { x: 6, y: 6 }));
+    let log = phases(&session);
+    assert!(log.contains(&"view-only") && log.contains(&"interactive"), "{log:?}");
     session.close();
 }
 
@@ -320,18 +368,23 @@ fn when_the_sink_is_not_ready_updates_accumulate_into_one_frame() {
     let (session, _events, sink) = start(&engine, config());
     let attempt = engine.next();
     attempt.connect(640, 480);
-    attempt.paint(Rect { x: 0, y: 0, width: 640, height: 480 }, 1);
-    sink.wait("首帧", STEP, |screen| !screen.frames.is_empty());
+    // 等到整屏那块真的上了屏再往下走。只等“有帧”不够：连上时帧缓冲按新尺寸整块标脏，
+    // 节拍恰好落在 DesktopSize 与这次绘制之间时，先出去的是一张全黑整帧，这块整屏的脏区域
+    // 会并进后面那一帧，后面断言的“只有 50 个小更新的包围盒”就成了整屏（Windows 上计时器粒度粗，常见）。
+    attempt.paint(Rect { x: 0, y: 0, width: 640, height: 480 }, 0x0040_4040);
+    sink.wait("首帧", STEP, |screen| screen.is(639, 479, 0x0040_4040) && screen.is(0, 0, 0x0040_4040));
     let shown = sink.frames().len();
 
     // 界面还没回执上一帧：这段时间来的 50 个小更新不逐个发。
     sink.blocked.store(true, Ordering::Relaxed);
     for index in 0..50u16 {
         attempt.paint(Rect { x: 64 + (index % 10) * 8, y: 64 + (index / 10) * 8, width: 8, height: 8 }, 0x0000_ff00);
-        std::thread::sleep(Duration::from_millis(1));
     }
-    std::thread::sleep(Duration::from_millis(40));
-    assert_eq!(sink.frames().len(), shown);
+    // 会话按顺序处理引擎事件：这条通知进了连接记录，前面 50 块就都已贴进帧缓冲。不靠睡多久来猜。
+    attempt.send(EngineEvent::Notice("marker".into()));
+    events_processed(&session, "marker");
+    std::thread::sleep(Duration::from_millis(20));
+    assert_eq!(sink.frames().len(), shown, "界面没回执时不出帧");
     sink.blocked.store(false, Ordering::Relaxed);
     sink.wait("积累的更新", STEP, |screen| screen.frames.len() > shown);
     std::thread::sleep(Duration::from_millis(40));

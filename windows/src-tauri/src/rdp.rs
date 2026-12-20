@@ -90,6 +90,12 @@ pub struct Open {
     /// 用户已同意在对端没开 NLA 的情况下继续时为 false。
     #[serde(default = "yes")]
     pub nla: bool,
+    /// 断线后自动重连（设置 → 远程桌面）。关掉时断线即停，由用户点“重新连接”。
+    #[serde(default = "yes")]
+    pub reconnect: bool,
+    /// 以只读方式打开：只看画面，键鼠一律不发。
+    #[serde(default)]
+    pub view_only: bool,
 }
 fn yes() -> bool { true }
 
@@ -181,6 +187,8 @@ impl SessionObserver for Reporter {
 
 struct Entry {
     shortcuts: Mutex<Option<keyboard::Hook>>,
+    /// 捕获系统快捷键的钩子实际看到、转发了多少键（诊断与验收用）。
+    keys: keyboard::Counters,
     clipboard: Option<Clipboard>,
     session: Session,
     output: Output,
@@ -230,6 +238,7 @@ impl Desktops {
         (config.width, config.height) = farport_rdp_core::session::normalize_size(request.width, request.height);
         config.scale_percent = if request.scale == 0 { 100 } else { request.scale.clamp(100, 500) };
         config.nla = request.nla;
+        if !request.reconnect { config.reconnect_delays.clear(); }
         config.pinned_certificate = known_hosts(&data_dir).lookup(&cert::target_key(&desktop.address, desktop.port))?.map(|known| known.sha256);
         if desktop.route != "direct" { config.route = Route::Tunnel(tunnel(host, &desktop.route, &desktop.address, desktop.port)?); }
         let output: Output = Arc::new(Mutex::new(output));
@@ -247,8 +256,9 @@ impl Desktops {
         let flow = Arc::new(Flow::default());
         let reporter = Reporter { output: output.clone(), target: config.target(), host_id: host.id.clone(), save: (request.save && !used_saved).then(|| (username, password)), used_saved };
         let session = Session::start(engine, config, Box::new(ChannelSink { output: output.clone(), flow: flow.clone() }), Box::new(reporter));
+        session.set_view_only(request.view_only);
         let id = self.next.fetch_add(1, Ordering::Relaxed) + 1;
-        self.map.lock().unwrap().insert(id, Arc::new(Entry { session, output, flow, clipboard, shortcuts: Mutex::default(), host_id: host.id.clone(), place: Mutex::new((window.to_string(), None)) }));
+        self.map.lock().unwrap().insert(id, Arc::new(Entry { session, output, flow, clipboard, shortcuts: Mutex::default(), keys: keyboard::Counters::default(), host_id: host.id.clone(), place: Mutex::new((window.to_string(), None)) }));
         Ok(id)
     }
 
@@ -295,6 +305,24 @@ impl Desktops {
         Ok(())
     }
     pub fn reconnect(&self, id: u32) -> Result<(), Failure> { self.entry(id)?.session.reconnect_now(); Ok(()) }
+    /// 只读：键鼠一律不发（核心那边也拦一道），捕获的系统快捷键也交还本机。
+    pub fn view_only(&self, id: u32, view_only: bool) -> Result<(), Failure> {
+        let entry = self.entry(id)?;
+        entry.session.set_view_only(view_only);
+        if view_only { entry.shortcuts.lock().unwrap().take(); }
+        Ok(())
+    }
+    /// 当前整幅画面编成 PNG。还没有画面时报错。
+    pub fn screenshot(&self, id: u32) -> Result<Vec<u8>, Failure> {
+        let snapshot = self.entry(id)?.session.snapshot().ok_or("还没有收到画面，无法截图。")?;
+        encode_png(&snapshot)
+    }
+    /// 捕获系统快捷键的钩子状态：装了没有、看到几个键、转发了几个。
+    pub fn keyboard_state(&self, id: u32) -> Result<serde_json::Value, Failure> {
+        let entry = self.entry(id)?;
+        let installed = entry.shortcuts.lock().unwrap().is_some();
+        Ok(entry.keys.json(installed, entry.session.view_only()))
+    }
     pub fn lifecycle(&self, id: u32) -> Result<Vec<LifecycleEntry>, Failure> { Ok(self.entry(id)?.session.lifecycle()) }
 
     /// 换一个出口（弹出到独立窗口、收回标签、界面重载）：先报当前状态，再要一次整帧和光标。
@@ -347,6 +375,26 @@ impl Desktops {
     pub fn host_of(&self, id: u32) -> Result<String, Failure> { Ok(self.entry(id)?.host_id.clone()) }
     /// 某台主机的全部会话（删除主机时关闭它们）。
     pub fn of_host(&self, host_id: &str) -> Vec<u32> { self.map.lock().unwrap().iter().filter(|(_, entry)| entry.host_id == host_id).map(|(id, _)| *id).collect() }
+}
+
+/// 截图编成 PNG（RGB，不带透明通道）。
+pub fn encode_png(snapshot: &farport_rdp_core::Snapshot) -> Result<Vec<u8>, Failure> {
+    let mut out = Vec::new();
+    {
+        let mut encoder = png::Encoder::new(&mut out, u32::from(snapshot.width), u32::from(snapshot.height));
+        encoder.set_color(png::ColorType::Rgb);
+        encoder.set_depth(png::BitDepth::Eight);
+        let mut writer = encoder.write_header().map_err(|e| format!("截图编码失败：{e}"))?;
+        let rgb: Vec<u8> = snapshot.pixels.iter().flat_map(|pixel| [(pixel >> 16) as u8, (pixel >> 8) as u8, *pixel as u8]).collect();
+        writer.write_image_data(&rgb).map_err(|e| format!("截图编码失败：{e}"))?;
+    }
+    Ok(out)
+}
+
+/// 把截图写到用户选的位置。只写 `.png`。
+pub fn save_screenshot(png: &[u8], path: &std::path::Path) -> Result<(), Failure> {
+    if !path.extension().is_some_and(|extension| extension.eq_ignore_ascii_case("png")) { return Err("截图只能保存为 .png 文件。".into()); }
+    std::fs::write(path, png).map_err(|e| format!("无法保存截图：{e}"))
 }
 
 pub async fn system_client(host: Host, data_dir: PathBuf, defaults: Defaults) -> Result<(), Failure> {
@@ -431,7 +479,7 @@ mod tests {
     fn host(port: u16) -> Host {
         serde_json::from_value(serde_json::json!({ "id": format!("TEST-{}", uuid::Uuid::new_v4().simple()), "name": "靶机", "address": "127.0.0.1", "port": 22, "desktopPort": port, "desktopUsername": USER, "domain": DOMAIN })).unwrap()
     }
-    fn open(password: Option<&str>) -> Open { Open { defaults: Defaults::default(), host_id: String::new(), username: USER.into(), domain: DOMAIN.into(), password: password.map(str::to_string), save: false, width: WIDTH, height: HEIGHT, scale: 100, nla: true } }
+    fn open(password: Option<&str>) -> Open { Open { defaults: Defaults::default(), host_id: String::new(), username: USER.into(), domain: DOMAIN.into(), password: password.map(str::to_string), save: false, width: WIDTH, height: HEIGHT, scale: 100, nla: true, reconnect: true, view_only: false } }
     fn record(kind: u8, flags: u8, a: u16, b: u16) -> [u8; 8] { let (a, b) = (a.to_le_bytes(), b.to_le_bytes()); [kind, flags, a[0], a[1], b[0], b[1], 0, 0] }
     fn batch(id: u32, records: &[[u8; 8]]) -> Vec<u8> { [id.to_le_bytes().to_vec(), records.concat()].concat() }
     /// 帧包头：（序号、是否整帧、矩形数、帧缓冲宽、高）。
@@ -556,6 +604,64 @@ mod tests {
         // 原窗口也关掉：会话结束。
         assert_eq!(desktops.window_closed("main"), vec![]);
         assert_eq!(desktops.count(), 0);
+        let _ = std::fs::remove_dir_all(directory);
+    }
+
+    /// 只读：键鼠到不了远端；截图是当前整幅画面的 PNG，能存成文件。
+    #[test]
+    fn view_only_blocks_input_and_a_screenshot_is_the_current_picture() {
+        let running = target::serve(Security::Nla, 0);
+        let (desktops, directory, host) = (Desktops::default(), data_dir(), host(running.port));
+        known_hosts(&directory).remember(&cert::target_key("127.0.0.1", running.port), &CertificateInfo::from_der(&running.certificate_der)).unwrap();
+        let (output, seen) = channel();
+        let id = desktops.open("main", &host, directory.clone(), Open { view_only: true, ..open(Some(PASSWORD)) }, output).unwrap();
+        state(&seen, "connected");
+        running.display.send(target::solid(32, 48, 40, 20, [0x10, 0x80, 0xf0, 0xff])).unwrap();
+        wait(&seen, "画面", |seen| seen.raw.iter().any(|packet| packet[0] == 1).then_some(()));
+
+        // 只读时发的键鼠不到远端；关掉只读后才到。
+        desktops.input(&batch(id, &[record(1, 1, 0x1e, 0), record(1, 0, 0x1e, 0)])).unwrap();
+        assert_eq!(running.next_input(Duration::from_millis(800), |seen| matches!(seen, InputSeen::KeyPressed { .. })), None, "只读时键盘不应送达");
+        desktops.view_only(id, false).unwrap();
+        desktops.input(&batch(id, &[record(1, 1, 0x30, 0), record(1, 0, 0x30, 0)])).unwrap();
+        assert_eq!(running.next_input(STEP, |seen| matches!(seen, InputSeen::KeyPressed { .. })), Some(InputSeen::KeyPressed { code: 0x30, extended: false }));
+        let log = serde_json::to_string(&desktops.lifecycle(id).unwrap()).unwrap();
+        assert!(log.contains("\"view-only\"") && log.contains("\"interactive\""), "{log}");
+
+        // 截图：PNG 文件头、尺寸与远端一致，画上去的那块颜色对。
+        let png = desktops.screenshot(id).unwrap();
+        let decoder = png::Decoder::new(std::io::Cursor::new(png.clone()));
+        let mut reader = decoder.read_info().unwrap();
+        let mut pixels = vec![0; reader.output_buffer_size().unwrap()];
+        let info = reader.next_frame(&mut pixels).unwrap();
+        assert_eq!((info.width, info.height, info.color_type), (u32::from(WIDTH), u32::from(HEIGHT), png::ColorType::Rgb));
+        let at = ((50 * u32::from(WIDTH) + 40) * 3) as usize;
+        let (r, g, b) = (pixels[at], pixels[at + 1], pixels[at + 2]);
+        assert!(r.abs_diff(0xf0) < 32 && g.abs_diff(0x80) < 32 && b.abs_diff(0x10) < 32, "截图颜色 {r:02x}{g:02x}{b:02x}");
+        let file = directory.join("shot.png");
+        save_screenshot(&png, &file).unwrap();
+        assert_eq!(std::fs::read(&file).unwrap(), png);
+        assert!(save_screenshot(&png, &directory.join("shot.exe")).unwrap_err().contains(".png"));
+        let keys = desktops.keyboard_state(id).unwrap();
+        assert_eq!((keys["installed"].as_bool(), keys["viewOnly"].as_bool()), (Some(false), Some(false)));
+        desktops.close(id);
+        let _ = std::fs::remove_dir_all(directory);
+    }
+
+    /// 关掉自动重连：断线即停，不再尝试。
+    #[test]
+    fn with_reconnect_off_a_lost_connection_ends_the_session() {
+        let running = target::serve(Security::Nla, 0);
+        let (desktops, directory, host) = (Desktops::default(), data_dir(), host(running.port));
+        known_hosts(&directory).remember(&cert::target_key("127.0.0.1", running.port), &CertificateInfo::from_der(&running.certificate_der)).unwrap();
+        let (output, seen) = channel();
+        let id = desktops.open("main", &host, directory.clone(), Open { reconnect: false, ..open(Some(PASSWORD)) }, output).unwrap();
+        state(&seen, "connected");
+        drop(running);
+        let failed = state(&seen, "failed");
+        assert_eq!(failed["retryable"].as_bool(), Some(true), "{failed}");
+        assert!(seen.lock().unwrap().json.iter().all(|value| value["state"] != "reconnecting"), "关掉自动重连后不应进入重连");
+        desktops.close(id);
         let _ = std::fs::remove_dir_all(directory);
     }
 

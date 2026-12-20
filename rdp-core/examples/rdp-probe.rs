@@ -83,7 +83,7 @@ impl SessionObserver for Printer {
                 match &state {
                     SessionState::Connecting { attempt } => println!("[{at:>6}ms] connecting attempt={attempt}"),
                     SessionState::Connected { width, height, nla, kerberos } => println!("[{at:>6}ms] connected {width}x{height} nla={nla} kerberos={kerberos}"),
-                    SessionState::Reconnecting { retry, delay_ms, failure } => println!("[{at:>6}ms] reconnecting retry={retry} delay={delay_ms}ms because {:?}: {}", failure.kind, failure.detail),
+                    SessionState::Reconnecting { retry, limit, delay_ms, failure } => println!("[{at:>6}ms] reconnecting retry={retry}/{limit} delay={delay_ms}ms because {:?}: {}", failure.kind, failure.detail),
                     SessionState::Failed { failure, certificate } => {
                         println!("[{at:>6}ms] failed kind={:?} code={:?}", failure.kind, failure.code.map(|code| format!("{code:#010x}")));
                         println!("           message: {}", failure.message("<target>"));

@@ -36,5 +36,5 @@ pub use engine::{Credentials, InputEvent, MouseButton, Pointer, RdpEngine};
 pub use failure::{Failure, FailureKind};
 pub use frame::{Frame, FrameSink, Framebuffer, Rect};
 pub use ironrdp_engine::IronRdpEngine;
-pub use session::{LifecycleEntry, Session, SessionConfig, SessionEvent, SessionObserver, SessionState, Status};
+pub use session::{LifecycleEntry, Session, SessionConfig, SessionEvent, SessionObserver, SessionState, Snapshot, Status};
 pub use transport::{LoopbackBridge, Route, TunnelCommand};

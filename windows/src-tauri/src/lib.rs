@@ -624,6 +624,18 @@ fn rdp_focus(window: tauri::Window, desktops: State<rdp::Desktops>, id: u32, foc
 fn rdp_clipboard_answer(desktops: State<rdp::Desktops>, id: u32, token: u32, allow: bool) -> Result<(), Failure> { desktops.answer(id, token, allow) }
 #[tauri::command]
 fn rdp_reconnect(desktops: State<rdp::Desktops>, id: u32) -> Result<(), Failure> { desktops.reconnect(id) }
+/// 只读：键鼠一律不发给远端。
+#[tauri::command]
+fn rdp_view_only(desktops: State<rdp::Desktops>, id: u32, view_only: bool) -> Result<(), Failure> { desktops.view_only(id, view_only) }
+/// 当前画面的 PNG（原始字节，不经 JSON）。复制到剪贴板时界面自己写。
+#[tauri::command(async)]
+fn rdp_screenshot(desktops: State<rdp::Desktops>, id: u32) -> Result<tauri::ipc::Response, Failure> { desktops.screenshot(id).map(tauri::ipc::Response::new) }
+/// 把当前画面存成 PNG 文件（路径来自系统保存对话框）。
+#[tauri::command(async)]
+fn rdp_screenshot_save(desktops: State<rdp::Desktops>, id: u32, path: String) -> Result<(), Failure> { rdp::save_screenshot(&desktops.screenshot(id)?, std::path::Path::new(&path)) }
+/// 捕获系统快捷键的钩子状态（诊断用）。
+#[tauri::command]
+fn rdp_keyboard_state(desktops: State<rdp::Desktops>, id: u32) -> Result<serde_json::Value, Failure> { desktops.keyboard_state(id) }
 #[tauri::command]
 fn rdp_lifecycle(desktops: State<rdp::Desktops>, id: u32) -> Result<Vec<farport_rdp_core::LifecycleEntry>, Failure> { desktops.lifecycle(id) }
 /// 把会话的画面与事件改送到这个窗口（弹出到独立窗口、收回标签）。返回会话所属的主机 ID。
@@ -721,7 +733,7 @@ pub fn run() {
             term_spawn, term_directory, term_write, term_write_bytes, term_resize, term_kill, mux_overview, mux_action, tmux_directory, tmux_selection, tmux_clipboard_relay, diagnostics,
             files_list, files_mkdir, files_rename, files_delete, files_stat, files_read, files_save, files_chmod, files_touch, hosts_import_ssh_config, default_ssh_config, open_data_dir, attach_insert, media_open, media_close, open_url, reveal_local, site_open, site_close, site_browse, clipboard_text, transfers_list, transfer_enqueue, transfer_action,
             attach_destination, attach_send, attach_cancel, attach_cleanup, composer_stage, composer_sweep, clipboard_files, tunnels_list, tunnel_start, tunnel_action, services_load, services_save, service_open, agent_listing, agent_live, monitor_start, monitor_stop, askpass_answer, update_proxy, app_version,
-            rdp_profile, rdp_open, rdp_input, rdp_resize, rdp_pause, rdp_focus, rdp_clipboard_answer, rdp_reconnect, rdp_lifecycle, rdp_attach, rdp_close, rdp_trust, rdp_popout, rdp_system_client
+            rdp_profile, rdp_open, rdp_input, rdp_resize, rdp_pause, rdp_focus, rdp_clipboard_answer, rdp_reconnect, rdp_lifecycle, rdp_attach, rdp_close, rdp_trust, rdp_popout, rdp_system_client, rdp_view_only, rdp_screenshot, rdp_screenshot_save, rdp_keyboard_state
         ])
         .run(tauri::generate_context!())
         .expect("启动 Farport 失败");

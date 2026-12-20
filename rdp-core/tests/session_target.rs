@@ -261,7 +261,7 @@ fn a_lost_connection_is_retried_with_backoff_and_comes_back_when_the_target_retu
     // 服务器没了（拔网线、重启）。
     drop(running);
     let waiting = events.wait_state("开始重连", STEP, |state| matches!(state, SessionState::Reconnecting { .. }));
-    assert!(matches!(&waiting, SessionState::Reconnecting { retry: 1, delay_ms: 200, failure } if failure.retryable()), "{waiting:?}");
+    assert!(matches!(&waiting, SessionState::Reconnecting { retry: 1, limit: 4, delay_ms: 200, failure } if failure.retryable()), "{waiting:?}");
     // 端口上没人：重连失败，间隔递增。
     events.wait_state("第二次等待", STEP, |state| matches!(state, SessionState::Reconnecting { retry: 2, delay_ms: 400, .. }));
 

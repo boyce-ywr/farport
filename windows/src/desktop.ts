@@ -2,7 +2,8 @@
 // 会话本身在 Rust 一侧（src-tauri/src/rdp.rs → rdp-core）；这里和它之间：帧与光标是二进制包，键鼠与帧回执是二进制调用，状态与统计是 JSON。
 import { Channel, invoke } from "@tauri-apps/api/core";
 import { getCurrentWindow } from "@tauri-apps/api/window";
-import { ackRecord, buttonRecord, committedText, encodeBatch, formatFingerprint, formatRate, keyRecord, keySequences, moveRecord, parseFrame, parsePointer, place, releaseAllRecord, remoteSize, routeKey, sequenceRecords, toRemote, Wheel, type FramePacket, type InputRecord, type LocalAction, type Placement } from "./desktop-core";
+import { save as pickSave } from "@tauri-apps/plugin-dialog";
+import { ackRecord, averageMs, buttonRecord, committedText, encodeBatch, formatFingerprint, formatRate, keyRecord, keySequences, moveRecord, parseFrame, parsePointer, place, releaseAllRecord, remoteSize, routeKey, screenshotName, sequenceRecords, toRemote, Wheel, type FramePacket, type InputRecord, type KeySequence, type LocalAction, type Placement } from "./desktop-core";
 import { settings } from "./settings";
 import { failure, t } from "./i18n";
 import { host, saveHosts, state, type Host } from "./state";
@@ -13,14 +14,23 @@ interface Profile { address: string; port: number; username: string; domain: str
 interface Failure { kind: string; code: number | null; detail: string }
 interface StateMessage {
   type: "state"; state: "connecting" | "connected" | "reconnecting" | "failed" | "closed";
-  attempt?: number; width?: number; height?: number; nla?: boolean; retry?: number; delayMs?: number; failure?: Failure; certificate?: Certificate | null;
-  messageTemplate?: string; target?: string; asksForCredentials?: boolean;
+  attempt?: number; width?: number; height?: number; nla?: boolean; retry?: number; limit?: number; delayMs?: number; failure?: Failure; certificate?: Certificate | null;
+  messageTemplate?: string; target?: string; asksForCredentials?: boolean; retryable?: boolean;
 }
-interface StatusMessage { type: "status"; fps: number; updates: number; rttMs: number | null; rttLive: boolean; linkKbps: number | null; receivedKbps: number | null; sentKbps: number | null; width: number; height: number }
+interface StatusMessage { type: "status"; fps: number; updates: number; rttMs: number | null; rttLive: boolean; linkKbps: number | null; receivedKbps: number | null; sentKbps: number | null; width: number; height: number; reconnects?: number }
+/** 捕获系统快捷键的钩子状态（见 src-tauri/src/rdp/keyboard.rs）。 */
+interface KeyboardState { installed: boolean; viewOnly: boolean; installs: number; failures: number; callbacks: number; candidates: number; injected: number; forwarded: number; lastKey: number }
 type Message = StateMessage | StatusMessage | { type: "resizeRolledBack"; width: number; height: number } | { type: "clipboard"; token: number; inbound: boolean } | { type: "shortcutUnavailable" };
 interface Login { username: string; domain: string; password: string | null; save: boolean }
 
 const channelDefaults = () => ({ clipboard: settings.desktopClipboard, audio: settings.desktopAudio, latencyMs: Number(settings.desktopLatency) });
+/** 工具栏“发送按键”菜单：分组列出本机会截走、或不方便直接按的组合。 */
+const keyMenu: (KeySequence | null)[] = ["ctrlAltDel", "ctrlShiftEsc", null, "altTab", "altShiftTab", "altEsc", "altF4", null, "win", "ctrlEsc", "winR", "winD", "winE", "winTab", "winX", "winL", null, "printScreen", "winShiftS"];
+const keyLabels: Record<KeySequence, () => string> = {
+  ctrlAltDel: () => "Ctrl+Alt+Del", ctrlShiftEsc: () => t("Ctrl+Shift+Esc（任务管理器）"), altTab: () => "Alt+Tab", altShiftTab: () => "Alt+Shift+Tab", altEsc: () => "Alt+Esc", altF4: () => "Alt+F4",
+  win: () => t("Win 键"), ctrlEsc: () => t("Ctrl+Esc（开始菜单）"), winR: () => t("Win+R（运行）"), winD: () => t("Win+D（显示桌面）"), winE: () => t("Win+E（资源管理器）"), winTab: () => t("Win+Tab（任务视图）"),
+  winX: () => t("Win+X（快速链接菜单）"), winL: () => t("Win+L（锁定远端）"), printScreen: () => t("PrintScreen（远端截屏）"), winShiftS: () => t("Win+Shift+S（远端截图工具）"), winSpace: () => t("切换远端输入法（Win+空格）"),
+};
 
 export async function systemClient(hostId: string) {
   const target = host(hostId);
@@ -61,7 +71,7 @@ class Screen {
   private reader: WebGLFramebuffer | null = null;
   width = 0; height = 0;
   /** 已上屏的帧数、其中的整帧数、脏矩形数（验收与诊断用）。 */
-  stats = { frames: 0, full: 0, rects: 0, bytes: 0, lost: 0 };
+  stats = { frames: 0, full: 0, rects: 0, bytes: 0, lost: 0, uploadMs: 0, dropped: 0 };
 
   constructor(private onLost: () => void) {
     this.gl = this.canvas.getContext("webgl2", { alpha: false, antialias: false, depth: false, stencil: false, desynchronized: true, powerPreference: "high-performance" });
@@ -90,9 +100,10 @@ class Screen {
   /** 把一帧的脏矩形传进纹理。尺寸变了（或还没有纹理）时只有整帧能用，其余的丢掉等整帧。返回是否用上了。 */
   upload(packet: FramePacket, bytes: Uint8Array): boolean {
     const gl = this.gl;
-    if (!gl || gl.isContextLost()) return false;
+    if (!gl || gl.isContextLost()) { this.stats.dropped += 1; return false; }
+    const started = performance.now();
     if (!this.texture || packet.width !== this.width || packet.height !== this.height) {
-      if (!packet.full) return false;
+      if (!packet.full) { this.stats.dropped += 1; return false; }
       if (this.texture) gl.deleteTexture(this.texture);
       this.texture = gl.createTexture();
       gl.bindTexture(gl.TEXTURE_2D, this.texture);
@@ -106,6 +117,7 @@ class Screen {
       this.stats.bytes += rect.width * rect.height * 4;
     }
     this.stats.frames += 1; this.stats.rects += packet.rects.length; if (packet.full) this.stats.full += 1;
+    this.stats.uploadMs += performance.now() - started;
     return true;
   }
 
@@ -217,10 +229,17 @@ export class Desktop {
   private generation = 0;
   private observer: ResizeObserver;
   private countdown: number | null = null;
+  /** 这一轮断线重连：第几次、最多几次。重新连上或结束时清空。 */
+  private retrying: { retry: number; limit: number } | null = null;
+  /** 上一次统计时的上屏累计值，用来算这一秒每帧的上屏耗时。 */
+  private renderMark = { totalMs: 0, frames: 0 };
   /** 最近的状态与统计，标签栏和状态栏读它。 */
   phase: StateMessage["state"] | "idle" = "idle";
   status: StatusMessage | null = null;
+  renderMs: number | null = null;
   resolutionStuck = false;
+  /** 只读：只看画面，键鼠不发给远端。新开的会话沿用这个选择。 */
+  viewOnly = false;
 
   constructor(readonly hostId: string, private callbacks: DesktopCallbacks, private popout = false) {
     this.screen = new Screen(() => { if (this.session !== null) void invoke("rdp_pause", { id: this.session, paused: false }).then(() => this.reattachOutput()); });
@@ -236,6 +255,8 @@ export class Desktop {
       stats: () => ({ ...this.screen.stats, width: this.screen.width, height: this.screen.height, session: this.session, phase: this.phase, placement: this.placement, canvas: [this.screen.canvas.width, this.screen.canvas.height], status: this.status }),
       read: (x: number, y: number, width = 1, height = 1) => this.screen.read(x, y, width, height),
       send: (records: InputRecord[]) => { this.queue.push(...records); this.flush(); },
+      keyboard: () => (this.session === null ? null : invoke<KeyboardState>("rdp_keyboard_state", { id: this.session })),
+      viewOnly: () => this.viewOnly,
     };
     this.renderToolbar();
   }
@@ -279,7 +300,8 @@ export class Desktop {
     this.message(t("正在连接…"));
     this.callbacks.changed();
     try {
-      const id = await invoke<number>("rdp_open", { request: { hostId: this.hostId, defaults: channelDefaults(), username: login.username, domain: login.domain, password: login.password, save: login.save, width, height, scale: this.scale(), nla: this.nla }, output: this.channel() });
+      const id = await invoke<number>("rdp_open", { request: { hostId: this.hostId, defaults: channelDefaults(), username: login.username, domain: login.domain, password: login.password, save: login.save, width, height, scale: this.scale(), nla: this.nla,
+        reconnect: settings.desktopReconnect, viewOnly: this.viewOnly }, output: this.channel() });
       if (generation !== this.generation) { await invoke("rdp_close", { id }); return; }
       this.session = id;
       this.syncFocus();
@@ -293,6 +315,9 @@ export class Desktop {
     this.message(t("正在连接…"));
     try {
       this.profile = await invoke<Profile>("rdp_profile", { hostId: this.hostId });
+      // 只读与否跟着会话走：后端那份是准的。
+      const keyboard = await invoke<KeyboardState>("rdp_keyboard_state", { id: session }).catch(() => null);
+      if (keyboard) { this.viewOnly = keyboard.viewOnly; this.renderToolbar(); }
       if (this.session === session) await this.reattachOutput();
     } catch (error) { this.fail(failure(error)); }
   }
@@ -350,7 +375,13 @@ export class Desktop {
         h("button", { onclick: () => answer(false) }, t("拒绝")), h("button", { class: "primary", onclick: () => answer(true) }, t("仅允许这次")));
       return;
     }
-    if (message.type === "status") { this.status = message; this.callbacks.changed(); return; }
+    if (message.type === "status") {
+      this.status = message;
+      this.renderMs = averageMs(this.screen.stats.uploadMs, this.screen.stats.frames, this.renderMark);
+      this.renderMark = { totalMs: this.screen.stats.uploadMs, frames: this.screen.stats.frames };
+      this.callbacks.changed();
+      return;
+    }
     if (message.type === "resizeRolledBack") {
       // 远端没有按窗口改分辨率：保持它现在的尺寸，画面照常等比缩放。
       this.resolutionStuck = true;
@@ -358,27 +389,46 @@ export class Desktop {
       this.callbacks.changed();
       return;
     }
+    const previous = this.phase;
     this.phase = message.state;
     this.syncFocus();
     if (this.countdown !== null) { clearInterval(this.countdown); this.countdown = null; }
-    if (message.state === "connecting") this.message((message.attempt ?? 1) > 1 ? t("正在重新连接（第 {0} 次）…", (message.attempt ?? 2) - 1) : t("正在连接…"));
-    else if (message.state === "connected") {
+    if (message.state === "connecting") {
+      const retrying = this.retrying;
+      this.message(retrying ? t("正在重新连接（第 {0}/{1} 次）…", retrying.retry, retrying.limit) : t("正在连接…"));
+    } else if (message.state === "connected") {
+      // 断线后重新连上：说一声，提示层收起。
+      if (this.retrying && previous === "connecting") toast(t("已重新连上远程桌面。"));
+      this.retrying = null;
       this.message(this.screen.stats.frames > 0 ? "" : t("已登录，等待画面…"));
       void this.rememberLogin();
       this.layout();
     } else if (message.state === "reconnecting") {
+      const retry = message.retry ?? 1, limit = Math.max(retry, message.limit ?? retry);
+      this.retrying = { retry, limit };
       const until = Date.now() + (message.delayMs ?? 0), text = failureText(message);
-      const show = () => this.message(`${text} ${t("{0} 秒后重新连接（第 {1} 次）。", Math.max(0, Math.ceil((until - Date.now()) / 1000)), message.retry ?? 1)}`, "error",
-        [h("button", { class: "primary", dataset: { action: "reconnect-now" }, onclick: () => { if (this.session !== null) void invoke("rdp_reconnect", { id: this.session }); } }, t("立即重连"))]);
+      const show = () => this.message(`${text} ${t("{0} 秒后重新连接（第 {1}/{2} 次）。", Math.max(0, Math.ceil((until - Date.now()) / 1000)), retry, limit)}`, "error",
+        [h("button", { class: "primary", dataset: { action: "reconnect-now" }, onclick: () => { if (this.session !== null) void invoke("rdp_reconnect", { id: this.session }); } }, t("立即重连")),
+         h("button", { dataset: { action: "stop-reconnect" }, onclick: () => void this.stopReconnecting() }, t("停止重连"))]);
       show(); this.countdown = window.setInterval(show, 1000);
     } else if (message.state === "failed") void this.failed(message);
     else if (message.state === "closed" && this.overlay.dataset.kind !== "error") this.message(t("远程桌面已断开"), "error", [this.retryButton()]);
     this.callbacks.changed();
   }
 
+  /** 用户在等重连时点“停止重连”：结束会话，留下手动重连的入口。 */
+  private async stopReconnecting() {
+    this.retrying = null;
+    await this.closeSession();
+    if (!this.disposed) this.fail(t("已停止自动重连。"));
+  }
+
   /** 会话以失败结束：按失败的种类决定下一步。认证类的重新问密码，证书类的问用户，其余显示原因并给出能做的动作。 */
   private async failed(message: StateMessage) {
     const target = host(this.hostId), profile = this.profile, kind = message.failure?.kind ?? "";
+    // 自动重连到最后一次仍没连上：说清楚试过几次，再给手动重连和系统客户端两条路。
+    const exhausted = this.retrying;
+    this.retrying = null;
     await this.closeSession();
     if (this.disposed) return;
     if (!target || !profile) { this.fail(failureText(message), message.failure?.detail); return; }
@@ -399,7 +449,8 @@ export class Desktop {
       // 不带着同一个密码再试：清掉它，重新问。域里连续错几次会锁账户。
       if (this.login) this.login = { ...this.login, password: null, save: false };
       await this.open(failureText(message));
-    } else this.fail(failureText(message), message.failure?.detail);
+    } else if (exhausted && message.retryable) this.fail(`${t("自动重连 {0} 次都没有成功。", exhausted.limit)} ${failureText(message)}`, message.failure?.detail);
+    else this.fail(failureText(message), message.failure?.detail);
   }
 
   /** 第一次连上后把用过的登录名和域记进主机配置（不含密码）；Windows 版只有 RDP，顺带写明桌面协议。 */
@@ -418,6 +469,7 @@ export class Desktop {
     this.phase = "failed";
     const buttons: HTMLElement[] = [this.retryButton()];
     if (this.profile) buttons.push(h("button", { dataset: { action: "system" }, onclick: () => void systemClient(this.hostId) }, t("用系统远程桌面打开")));
+    if (this.profile) buttons.push(h("button", { dataset: { action: "diagnostics" }, onclick: () => void this.copyDiagnostics() }, t("复制连接诊断")));
     this.message(text, "error", buttons, detail);
     this.callbacks.changed();
   }
@@ -506,7 +558,7 @@ export class Desktop {
   // ---------- 输入 ----------
 
   private send(record: InputRecord, immediate: boolean) {
-    if (this.session === null || !this.connected) return;
+    if (this.session === null || !this.connected || this.viewOnly) return;
     // 连续的鼠标移动只留最后一个。
     const last = this.queue[this.queue.length - 1];
     if (record[0] === 2 && last?.[0] === 2) this.queue[this.queue.length - 1] = record; else this.queue.push(record);
@@ -526,7 +578,10 @@ export class Desktop {
     if (this.session !== null) void invoke("rdp_focus", { id: this.session, focused, capture: this.capture }).catch(() => {});
   }
   /** 向远端发一个组合键（工具栏“发送按键”）。 */
-  sendKeys(name: keyof typeof keySequences) { if (this.session !== null && this.connected) { this.queue.push(...sequenceRecords(keySequences[name])); this.flush(); this.focus(); } }
+  sendKeys(name: KeySequence) {
+    if (this.viewOnly) { toast(t("只读模式下不发送按键。"), "error"); return; }
+    if (this.session !== null && this.connected) { this.queue.push(...sequenceRecords(keySequences[name])); this.flush(); this.focus(); }
+  }
 
   /** 桌面有键盘焦点时处理一个按键。返回 true 表示这个键已经处理（发给了远端或执行了本地动作），别的快捷键处理不要再碰它。 */
   key(event: KeyboardEvent): boolean {
@@ -535,6 +590,8 @@ export class Desktop {
     if (route.to === "local") return false;
     event.preventDefault(); event.stopImmediatePropagation();
     if (route.to === "action") { if (event.type === "keydown" && !event.repeat) this.act(route.action); return true; }
+    // 只读：键盘不发给远端，前缀组合键（全屏、释放键盘、关闭）照常。
+    if (this.viewOnly) return true;
     this.send(keyRecord(route.scancode, route.extended, event.type === "keydown"), true);
     return true;
   }
@@ -543,7 +600,7 @@ export class Desktop {
     if (action === "fullscreen") void this.toggleFullscreen();
     else if (action === "release") { this.releaseKeys(); this.stage.blur(); toast(t("键盘已释放。点击画面继续操作远端。")); }
     else if (action === "close") { this.releaseKeys(); this.callbacks.close(); }
-    else if (action === "ctrlAltDel") {
+    else if (action === "ctrlAltDel" && !this.viewOnly) {
       // 这时本地的 Ctrl、Alt 还按着，远端也认为它们按着：先全部松开，再发完整的组合。
       this.queue.push(releaseAllRecord());
       this.sendKeys("ctrlAltDel");
@@ -591,16 +648,24 @@ export class Desktop {
   // ---------- 工具栏 ----------
 
   private renderToolbar() {
+    this.element.classList.toggle("view-only", this.viewOnly);
     const sendMenu = (event: MouseEvent) => menu(event, [
-      { label: "Ctrl+Alt+Del", action: () => this.sendKeys("ctrlAltDel") }, { label: t("Win 键"), action: () => this.sendKeys("win") }, { label: "Alt+Tab", action: () => this.sendKeys("altTab") },
-      { label: "Ctrl+Shift+Esc", action: () => this.sendKeys("ctrlShiftEsc") }, { label: "Alt+F4", action: () => this.sendKeys("altF4") }, { label: "Win+R", action: () => this.sendKeys("winR") },
-      { label: t("切换远端输入法（Win+空格）"), action: () => this.sendKeys("winSpace") },
-      { label: t("用本机输入法发送文字…"), action: () => void this.localText() },
-      { label: this.capture ? t("停止捕获系统快捷键") : t("捕获系统快捷键（实验）"), action: () => { this.capture = !this.capture; this.renderToolbar(); if (this.hasKeyboard) this.syncFocus(); else this.focus(); } },
+      ...keyMenu.map((name) => name === null ? null : { label: keyLabels[name](), disabled: this.viewOnly, action: () => this.sendKeys(name) }),
+      null,
+      { label: keyLabels.winSpace(), disabled: this.viewOnly, action: () => this.sendKeys("winSpace") },
+      { label: t("用本机输入法发送文字…"), disabled: this.viewOnly, action: () => void this.localText() },
+      null,
+      { label: this.capture ? t("停止捕获系统快捷键") : t("捕获系统快捷键（实验）"), disabled: this.viewOnly, action: () => { this.capture = !this.capture; this.renderToolbar(); if (this.hasKeyboard) this.syncFocus(); else this.focus(); } },
+    ]);
+    const shotMenu = (event: MouseEvent) => menu(event, [
+      { label: t("复制截图到剪贴板"), disabled: this.session === null, action: () => void this.screenshot("copy") },
+      { label: t("保存截图…"), disabled: this.session === null, action: () => void this.screenshot("save") },
     ]);
     this.toolbar.replaceChildren(
-      h("button", { dataset: { action: "send-keys" }, class: this.capture ? "primary" : "", title: t("这些组合键会被本机系统截走，从这里发给远端"), onclick: sendMenu }, this.capture ? t("发送按键 · 尝试捕获") : t("发送按键")),
-      h("button", { dataset: { action: "ctrl-alt-del" }, title: "Ctrl+Alt+End", onclick: () => this.sendKeys("ctrlAltDel") }, "Ctrl+Alt+Del"),
+      h("button", { dataset: { action: "send-keys" }, class: this.capture && !this.viewOnly ? "primary" : "", disabled: this.viewOnly, title: t("这些组合键会被本机系统截走，从这里发给远端"), onclick: sendMenu }, this.capture && !this.viewOnly ? t("发送按键 · 尝试捕获") : t("发送按键")),
+      h("button", { dataset: { action: "ctrl-alt-del" }, disabled: this.viewOnly, title: "Ctrl+Alt+End", onclick: () => this.sendKeys("ctrlAltDel") }, "Ctrl+Alt+Del"),
+      h("button", { dataset: { action: "view-only" }, class: this.viewOnly ? "primary" : "", "aria-pressed": String(this.viewOnly), title: t("只看画面，键盘、鼠标、滚轮都不发给远端"), onclick: () => void this.setViewOnly(!this.viewOnly) }, this.viewOnly ? t("只读中") : t("只读")),
+      h("button", { dataset: { action: "screenshot" }, title: t("截取远端画面（按远端分辨率，不含本机缩放）"), onclick: shotMenu }, t("截图")),
       h("button", { dataset: { action: "scale" }, title: t("等比缩放到窗口，或按 1:1 显示"), onclick: () => { this.mode = this.mode === "fit" ? "actual" : "fit"; this.renderToolbar(); this.layout(); this.focus(); } }, this.mode === "fit" ? t("适应窗口") : "1:1"),
       h("button", { dataset: { action: "fullscreen" }, title: "Ctrl+Alt+F", onclick: () => void this.toggleFullscreen() }, t("全屏")),
       this.popout ? h("button", { dataset: { action: "dock" }, onclick: () => void getCurrentWindow().close() }, t("收回标签"))
@@ -609,6 +674,37 @@ export class Desktop {
       h("span", { class: "muted desktop-hint" }, t("Ctrl+Alt+Esc 释放键盘 · Ctrl+Alt+W 关闭")),
       h("button", { dataset: { action: "reconnect" }, onclick: () => void this.open() }, t("重新连接")),
       h("button", { dataset: { action: "diagnostics" }, onclick: () => void this.copyDiagnostics() }, t("复制连接诊断")));
+  }
+
+  /** 切换只读。后端也拦一道，界面这边同时不再排输入。 */
+  async setViewOnly(on: boolean) {
+    if (on) this.releaseKeys();
+    this.viewOnly = on;
+    if (this.session !== null) await invoke("rdp_view_only", { id: this.session, viewOnly: on }).catch((error) => toast(failure(error), "error"));
+    if (on) this.queue = this.queue.filter((record) => record[0] === 5 || record[0] === 7);
+    this.renderToolbar();
+    this.syncFocus();
+    toast(on ? t("已切换为只读：键盘和鼠标不会发给远端。") : t("已恢复操作：键盘和鼠标发给远端。"));
+    this.callbacks.changed();
+  }
+
+  /** 截图：后端从会话的帧缓冲取整幅画面编成 PNG（远端原始分辨率），复制到剪贴板或存文件。 */
+  async screenshot(to: "copy" | "save") {
+    const id = this.session;
+    if (id === null) { toast(t("还没有收到画面，无法截图。"), "error"); return; }
+    try {
+      if (to === "save") {
+        const path = await pickSave({ title: t("保存截图"), defaultPath: screenshotName(host(this.hostId)?.name ?? "", new Date()), filters: [{ name: "PNG", extensions: ["png"] }] });
+        if (!path) return;
+        await invoke("rdp_screenshot_save", { id, path });
+        toast(t("截图已保存：{0}", path));
+      } else {
+        const png = await invoke<ArrayBuffer>("rdp_screenshot", { id });
+        await navigator.clipboard.write([new ClipboardItem({ "image/png": new Blob([png], { type: "image/png" }) })]);
+        toast(t("截图已复制到剪贴板。"));
+      }
+    } catch (error) { toast(failure(error), "error"); }
+    this.focus();
   }
 
   private async toggleFullscreen() {
@@ -632,6 +728,7 @@ export class Desktop {
   private async localText() {
     const id = this.session;
     if (id === null || !this.connected) return;
+    if (this.viewOnly) { toast(t("只读模式下不发送按键。"), "error"); return; }
     const input = h("input", { type: "text", maxlength: "64", autocomplete: "off" });
     const result = await dialog(t("用本机输入法发送文字…"), [input], [{ label: t("取消"), value: "cancel" }, { label: t("发送文字"), value: "send", kind: "primary" }], () => input.focus());
     if (id !== this.session || !this.connected) return;
@@ -645,7 +742,9 @@ export class Desktop {
       const log = this.session === null ? [] : await invoke<{ atMs: number; phase: string; detail: string }[]>("rdp_lifecycle", { id: this.session });
       const lines = log.map((entry) => `${new Date(entry.atMs).toISOString()}  ${entry.phase}  ${entry.detail}`);
       const stats = this.screen.stats;
-      await navigator.clipboard.writeText(`${base}\n\ndesktop session lifecycle:\n${lines.join("\n") || "(none)"}\n\nrenderer: frames=${stats.frames} full=${stats.full} rects=${stats.rects} texture=${this.screen.width}x${this.screen.height} context-lost=${stats.lost}`);
+      const keyboard = this.session === null ? null : await invoke<KeyboardState>("rdp_keyboard_state", { id: this.session }).catch(() => null);
+      const keys = keyboard ? `keyboard hook: capture=${this.capture} installed=${keyboard.installed} installs=${keyboard.installs} failures=${keyboard.failures} callbacks=${keyboard.callbacks} candidates=${keyboard.candidates} injected=${keyboard.injected} forwarded=${keyboard.forwarded} last-key=${keyboard.lastKey}` : "keyboard hook: (no session)";
+      await navigator.clipboard.writeText(`${base}\n\ndesktop session lifecycle:\n${lines.join("\n") || "(none)"}\n\nrenderer: frames=${stats.frames} full=${stats.full} rects=${stats.rects} dropped=${stats.dropped} upload-ms=${stats.uploadMs.toFixed(1)} texture=${this.screen.width}x${this.screen.height} context-lost=${stats.lost}\nview-only=${this.viewOnly}\n${keys}`);
       toast(t("已复制连接诊断（不含密码与密钥内容）。"));
     } catch (error) { toast(failure(error), "error"); }
   }
@@ -654,14 +753,24 @@ export class Desktop {
   statusItems(): string[] {
     const profile = this.profile, status = this.status, items = ["RDP"];
     if (profile) items.push(profile.via ? t("经 {0} 的 SSH 通道", profile.via) : t("直连"));
-    if (this.phase !== "connected" || !status) { items.push(this.phase === "connecting" ? t("正在连接…") : this.phase === "reconnecting" ? t("正在重新连接…") : this.phase === "connected" ? t("已连接") : t("未连接")); return items; }
+    if (this.phase !== "connected" || !status) {
+      const retrying = this.retrying;
+      items.push(retrying && (this.phase === "connecting" || this.phase === "reconnecting") ? t("正在重新连接（第 {0}/{1} 次）", retrying.retry, retrying.limit)
+        : this.phase === "connecting" ? t("正在连接…") : this.phase === "connected" ? t("已连接") : t("未连接"));
+      if (this.viewOnly) items.push(t("只读"));
+      return items;
+    }
     items.push(`${status.width}×${status.height}${this.resolutionStuck ? ` · ${t("未跟随窗口")}` : ""}`);
     items.push(status.rttMs === null ? t("延迟 —") : status.rttLive ? t("延迟 {0} ms", status.rttMs) : t("延迟 {0} ms（连接时）", status.rttMs));
     items.push(t("{0} 帧/秒", status.fps));
     if (status.receivedKbps !== null && status.sentKbps !== null) items.push(`↓ ${formatRate(status.receivedKbps)} · ↑ ${formatRate(status.sentKbps)}`);
     else if (status.linkKbps !== null) items.push(t("链路 {0}", formatRate(status.linkKbps)));
     else items.push(t("带宽 —"));
-    if (!this.hasKeyboard) items.push(t("键盘在本地"));
+    if (this.renderMs !== null) items.push(t("上屏 {0} ms", this.renderMs.toFixed(1)));
+    if ((status.reconnects ?? 0) > 0) items.push(t("已重连 {0} 次", status.reconnects ?? 0));
+    if (this.viewOnly) items.push(t("只读"));
+    else if (this.capture && this.hasKeyboard) items.push(t("捕获系统快捷键"));
+    else if (!this.hasKeyboard) items.push(t("键盘在本地"));
     return items;
   }
 
