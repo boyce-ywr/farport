@@ -1,6 +1,7 @@
 #!/bin/bash
 set -euo pipefail
 cd "$(dirname "$0")/.."
+python3 scripts/check-l10n.py
 bash scripts/prepare-swiftterm.sh
 bash scripts/build-rdp-core.sh
 swift build --build-system native

@@ -22,6 +22,13 @@ final class RemoteDesktopNSView: NSView {
     private var rdpKeys: [UInt16: UInt16] = [:]
     private var rdpButtons: UInt8 = 0
     private var observers: [NSObjectProtocol] = []
+    /// 性能验收用：把帧缓冲拷进 IOSurface 并交给图层的次数与耗时；RDP 路径收到的按键数。
+    private var surfaceCost = (count: 0, total: 0.0, longest: 0.0)
+    private(set) var rdpKeyEvents = 0
+    func takeSurfaceCost() -> (count: Int, averageMs: Double, maxMs: Double) {
+        defer { surfaceCost = (0, 0, 0) }
+        return (surfaceCost.count, surfaceCost.count == 0 ? 0 : surfaceCost.total / Double(surfaceCost.count), surfaceCost.longest)
+    }
 
     init(session: RemoteDesktopSession) {
         self.session = session
@@ -32,7 +39,7 @@ final class RemoteDesktopNSView: NSView {
         layer?.contentsGravity = .resizeAspect
         layer?.magnificationFilter = .linear; layer?.minificationFilter = .trilinear
         keyUpMonitor = NSEvent.addLocalMonitorForEvents(matching: [.keyDown, .keyUp]) { [weak self] event in
-            if let self, self.session?.rdp != nil, self.session?.phase == .connected, hasKeyboardFocus,
+            if let self, self.session?.rdp != nil, self.session?.phase == .connected, self.session?.readOnly == false, hasKeyboardFocus,
                event.window === window || event.window == nil, window?.attachedSheet == nil, NSApp.modalWindow == nil {
                 if event.type == .keyDown { keyDown(with: event) } else { keyUp(with: event) }
                 return nil
@@ -72,10 +79,11 @@ final class RemoteDesktopNSView: NSView {
     private func updateSurface() {
         updateScheduled = false
         guard let framebuffer = session?.framebuffer, session?.phase == .connected else {
-            if session?.phase != .connected, layer?.contents != nil { layer?.contents = nil }
+            if session?.phase != .connected, session?.keepsLastFrame != true, layer?.contents != nil { layer?.contents = nil }
             return
         }
         var changed = false
+        let started = DispatchTime.now().uptimeNanoseconds
         framebuffer.consume { pixels, width, height, dirty, generation in
             guard width > 0, height > 0 else { return }
             if surfaces.count != 2 || generation != surfaceGeneration || surfaces[0].width != width || surfaces[0].height != height {
@@ -99,7 +107,11 @@ final class RemoteDesktopNSView: NSView {
             surface.unlock(options: [], seed: nil)
             surfaceDirty[back] = nil; front = back; changed = true
         }
-        if changed { layer?.contents = surfaces[front] }
+        if changed {
+            layer?.contents = surfaces[front]
+            let cost = Double(DispatchTime.now().uptimeNanoseconds - started) / 1e6
+            surfaceCost = (surfaceCost.count + 1, surfaceCost.total + cost, max(surfaceCost.longest, cost))
+        }
     }
 
     /// 测试用：读取当前正在显示的 IOSurface 像素。
@@ -199,7 +211,8 @@ final class RemoteDesktopNSView: NSView {
     }
     override func keyDown(with event: NSEvent) {
         if let session, let rdp = session.rdp, session.phase == .connected {
-            guard !handleReserved(event), let scan = RDPKeyboard.scan(event.keyCode) else { return }
+            guard !handleReserved(event), !session.readOnly, let scan = RDPKeyboard.scan(event.keyCode) else { return }
+            rdpKeyEvents += 1
             rdpKeys[event.keyCode] = scan; rdp.key(scan, down: true); return
         }
         guard let session, let client = session.client, session.phase == .connected else { return }
@@ -224,6 +237,7 @@ final class RemoteDesktopNSView: NSView {
     }
     override func flagsChanged(with event: NSEvent) {
         if let session, let rdp = session.rdp, session.phase == .connected {
+            guard !session.readOnly else { return }
             let code = event.keyCode
             guard let scan = RDPKeyboard.scan(code, commandAsWin: session.commandAsWin) else { return }
             if code == 57 { rdp.key(scan, down: true); rdp.key(scan, down: false); return }
@@ -277,6 +291,7 @@ final class RemoteDesktopNSView: NSView {
     }
     private func sendPointer(_ event: NSEvent) {
         if let rdp = session?.rdp, session?.phase == .connected, let (x, y) = remotePoint(event) {
+            guard session?.readOnly == false else { rdpButtons = buttons; return }
             let size = framebufferSize
             rdp.move(x: UInt16(clamping: min(x, Int(size.width) - 1)), y: UInt16(clamping: min(y, Int(size.height) - 1)))
             for index in 0..<5 {
@@ -310,6 +325,7 @@ final class RemoteDesktopNSView: NSView {
     override func otherMouseDragged(with event: NSEvent) { sendPointer(event) }
     override func scrollWheel(with event: NSEvent) {
         if let rdp = session?.rdp, session?.phase == .connected {
+            guard session?.readOnly == false else { return }
             sendPointer(event)
             let factor: CGFloat = event.hasPreciseScrollingDeltas ? 3 : 120
             scrollAccumulator.x -= event.scrollingDeltaX * factor; scrollAccumulator.y += event.scrollingDeltaY * factor

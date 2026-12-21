@@ -139,6 +139,19 @@ final class RemoteDesktopSession: ObservableObject, Identifiable {
     @Published var detail = ""
     @Published var actualSize = false
     @Published var commandAsWin = false
+    /// 只读：只看画面，不向远端发键盘、鼠标和滚轮（Farport 的 ⌃⌥ 快捷键照常有效）。
+    @Published var readOnly = false { didSet { if readOnly != oldValue { view.releaseInput() } } }
+    /// 断线重连：下一次重连的时刻、断线原因、正在进行第几次重连（0 表示不在重连）。
+    @Published var retryUntil: Date?
+    @Published var retryReason = ""
+    @Published var reconnectAttempt = 0
+    /// 本次标签里登录成功过的密码，只在内存里；网络原因断开后“重新连接”不再要求输入。认证失败、关闭标签时清除。
+    var reusablePassword: String?
+    var lastFailureRetryable = false
+    var latencyProbe: RDPLatencyProbe?
+    var latencySample: RDPLatencySample?
+    var lastRDPStatus: RDPStatusLine?
+    var networkObservers: [NSObjectProtocol] = []
 
     init(host: HostProfile, endpoint: ScreenSharingEndpoint, throughSSH: Bool, transport: SSHTransport, isRDP: Bool = false) {
         self.host = host; self.endpoint = endpoint; self.throughSSH = throughSSH; self.transport = transport
@@ -147,6 +160,7 @@ final class RemoteDesktopSession: ObservableObject, Identifiable {
         if isRDP {
             domain = host.domain ?? ""
             commandAsWin = UserDefaults.standard.bool(forKey: "rdp.commandWin." + host.id.uuidString)
+            observeNetworkForReconnect()
         }
     }
 
@@ -155,7 +169,16 @@ final class RemoteDesktopSession: ObservableObject, Identifiable {
     func connect() {
         if isRDP {
             if case .retry = phase { rdp?.reconnect(); return }
-            disconnect(keepPhase: true); nla = true; credentialError = nil; detail = ""; phase = .rdpLogin
+            let reuse = reusablePassword.flatMap { password -> String? in
+                if case .failed = phase { return lastFailureRetryable ? password : nil }
+                return phase == .connected || phase == .closed ? password : nil
+            }
+            disconnect(keepPhase: true); credentialError = nil; detail = ""
+            if let reuse {
+                // 网络原因断开或手动重连：沿用本标签内存里的密码，不再弹登录框。
+                reusablePassword = reuse; pendingLogin = (reuse, false, false); startRDP(); return
+            }
+            nla = true; phase = .rdpLogin
             return
         }
         disconnect(keepPhase: true)
@@ -292,6 +315,8 @@ final class RemoteDesktopSession: ObservableObject, Identifiable {
     func disconnect(keepPhase: Bool = false) {
         if isRDP {
             generation += 1; view.releaseInput(); rdp = nil; pendingLogin = nil; cursor = nil; actualSize = false
+            stopLatencyProbe(); retryUntil = nil; reconnectAttempt = 0
+            if !keepPhase { reusablePassword = nil }
             view.framebufferChanged()
         }
         pendingCredential?.answer(nil); pendingCredential = nil
@@ -300,7 +325,7 @@ final class RemoteDesktopSession: ObservableObject, Identifiable {
         process?.terminate(); process = nil
         statsTimer?.invalidate(); statsTimer = nil
     }
-    func close() { disconnect(); onClose?() }
+    func close() { disconnect(); if isRDP { stopObservingNetwork() }; onClose?() }
 
     func rememberPreferences() {
         RemoteDesktopPreferences(target: endpoint.host, port: endpoint.port, throughSSH: throughSSH, username: savedUsername).save(host.id)

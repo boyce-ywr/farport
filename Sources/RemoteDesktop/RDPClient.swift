@@ -12,8 +12,8 @@ public struct RDPState: Decodable {
     public enum Phase: String, Decodable { case connecting, connected, reconnecting, failed, closed }
     public struct Failure: Decodable { public let kind, detail: String; public let code: UInt32? }
     public let state: Phase
-    public let width, height, retry, delayMs: Int?
-    public let nla, asksForCredentials: Bool?
+    public let width, height, retry, delayMs, attempt: Int?
+    public let nla, asksForCredentials, retryable: Bool?
     public let certificate: RDPCertificate?
     public let failure: Failure?
     private let message, messageTemplate, target: String?
@@ -40,8 +40,40 @@ public enum RDPEvent {
     case rollback(Int, Int)
 }
 
+/// 画面处理开销与“输入→画面”耗时（性能验收用）。在会话线程写、主线程读，靠锁保护。
+public struct RDPFrameCost: Equatable {
+    /// 这段时间里交给界面的帧数、每帧拷进帧缓冲的平均与最长耗时（毫秒）。
+    public var frames = 0, averageMs = 0.0, maxMs = 0.0
+    /// 发出键盘或鼠标按键后到下一帧到达的耗时（毫秒），每次输入最多记一次。
+    public var inputToFrameMs: [Double] = []
+}
+
+final class RDPFrameMeter: @unchecked Sendable {
+    private let lock = NSLock()
+    private var frames = 0, total: UInt64 = 0, longest: UInt64 = 0
+    private var input: UInt64 = 0
+    private var samples: [Double] = []
+    func input(at time: UInt64 = DispatchTime.now().uptimeNanoseconds) { lock.withLock { if input == 0 { input = time } } }
+    func frame(started: UInt64, finished: UInt64) {
+        lock.withLock {
+            frames += 1; total &+= finished &- started; longest = max(longest, finished &- started)
+            if input != 0 {
+                if samples.count < 4096 { samples.append(Double(started &- input) / 1e6) }
+                input = 0
+            }
+        }
+    }
+    func take() -> RDPFrameCost {
+        lock.withLock {
+            defer { frames = 0; total = 0; longest = 0; samples = [] }
+            return RDPFrameCost(frames: frames, averageMs: frames == 0 ? 0 : Double(total) / Double(frames) / 1e6, maxMs: Double(longest) / 1e6, inputToFrameMs: samples)
+        }
+    }
+}
+
 private final class RDPCallbacks: @unchecked Sendable {
     let framebuffer = RFBFramebuffer()
+    let meter = RDPFrameMeter()
     let receive: @MainActor (RDPEvent) -> Void
     init(_ receive: @escaping @MainActor (RDPEvent) -> Void) { self.receive = receive }
     func post(_ event: RDPEvent) { DispatchQueue.main.async { self.receive(event) } }
@@ -57,6 +89,7 @@ private final class RDPCallbacks: @unchecked Sendable {
         }
         callbacks.on_frame = { context, _, full, width, height, pixels, rects, count in
             guard let pixels, let rects, width > 0, height > 0 else { return }
+            let started = DispatchTime.now().uptimeNanoseconds
             let bridge = RDPCallbacks.get(context), buffer = bridge.framebuffer
             let columns = Int(width), rows = Int(height)
             let resized = buffer.width != columns || buffer.height != rows
@@ -68,6 +101,7 @@ private final class RDPCallbacks: @unchecked Sendable {
                     buffer.copyBGRX(pixels, area: CGRect(x: Int(rect.x), y: Int(rect.y), width: Int(rect.width), height: Int(rect.height)))
                 }
             }
+            bridge.meter.frame(started: started, finished: DispatchTime.now().uptimeNanoseconds)
             bridge.post(.frame)
         }
         callbacks.on_pointer = { context, kind, width, height, hotX, hotY, pixels in
@@ -139,8 +173,22 @@ public final class RDPClient {
     public func pause(_ paused: Bool) { farport_rdp_set_paused(handle, paused) }
     public func reconnect() { farport_rdp_reconnect_now(handle) }
     public func releaseAll() { farport_rdp_release_all(handle) }
-    public func key(_ scan: UInt16, down: Bool) { farport_rdp_send_key(handle, UInt8(truncatingIfNeeded: scan), scan > 255, down) }
+    public func key(_ scan: UInt16, down: Bool) {
+        if down { bridge.meter.input() }
+        farport_rdp_send_key(handle, UInt8(truncatingIfNeeded: scan), scan > 255, down)
+    }
     public func move(x: UInt16, y: UInt16) { farport_rdp_send_mouse_move(handle, x, y) }
-    public func button(_ number: UInt32, down: Bool) { farport_rdp_send_mouse_button(handle, number, down) }
+    public func button(_ number: UInt32, down: Bool) {
+        if down { bridge.meter.input() }
+        farport_rdp_send_mouse_button(handle, number, down)
+    }
+    /// 直接发 Unicode 字符（不经远端键盘布局和输入法）。只给验收脚本输入命令用，日常键盘仍只发扫描码。
+    public func unicode(_ text: String) {
+        for scalar in text.unicodeScalars {
+            farport_rdp_send_unicode(handle, scalar.value, true); farport_rdp_send_unicode(handle, scalar.value, false)
+        }
+    }
+    /// 取走上次调用以来的画面处理统计。
+    public func takeFrameCost() -> RDPFrameCost { bridge.meter.take() }
     public func wheel(horizontal: Bool, delta: Int16) { farport_rdp_send_wheel(handle, horizontal, delta) }
 }

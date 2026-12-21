@@ -35,6 +35,7 @@ struct RemoteDesktopTab: View {
                                 .frame(width: session.size.width / displayScale, height: session.size.height / displayScale)
                         }
                     } else { RemoteDesktopSurface(session: session).id(session.id) }
+                    if session.keepsLastFrame { Color.black.opacity(0.45).allowsHitTesting(false) }
                     overlay
                 }
             }.background(Color(red: 0.07, green: 0.08, blue: 0.09))
@@ -50,7 +51,7 @@ struct RemoteDesktopTab: View {
 
     private var header: some View {
         HStack(spacing: 7) {
-            Circle().fill(session.phase == .connected ? Color.teal : (session.phase == .connecting ? .orange : .secondary.opacity(0.5))).frame(width: 6, height: 6)
+            Circle().fill(session.phase == .connected ? Color.teal : (session.phase == .connecting || session.keepsLastFrame ? .orange : .secondary.opacity(0.5))).frame(width: 6, height: 6)
             Text(session.title).lineLimit(1)
             if let info = session.info, !info.name.isEmpty { Text(info.name).foregroundStyle(.secondary).lineLimit(1) }
             Spacer(minLength: 0)
@@ -96,7 +97,15 @@ struct RemoteDesktopTab: View {
     @ViewBuilder private var overlay: some View {
         switch session.phase {
         case .connecting:
-            VStack(spacing: 10) { ProgressView(); Text(session.throughSSH ? L10n.text("正在经 SSH 连接远程桌面…") : L10n.text("正在直连远程桌面…")).foregroundStyle(.secondary) }
+            if session.reconnectAttempt > 0 {
+                VStack(spacing: 10) {
+                    ProgressView()
+                    Text(L10n.text("正在第 \(session.reconnectAttempt) 次重新连接…"))
+                    Button(L10n.text("断开")) { session.close() }
+                }.padding(20).background(.regularMaterial, in: RoundedRectangle(cornerRadius: 12))
+            } else {
+                VStack(spacing: 10) { ProgressView(); Text(session.throughSSH ? L10n.text("正在经 SSH 连接远程桌面…") : L10n.text("正在直连远程桌面…")).foregroundStyle(.secondary) }
+            }
         case .credentials(let kind):
             RemoteDesktopLogin(session: session, kind: kind)
         case .rdpLogin: RDPLogin(session: session)
@@ -111,8 +120,19 @@ struct RemoteDesktopTab: View {
             }.padding(20).background(.regularMaterial, in: RoundedRectangle(cornerRadius: 12))
         case .retry(let attempt, let seconds):
             VStack(spacing: 12) {
-                Text(L10n.text("连接中断，\(seconds) 秒后第 \(attempt) 次重连。"))
-                Button(L10n.text("立即重连")) { session.connect() }
+                Image(systemName: "wifi.exclamationmark").font(.system(size: 26)).foregroundStyle(.orange)
+                TimelineView(.periodic(from: .now, by: 0.5)) { context in
+                    let left = session.retryUntil.map { max(0, Int($0.timeIntervalSince(context.date).rounded(.up))) } ?? seconds
+                    Text(L10n.text("连接中断，\(left) 秒后第 \(attempt) 次重连。")).monospacedDigit()
+                }
+                if !session.retryReason.isEmpty {
+                    Text(session.retryReason).font(.caption).foregroundStyle(.secondary).multilineTextAlignment(.center).frame(maxWidth: 380)
+                }
+                Text(L10n.text("网络恢复或电脑唤醒后会立即重连；输入密码错误不会自动重试。")).font(.caption2).foregroundStyle(.secondary)
+                HStack {
+                    Button(L10n.text("断开")) { session.close() }
+                    Button(L10n.text("立即重连")) { session.connect() }.buttonStyle(.borderedProminent)
+                }
             }.padding(20).background(.regularMaterial, in: RoundedRectangle(cornerRadius: 12))
         case .failed(let message):
             VStack(spacing: 12) {
@@ -136,11 +156,14 @@ struct RemoteDesktopTab: View {
     private var statusBar: some View {
         HStack(spacing: 12) {
             if session.isRDP {
-                Label(session.throughSSH ? "RDP · SSH" : (session.phase == .connected ? "RDP · TLS" : "RDP"), systemImage: session.phase == .connected ? "lock.fill" : "display").foregroundStyle(.teal)
+                Label(session.host.rdpRoute == "jump" ? "RDP · " + L10n.text("跳板") : (session.throughSSH ? "RDP · SSH" : (session.phase == .connected ? "RDP · TLS" : "RDP")),
+                      systemImage: session.phase == .connected ? "lock.fill" : "display").foregroundStyle(.teal)
                 Text(session.endpoint.forwardingTarget).lineLimit(1).truncationMode(.middle)
+                if session.readOnly { Label(L10n.text("只读"), systemImage: "eye").foregroundStyle(.orange) }
+                if session.keepsLastFrame { Text(L10n.text("重连中")).foregroundStyle(.orange) }
                 if session.phase == .connected {
                     if session.nla { Text("NLA") }
-                    Text("\(Int(session.size.width))×\(Int(session.size.height))")
+                    Text(verbatim: "\(Int(session.size.width))×\(Int(session.size.height))")
                     Text(session.metrics).lineLimit(1).layoutPriority(1)
                 }
             } else {
@@ -154,7 +177,7 @@ struct RemoteDesktopTab: View {
             else { Label(L10n.text("未加密直连"), systemImage: "exclamationmark.shield").foregroundStyle(.orange) }
             Text(session.endpoint.forwardingTarget).foregroundStyle(.secondary)
             if session.phase == .connected {
-                Text("\(Int(session.size.width))×\(Int(session.size.height))")
+                Text(verbatim: "\(Int(session.size.width))×\(Int(session.size.height))")
                 Text("\(session.status.fps) fps")
                 Text(session.status.kilobytesPerSecond >= 1024 ? String(format: "%.1f MB/s", Double(session.status.kilobytesPerSecond) / 1024) : "\(session.status.kilobytesPerSecond) KB/s")
                 if let latency = session.status.latency { Text(L10n.text("延迟约 \(Int(latency * 1000)) ms")) }
