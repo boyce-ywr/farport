@@ -55,7 +55,7 @@ farport-rdp-core = { path = ".", features = ["test-target"] }
 tokio = { version = "1", features = ["macros", "rt-multi-thread", "net", "io-util", "io-std", "process", "sync", "time"] }
 
 [target.'cfg(windows)'.dependencies]
-ironrdp = { version = "=0.18.0", default-features = false, features = ["client-clipboard", "client-sound"] }
+ironrdp = { version = "=0.18.0", default-features = false, features = ["client-clipboard", "client-sound", "client-rdpdr"] }
 ironrdp-cfg = "=0.4.0"
 ironrdp-cliprdr = "=0.9.1"
 ironrdp-cliprdr-native = "=0.9.1"

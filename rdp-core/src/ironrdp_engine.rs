@@ -126,7 +126,10 @@ fn build_config(request: &EngineRequest) -> Result<ironrdp::client::config::Conf
                 Audio::Remote => AudioMode::PlayOnServer,
                 Audio::Off => AudioMode::Disabled,
             })
-            .with_audio_latency(request.channels.latency());
+            .with_audio_latency(request.channels.latency())
+            .with_rdpdr(request.channels.audio == Audio::Local)
+            .with_ports(false)
+            .with_printers(false);
     }
     if let Some(domain) = request.credentials.domain.as_deref().filter(|domain| !domain.is_empty()) {
         builder = builder.with_domain(domain);
@@ -418,6 +421,32 @@ mod tests {
         assert_eq!(kind(Code::LogoffByUser), FailureKind::LoggedOff);
         assert_eq!(kind(Code::ServerInsufficientPrivileges), FailureKind::NoRemoteLogonRight);
         assert_eq!(kind(Code::ServerDeniedConnection), FailureKind::ServerDenied);
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn only_local_audio_enables_rdpsnd_and_empty_rdpdr() {
+        use crate::channels::{Audio, Channels};
+        for audio in [Audio::Local, Audio::Remote, Audio::Off] {
+            let request = EngineRequest {
+                channels: Channels { audio, latency_ms: Some(160), ..Default::default() },
+                endpoint: "127.0.0.1:3389".to_owned(),
+                credentials: crate::engine::Credentials { username: "u".to_owned(), password: "p".to_owned(), domain: None },
+                width: 1280,
+                height: 800,
+                scale_percent: 100,
+                nla: true,
+                connect_timeout: Duration::from_secs(5),
+                certificate: Arc::new(|_: &[u8]| true),
+            };
+            let config = build_config(&request).unwrap();
+            let channels = config.channels();
+            assert_eq!(channels.sound, audio == Audio::Local, "{audio:?}");
+            assert_eq!(channels.rdpdr.enabled, audio == Audio::Local, "{audio:?}");
+            assert!(!channels.audio_capture && !channels.rdpdr.ports && !channels.rdpdr.printers);
+            assert!(channels.rdpdr.drives.is_empty());
+            assert_eq!(channels.audio.latency, Some(Duration::from_millis(160)));
+        }
     }
 
     #[test]
