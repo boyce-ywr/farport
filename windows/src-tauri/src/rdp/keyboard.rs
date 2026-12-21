@@ -11,11 +11,6 @@
 //!
 //! 只读时一个都不转发。钩子线程只在桌面有焦点时存在，失焦即卸载并让远端松开所有键。
 //! 每次回调都计数（[`Counters`]），“复制连接诊断”里能看到钩子到底有没有被系统调用、转发了几个键。
-//!
-//! 已知限制（2026-12-20 在 Windows Server 2025 上实测，见 `docs/issues/2026-12-20-Windows内嵌RDP系统快捷键与实机补测.md`）：
-//! Farport 的窗口在前台时，这个钩子装上了却收不到回调，Win、Alt+Tab 仍由本机处理；同一会话里别的窗口在前台时，
-//! 同样的钩子收得到。在远程桌面会话里和挪到控制台之后结果相同，不是嵌套远程桌面造成的。换到主线程、给钩子线程建窗口
-//! 都没有改善。这时界面会提示改用工具栏的“发送按键”。
 use super::{Desktops, Entry, Failure};
 use farport_rdp_core::{InputEvent, SessionState};
 use std::cell::RefCell;
@@ -25,7 +20,7 @@ use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::{mpsc, Arc, Weak};
 use windows_sys::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows_sys::Win32::System::Threading::GetCurrentThreadId;
-use windows_sys::Win32::UI::Input::KeyboardAndMouse::{GetAsyncKeyState, VK_CONTROL, VK_ESCAPE, VK_F4, VK_LWIN, VK_RWIN, VK_SHIFT, VK_TAB};
+use windows_sys::Win32::UI::Input::KeyboardAndMouse::{GetAsyncKeyState, VK_CONTROL, VK_ESCAPE, VK_F4, VK_LWIN, VK_MENU, VK_RWIN, VK_SHIFT, VK_TAB};
 use windows_sys::Win32::UI::WindowsAndMessaging::{CallNextHookEx, GetForegroundWindow, GetMessageW, PeekMessageW, PostThreadMessageW, SetWindowsHookExW, UnhookWindowsHookEx, KBDLLHOOKSTRUCT, LLKHF_ALTDOWN, LLKHF_EXTENDED, LLKHF_INJECTED, LLKHF_UP, MSG, PM_NOREMOVE, WH_KEYBOARD_LL, WM_QUIT};
 
 /// 钩子的计数。全部是累计值，会话关闭时一起丢掉。
@@ -80,15 +75,20 @@ impl Drop for Hook {
     }
 }
 
-/// 这个键（按下时）要不要转给远端。
-fn remote(key: u16, alt: bool, control: bool, shift: bool, capture: bool) -> bool {
+#[derive(Debug, PartialEq)]
+enum Action { Pass, Forward, Release }
+
+fn action(key: u16, flags: u32, held: impl Fn(u16) -> bool, capture: bool) -> Action {
+    let alt = flags & LLKHF_ALTDOWN != 0 || held(VK_MENU);
+    let control = held(VK_CONTROL);
     match key {
-        VK_LWIN | VK_RWIN => capture,
-        VK_TAB => capture && alt && !control,
-        // Ctrl+Shift+Esc 总是转发；Alt+Esc、Ctrl+Esc（开始菜单）要捕获时才转发。
-        VK_ESCAPE => control && shift && !alt || capture && alt && !control || capture && control && !alt && !shift,
-        VK_F4 => alt,
-        _ => false,
+        VK_ESCAPE if control && alt => Action::Release,
+        VK_ESCAPE if control && held(VK_SHIFT) => Action::Forward,
+        VK_ESCAPE if capture && (alt || control) => Action::Forward,
+        VK_LWIN | VK_RWIN if capture => Action::Forward,
+        VK_TAB if capture && alt && !control => Action::Forward,
+        VK_F4 if alt => Action::Forward,
+        _ => Action::Pass,
     }
 }
 
@@ -106,13 +106,16 @@ unsafe extern "system" fn shortcut(code: i32, message: usize, data: isize) -> is
         entry.keys.last_key.store(u32::from(key), Ordering::Relaxed);
         if event.flags & LLKHF_INJECTED != 0 { entry.keys.injected.fetch_add(1, Ordering::Relaxed); }
         let pressed = event.flags & LLKHF_UP == 0;
-        if pressed {
+        let route = if pressed {
             if entry.session.view_only() { return false; }
-            let held = |modifier: u16| GetAsyncKeyState(i32::from(modifier)) < 0;
-            if !remote(key, event.flags & LLKHF_ALTDOWN != 0, held(VK_CONTROL), held(VK_SHIFT), target.capture) { return false; }
-        } else if !target.pressed.remove(&key) { return false; }
+            action(key, event.flags, |modifier| GetAsyncKeyState(i32::from(modifier)) < 0, target.capture)
+        } else if target.pressed.remove(&key) { Action::Forward } else { Action::Pass };
+        if route == Action::Pass { return false; }
         let Ok(current) = entry.shortcuts.try_lock() else { return false };
         if current.as_ref().is_none_or(|hook| hook.thread != GetCurrentThreadId()) { return false; }
+        if route == Action::Release {
+            return PostThreadMessageW(GetCurrentThreadId(), RELEASE_KEYBOARD, 0, 0) != 0;
+        }
         if !matches!(entry.session.state(), SessionState::Connected { .. }) { return false; }
         let sent = entry.session.input(InputEvent::Key { code: event.scanCode as u8, extended: event.flags & LLKHF_EXTENDED != 0, pressed });
         if sent && pressed { target.pressed.insert(key); }
@@ -121,6 +124,8 @@ unsafe extern "system" fn shortcut(code: i32, message: usize, data: isize) -> is
     });
     if handled { 1 } else { CallNextHookEx(null_mut(), code, message, data) }
 }
+
+const RELEASE_KEYBOARD: u32 = windows_sys::Win32::UI::WindowsAndMessaging::WM_APP + 1;
 
 impl Desktops {
     pub fn keyboard(&self, window: &tauri::Window, id: u32, focused: bool, capture: bool) -> Result<(), Failure> {
@@ -142,9 +147,15 @@ impl Desktops {
             PeekMessageW(&mut message, null_mut(), 0, 0, PM_NOREMOVE);
             let hook = SetWindowsHookExW(WH_KEYBOARD_LL, Some(shortcut), GetModuleHandleW(std::ptr::null()), 0);
             if hook.is_null() { return; }
-            SHORTCUTS.set(Some(Shortcuts { window: hwnd, entry: weak, capture, pressed: HashSet::new() }));
+            SHORTCUTS.set(Some(Shortcuts { window: hwnd, entry: weak.clone(), capture, pressed: HashSet::new() }));
             if tx.send(GetCurrentThreadId()).is_ok() {
-                while GetMessageW(&mut message, null_mut(), 0, 0) > 0 {}
+                while GetMessageW(&mut message, null_mut(), 0, 0) > 0 {
+                    if message.message == RELEASE_KEYBOARD {
+                        if let Some(entry) = weak.upgrade() {
+                            super::send_json(&entry.output, serde_json::json!({"type":"releaseKeyboard"}));
+                        }
+                    }
+                }
             }
             UnhookWindowsHookEx(hook);
             SHORTCUTS.set(None);
@@ -165,16 +176,28 @@ mod tests {
     use super::*;
 
     #[test]
+    fn ctrl_alt_escape_releases_even_when_windows_omits_the_alt_flag() {
+        for capture in [false, true] {
+            assert_eq!(action(VK_ESCAPE, 0, |key| matches!(key, VK_CONTROL | VK_MENU), capture), Action::Release);
+            assert_eq!(action(VK_ESCAPE, LLKHF_ALTDOWN, |key| key == VK_CONTROL, capture), Action::Release);
+        }
+    }
+
+    #[test]
     fn system_keys_require_capture_but_farport_prefix_stays_local() {
         for capture in [false, true] {
-            assert_eq!(remote(VK_LWIN, false, false, false, capture), capture);
-            assert_eq!(remote(VK_TAB, true, false, false, capture), capture);
-            assert!(!remote(VK_ESCAPE, true, true, false, capture), "Ctrl+Alt+Esc 是释放键盘，留在本机");
-            assert!(remote(VK_ESCAPE, false, true, true, capture), "Ctrl+Shift+Esc 总是发给远端");
-            assert_eq!(remote(VK_ESCAPE, false, true, false, capture), capture, "Ctrl+Esc 跟 Win 一样");
-            assert!(!remote(VK_ESCAPE, false, false, false, capture), "单独的 Esc 走普通按键路径");
-            assert!(remote(VK_F4, true, false, false, capture));
-            assert!(!remote(VK_TAB, false, false, false, capture), "单独的 Tab 走普通按键路径");
+            let optional = if capture { Action::Forward } else { Action::Pass };
+            let route = |key, modifiers: &[u16]| action(key, 0, |modifier| modifiers.contains(&modifier), capture);
+            assert_eq!(route(VK_LWIN, &[]), optional);
+            assert_eq!(route(VK_RWIN, &[]), optional);
+            assert_eq!(route(VK_TAB, &[VK_MENU]), optional);
+            assert_eq!(route(VK_TAB, &[VK_MENU, VK_SHIFT]), optional);
+            assert_eq!(route(VK_ESCAPE, &[VK_CONTROL, VK_SHIFT]), Action::Forward);
+            assert_eq!(route(VK_ESCAPE, &[VK_CONTROL]), optional);
+            assert_eq!(route(VK_ESCAPE, &[VK_MENU]), optional);
+            assert_eq!(route(VK_ESCAPE, &[]), Action::Pass);
+            assert_eq!(route(VK_F4, &[VK_MENU]), Action::Forward);
+            assert_eq!(route(VK_TAB, &[]), Action::Pass);
         }
     }
 }

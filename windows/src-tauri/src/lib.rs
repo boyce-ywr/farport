@@ -684,6 +684,7 @@ pub fn run() {
     // 后台 ssh 需要认证时以 askpass 模式启动本程序。
     if let Ok(endpoint) = std::env::var("FARPORT_ASKPASS") { std::process::exit(askpass::main(&endpoint)); }
     tauri::Builder::default()
+        .device_event_filter(tauri::DeviceEventFilter::Always)
         .on_window_event(|window, event| {
             if let tauri::WindowEvent::Destroyed = event {
                 window.state::<pty::Sessions>().kill_window(window.label());

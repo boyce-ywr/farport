@@ -20,7 +20,7 @@ interface StateMessage {
 interface StatusMessage { type: "status"; fps: number; updates: number; rttMs: number | null; rttLive: boolean; linkKbps: number | null; receivedKbps: number | null; sentKbps: number | null; width: number; height: number; reconnects?: number }
 /** 捕获系统快捷键的钩子状态（见 src-tauri/src/rdp/keyboard.rs）。 */
 interface KeyboardState { installed: boolean; viewOnly: boolean; installs: number; failures: number; callbacks: number; candidates: number; injected: number; forwarded: number; lastKey: number }
-type Message = StateMessage | StatusMessage | { type: "resizeRolledBack"; width: number; height: number } | { type: "clipboard"; token: number; inbound: boolean } | { type: "shortcutUnavailable" };
+type Message = StateMessage | StatusMessage | { type: "resizeRolledBack"; width: number; height: number } | { type: "clipboard"; token: number; inbound: boolean } | { type: "shortcutUnavailable" } | { type: "releaseKeyboard" };
 interface Login { username: string; domain: string; password: string | null; save: boolean }
 
 const channelDefaults = () => ({ clipboard: settings.desktopClipboard, audio: settings.desktopAudio, latencyMs: Number(settings.desktopLatency) });
@@ -363,6 +363,10 @@ export class Desktop {
   }
 
   private control(message: Message) {
+    if (message.type === "releaseKeyboard") {
+      if (this.hasKeyboard && this.shown() && document.hasFocus()) this.act("release");
+      return;
+    }
     if (message.type === "shortcutUnavailable") {
       this.capture = false; this.renderToolbar(); toast(t("无法捕获系统快捷键，请用工具栏发送。"), "error"); return;
     }
