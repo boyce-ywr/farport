@@ -73,13 +73,13 @@ This README describes the main branch. Check each release's notes for the featur
 
 **Update from 0.1.8 build 9**: the current version includes the preview shutdown crash fix.
 
-Download the stable version from [GitHub Releases](https://github.com/boyce-ywr/farport/releases/latest). **The current stable version is 0.1.33 (build 39)**, which adds an embedded Windows Remote Desktop (RDP) client in desktop tabs (NLA sign-in, certificate fingerprint confirmation, passwords in the Keychain, optional SSH or jump-host forwarding), fixes attachments to Windows OpenSSH hosts, and routes herdr copies through Farport to the Mac clipboard. See the [release notes (Chinese)](docs/releases/0.1.33.md) for validation coverage, signing and installation limitations.
+Download the stable version from [GitHub Releases](https://github.com/boyce-ywr/farport/releases/latest). **The current stable version is 0.1.34 (build 40)**. It adds view-only mode, screenshots, more special keys and reconnect prompts to the embedded Windows Remote Desktop (RDP), and shows the latency to the SSH host when connecting through SSH or a jump host. 0.1.33 added the embedded RDP client in desktop tabs (NLA sign-in, certificate fingerprint confirmation, passwords in the Keychain, optional SSH or jump-host forwarding), fixed attachments to Windows OpenSSH hosts, and routed herdr copies through Farport to the Mac clipboard. See the [release notes (Chinese)](docs/releases/0.1.34.md) for validation coverage, signing and installation limitations.
 
 | Mac | Download |
 | --- | --- |
-| Apple Silicon, including M-series chips | [Apple Silicon](https://github.com/boyce-ywr/farport/releases/download/v0.1.33/Farport-0.1.33-arm64.dmg) |
-| Intel | [Intel](https://github.com/boyce-ywr/farport/releases/download/v0.1.33/Farport-0.1.33-x86_64.dmg) |
-| Unsure, or need both architectures | [Universal](https://github.com/boyce-ywr/farport/releases/download/v0.1.33/Farport-0.1.33-universal.dmg) |
+| Apple Silicon, including M-series chips | [Apple Silicon](https://github.com/boyce-ywr/farport/releases/download/v0.1.34/Farport-0.1.34-arm64.dmg) |
+| Intel | [Intel](https://github.com/boyce-ywr/farport/releases/download/v0.1.34/Farport-0.1.34-x86_64.dmg) |
+| Unsure, or need both architectures | [Universal](https://github.com/boyce-ywr/farport/releases/download/v0.1.34/Farport-0.1.34-universal.dmg) |
 
 1. Open the DMG and drag **Farport.app** into **Applications**.
 2. Launch Farport from Applications. Save your work and quit the previous version before upgrading.
@@ -97,14 +97,14 @@ The Android version lives in [`android/`](android/README.md): SSH terminal, SFTP
 
 ### Windows
 
-The Windows client is a separate implementation (Tauri 2 + WebView2; SSH and SFTP use the OpenSSH that ships with Windows) with its own version numbers. **The current version is 0.1.12.**
+The Windows client is a separate implementation (Tauri 2 + WebView2; SSH and SFTP use the OpenSSH that ships with Windows) with its own version numbers. **The current version is 0.1.13.**
 
 | System | Download |
 | --- | --- |
-| Windows 10 / 11, x64 | [Farport_0.1.12_x64-setup.exe](https://github.com/boyce-ywr/farport/releases/download/win-v0.1.12/Farport_0.1.12_x64-setup.exe) |
+| Windows 10 / 11, x64 | [Farport_0.1.13_x64-setup.exe](https://github.com/boyce-ywr/farport/releases/download/win-v0.1.13/Farport_0.1.13_x64-setup.exe) |
 
 1. Run the installer. It installs per user into `%LOCALAPPDATA%\Farport` and needs no administrator rights. The WebView2 runtime is required (included with Windows 11).
-2. The installer has no code-signing certificate, so SmartScreen shows “unknown publisher” on first run. Check the SHA-256 list in the [release](https://github.com/boyce-ywr/farport/releases/tag/win-v0.1.12) first.
+2. The installer has no code-signing certificate, so SmartScreen shows “unknown publisher” on first run. Check the SHA-256 list in the [release](https://github.com/boyce-ywr/farport/releases/tag/win-v0.1.13) first.
 3. Later updates install from inside the app: it checks on launch or from Settings, then verifies the download against a built-in public key before installing.
 
 Available pages: terminal (tabs, splits, multiple windows, input editor, attachments), sessions (tmux / Zellij / herdr), agent sessions, files with preview and editing, transfers, tunnels and service templates, host monitoring, and embedded Remote Desktop (RDP, with clipboard and audio). The interface is available in Chinese and English. `hosts.json` uses the same format as the Mac app and can be imported and exported between the two (without passwords or private keys); passwords are stored in Windows Credential Manager.
