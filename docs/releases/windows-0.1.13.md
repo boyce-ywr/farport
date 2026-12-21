@@ -61,7 +61,8 @@
 
 - Windows Server 2025 构建机（经 SSH 登录，非交互会话）：`rdp-core` 的 `cargo test --locked` 71 项通过，上面两项不稳定测试分别连跑 10 次、5 次通过；`windows/src-tauri` 的 `cargo test --lib` 25 项通过（凭据管理器那一项在这种会话里自行跳过，不算实测）；前端 `npm test` 20 项、`npm run build`、`npx tauri build --no-bundle` 通过。
 - Mac：`scripts/check-rdp-core.sh`（69 项、双架构静态库、C 接口冒烟）与 `scripts/check.sh` 通过。
-- 这次发版没有在构建机上重跑上述测试，只打了正式包。
+- 打包当天在同一台构建机上用发行源码重跑（经 SSH 登录，非交互会话）：前端 `npm test` 20 项通过；`windows/src-tauri` 的 `cargo test --locked --lib` 26 项通过（凭据管理器那一项照样自行跳过，没有设 `FARPORT_TEST_SSH`，SSH 通道用例走跳过分支）；`rdp-core` 的 `cargo test --locked` 72 项通过。Mac 上的检查这次没有重跑。
+- 编译 Opus 依赖要用 CMake（`windows/README.md` 的构建前置里写了）。构建机经 SSH 登录时 PATH 里没有，第一次打包因此失败；在本次进程里把 VS Build Tools 自带的 CMake 加到 PATH 后通过，没有改机器的环境变量。
 
 ## 没有验证的部分
 
