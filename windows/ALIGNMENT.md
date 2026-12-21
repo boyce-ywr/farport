@@ -170,6 +170,11 @@
 - 本机播放时补上空 `rdpdr` 通道，不共享本机设备。Windows Server 2025 从不发声音变为可收可播：限定 PCM 的探针收到 65 块 44.1 kHz 双声道样本；Windows 壳连接入口走原生播放，虚拟声卡录到全部 12 个 1 kHz 脉冲。
 - 40、100、300 ms 缓冲设置有效。默认 100 ms 时，录音比壳的二进制画面包晚约 0.4 秒，音画同步不算通过。未测真实视频口型、WebView 上屏及物理扬声器听感。
 
+**2026-12-21 系统快捷键复测**（[排查及复现步骤](../docs/issues/2026-12-21-Windows内嵌RDP捕获Win与Alt+Tab.md)）
+
+- 停用 Tao 不用的原始设备事件后，Windows Server 2025 前台钩子恢复回调。打开捕获后，左右 Win、Win+R/Tab、Alt+Tab、Alt+Shift+Tab、Alt+Esc、Ctrl+Esc、Ctrl+Shift+Esc 和 Alt+F4 的扫描码均到达回环模拟对端。Ctrl+Alt+Esc 在捕获开关两种状态下都可释放，点击画面重新接管；只读卸钩，工具栏仍可单独发送 Win。
+- 实机运行的是 Windows 壳，外层客户端发送扫描码，内层用 IronRDP 靶机核对按键，不是物理键盘或真实 Windows 对端验收。保留捕获的实验标记。
+
 ## L. 监控 / 隧道
 
 审核未发现功能差距。
