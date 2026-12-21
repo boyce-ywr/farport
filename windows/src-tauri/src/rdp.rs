@@ -758,6 +758,24 @@ mod tests {
     }
 
     #[test]
+    fn local_audio_override_reaches_the_embedded_session_with_its_buffer() {
+        let running = target::serve(Security::Nla, 0);
+        let (desktops, directory, mut host) = (Desktops::default(), data_dir(), host(running.port));
+        host.extra.insert("desktopAudio".into(), "local".into());
+        let mut request = open(Some(PASSWORD));
+        request.defaults = serde_json::from_value(serde_json::json!({"clipboard":"off", "audio":"off", "latencyMs":160})).unwrap();
+        known_hosts(&directory).remember(&cert::target_key("127.0.0.1", running.port), &CertificateInfo::from_der(&running.certificate_der)).unwrap();
+        let (output, seen) = channel();
+        let id = desktops.open_with(Arc::new(IronRdpEngine), "main", &host, directory.clone(), request, output, |config| {
+            assert_eq!(config.channels.audio, Audio::Local);
+            assert_eq!(config.channels.latency(), Duration::from_millis(160));
+        }).unwrap();
+        state(&seen, "connected");
+        desktops.close(id);
+        let _ = std::fs::remove_dir_all(directory);
+    }
+
+    #[test]
     fn host_policy_overrides_defaults_without_replacing_unknown_fields() {
         let mut host = host(3389);
         let defaults = Defaults { clipboard: "ask".into(), audio: "remote".into(), latency_ms: Some(160) };
