@@ -105,9 +105,9 @@ pub enum SessionState {
     Connecting { attempt: u32 },
     #[serde(rename_all = "camelCase")]
     Connected { width: u16, height: u16, nla: bool, kerberos: bool },
-    /// 断线了，等 `delay_ms` 后做第 `retry` 次重连。
+    /// 断线了，等 `delay_ms` 后做第 `retry` 次重连；`limit` 是这一轮最多重连几次（界面显示“第 2/6 次”）。
     #[serde(rename_all = "camelCase")]
-    Reconnecting { retry: u32, delay_ms: u64, failure: Failure },
+    Reconnecting { retry: u32, limit: u32, delay_ms: u64, failure: Failure },
     /// 结束了。`certificate` 只在证书需要用户确认时有。
     Failed { failure: Failure, certificate: Option<CertificateInfo> },
     Closed,
@@ -166,6 +166,8 @@ pub struct Status {
     pub sent_kbps: Option<u32>,
     pub width: u16,
     pub height: u16,
+    /// 这个会话断线后重新连上过几次（不含第一次连接）。
+    pub reconnects: u32,
 }
 
 /// 会话交给壳的事件。在会话线程上回调，不能长时间阻塞。
@@ -182,10 +184,30 @@ pub trait SessionObserver: Send {
     fn event(&mut self, event: SessionEvent);
 }
 
+/// 某一刻的整幅画面（截图用）。`pixels` 是 `width * height` 个 `0x00RRGGBB`，按行排列。
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Snapshot {
+    pub width: u16,
+    pub height: u16,
+    pub pixels: Vec<u32>,
+}
+
+impl Snapshot {
+    /// 按 R、G、B、A 排的字节（A 固定 255），给 PNG 编码器或画布用。
+    pub fn rgba(&self) -> Vec<u8> {
+        let mut out = Vec::with_capacity(self.pixels.len() * 4);
+        for pixel in &self.pixels {
+            out.extend_from_slice(&[(pixel >> 16) as u8, (pixel >> 8) as u8, *pixel as u8, 0xff]);
+        }
+        out
+    }
+}
+
 enum Command {
     Resize { width: u16, height: u16, scale_percent: u32 },
     Pause(bool),
     Refresh,
+    Snapshot(tokio::sync::oneshot::Sender<Option<Snapshot>>),
     ReconnectNow,
     Close,
 }
@@ -201,6 +223,8 @@ fn lock<T>(mutex: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
 pub struct Session {
     commands: mpsc::UnboundedSender<Command>,
     input: InputSlot,
+    /// 只读：键盘、鼠标、滚轮一律不发，只看画面。
+    view_only: Arc<std::sync::atomic::AtomicBool>,
     log: Log,
     state: Arc<Mutex<SessionState>>,
     thread: Mutex<Option<std::thread::JoinHandle<()>>>,
@@ -222,6 +246,7 @@ impl Session {
             input: Arc::clone(&input),
             log: Arc::clone(&log),
             state: Arc::clone(&state),
+            connections: 0,
             framebuffer: Framebuffer::new(),
             sequence: 0,
             paused: false,
@@ -241,13 +266,40 @@ impl Session {
                 None
             }
         };
-        Self { commands, input, log, state, thread: Mutex::new(thread) }
+        Self { commands, input, view_only: Arc::default(), log, state, thread: Mutex::new(thread) }
     }
 
-    /// 发输入。没连上时返回 false。
+    /// 发输入。没连上时返回 false；只读时除“松开所有键”外一律不发，也返回 false。
     pub fn input(&self, event: InputEvent) -> bool {
+        if event != InputEvent::ReleaseAll && self.view_only() {
+            return false;
+        }
         let input = lock(&self.input).clone();
         input.is_some_and(|input| input.send(event))
+    }
+
+    /// 切换只读。打开时先让远端松开还按着的键和鼠标键，免得修饰键或拖拽卡在远端。
+    pub fn set_view_only(&self, view_only: bool) {
+        let before = self.view_only.swap(view_only, std::sync::atomic::Ordering::AcqRel);
+        if before == view_only {
+            return;
+        }
+        if view_only {
+            let input = lock(&self.input).clone();
+            if let Some(input) = input {
+                input.send(InputEvent::ReleaseAll);
+            }
+        }
+        let at_ms = SystemTime::now().duration_since(UNIX_EPOCH).map(|elapsed| elapsed.as_millis() as u64).unwrap_or(0);
+        let mut log = lock(&self.log);
+        if log.len() >= LOG_LIMIT {
+            log.pop_front();
+        }
+        log.push_back(LifecycleEntry { at_ms, phase: if view_only { "view-only" } else { "interactive" }, detail: String::new() });
+    }
+
+    pub fn view_only(&self) -> bool {
+        self.view_only.load(std::sync::atomic::Ordering::Acquire)
     }
 
     /// 窗口尺寸变了。会话做防抖，安静一会儿才发给远端；没成会回滚并报告。
@@ -263,6 +315,23 @@ impl Session {
     /// 要求重发一次整帧和当前光标（画面出口换了地方时用）。
     pub fn refresh(&self) {
         let _ = self.commands.send(Command::Refresh);
+    }
+
+    /// 取当前整幅画面。还没有收到过画面时返回 `None`。断线等重连期间给的是断线前最后的画面。
+    /// 会话线程忙时最多等 2 秒。
+    pub fn snapshot(&self) -> Option<Snapshot> {
+        let (reply, answer) = tokio::sync::oneshot::channel();
+        self.commands.send(Command::Snapshot(reply)).ok()?;
+        let deadline = Instant::now() + Duration::from_secs(2);
+        let mut answer = answer;
+        loop {
+            match answer.try_recv() {
+                Ok(snapshot) => return snapshot,
+                Err(tokio::sync::oneshot::error::TryRecvError::Closed) => return None,
+                Err(tokio::sync::oneshot::error::TryRecvError::Empty) if Instant::now() < deadline => std::thread::sleep(Duration::from_millis(2)),
+                Err(_) => return None,
+            }
+        }
     }
 
     /// 正在等重连时立刻重连。
@@ -298,6 +367,8 @@ impl Drop for Session {
 const STABLE_AFTER: Duration = Duration::from_secs(10);
 /// 连接记录最多留多少条。
 const LOG_LIMIT: usize = 200;
+/// 连接失败后最多等通道子进程把原因交出来这么久。
+const TUNNEL_SETTLE: Duration = Duration::from_secs(2);
 
 struct Worker {
     engine: Arc<dyn RdpEngine>,
@@ -308,6 +379,8 @@ struct Worker {
     input: InputSlot,
     log: Log,
     state: Arc<Mutex<SessionState>>,
+    /// 一共连上过几次。
+    connections: u32,
     framebuffer: Framebuffer,
     sequence: u32,
     paused: bool,
@@ -399,7 +472,7 @@ impl Worker {
                 let delay = self.config.reconnect_delays[retries];
                 retries += 1;
                 self.record("retry-wait", format!("retry={retries} delay={}ms", delay.as_millis()));
-                self.set_state(SessionState::Reconnecting { retry: retries as u32, delay_ms: delay.as_millis() as u64, failure });
+                self.set_state(SessionState::Reconnecting { retry: retries as u32, limit: self.config.reconnect_delays.len() as u32, delay_ms: delay.as_millis() as u64, failure });
                 if self.wait(delay).await {
                     break SessionState::Closed;
                 }
@@ -430,9 +503,17 @@ impl Worker {
                 self.config.scale_percent = scale_percent;
             }
             Some(Command::Refresh) => self.framebuffer.invalidate(),
+            Some(Command::Snapshot(reply)) => {
+                let _ = reply.send(self.snapshot());
+            }
             Some(Command::ReconnectNow) => {}
         }
         false
+    }
+
+    fn snapshot(&self) -> Option<Snapshot> {
+        let (width, height) = (self.framebuffer.width(), self.framebuffer.height());
+        (width > 0 && height > 0).then(|| Snapshot { width, height, pixels: self.framebuffer.pixels().to_vec() })
     }
 
     fn pause(&mut self, paused: bool) {
@@ -465,9 +546,10 @@ impl Worker {
         }
     }
 
-    /// 通道子进程留下的失败原因（有的话）。
-    fn tunnel_failure(&self) -> Option<Failure> {
-        self.bridge.as_ref().and_then(LoopbackBridge::take_error).map(|reason| Failure::new(FailureKind::Tunnel, reason))
+    /// 通道子进程留下的失败原因（有的话）。等中继把结果记下再取，最多等 2 秒。
+    async fn tunnel_failure(&self) -> Option<Failure> {
+        let bridge = self.bridge.as_ref()?;
+        bridge.settled_error(TUNNEL_SETTLE).await.map(|reason| Failure::new(FailureKind::Tunnel, reason))
     }
 
     async fn attempt(&mut self) -> Outcome {
@@ -494,7 +576,7 @@ impl Worker {
                     }
                 }
                 // 经通道时，探测失败的真正原因在子进程的标准错误里。
-                Err(failure) => return Outcome::failed(self.tunnel_failure().unwrap_or(failure)),
+                Err(failure) => return Outcome::failed(self.tunnel_failure().await.unwrap_or(failure)),
             }
         }
 
@@ -529,12 +611,14 @@ impl Worker {
                 let kind = if self.config.pinned_certificate.is_some() { FailureKind::CertificateChanged } else { FailureKind::CertificateUnknown };
                 *failure = Failure::new(kind, std::mem::take(&mut failure.detail));
                 outcome.certificate = Some(info);
-            } else if let Some(tunnel) = self.tunnel_failure() {
+            } else if let Some(tunnel) = self.tunnel_failure().await {
                 *failure = tunnel;
             }
-        } else if let (Some(failure), Some(tunnel)) = (&mut outcome.failure, self.tunnel_failure()) {
-            // 连上之后通道断了：仍按断线处理（可重连），原因带上。
-            failure.detail = format!("{}; tunnel: {}", failure.detail, tunnel.detail);
+        } else if outcome.failure.is_some() {
+            if let (Some(failure), Some(tunnel)) = (outcome.failure.as_mut(), self.tunnel_failure().await) {
+                // 连上之后通道断了：仍按断线处理（可重连），原因带上。
+                failure.detail = format!("{}; tunnel: {}", failure.detail, tunnel.detail);
+            }
         }
         outcome
     }
@@ -576,6 +660,7 @@ impl Worker {
                         authentication = (nla && self.config.nla, kerberos);
                         if connected_at.is_none() {
                             connected_at = Some(Instant::now());
+                            self.connections += 1;
                             *lock(&self.input) = Some(Arc::clone(&connection.input));
                         }
                         if remote == (0, 0) {
@@ -648,6 +733,7 @@ impl Worker {
                         sent_kbps: rate(|traffic| traffic.sent),
                         width: remote.0,
                         height: remote.1,
+                        reconnects: self.connections.saturating_sub(1),
                     };
                     (frames, updates, traffic) = (0, 0, now);
                     if connected_at.is_some() {
@@ -672,6 +758,9 @@ impl Worker {
                         }
                     }
                     Some(Command::ReconnectNow) => {}
+                    Some(Command::Snapshot(reply)) => {
+                        let _ = reply.send(self.snapshot());
+                    }
                     Some(Command::Resize { width, height, scale_percent }) => {
                         let (width, height) = normalize_size(width, height);
                         if connected_at.is_none() {

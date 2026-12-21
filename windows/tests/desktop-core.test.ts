@@ -1,7 +1,7 @@
 // `npm test`：Node 自带的测试运行器直接跑 TypeScript（Node 22.18 以上）。不需要 Windows。
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { committedText, Wheel } from "../src/desktop-core.ts";
+import { averageMs, committedText, screenshotName, Wheel } from "../src/desktop-core.ts";
 import { ackRecord, buttonRecord, encodeBatch, formatFingerprint, formatRate, keyRecord, keySequences, moveRecord, parseFrame, parsePointer, place, releaseAllRecord, remoteSize, routeKey, scancodes, sequenceRecords, toRemote, wheelRecord, wheelUnits } from "../src/desktop-core.ts";
 
 const key = (code: string, modifiers: Partial<{ ctrl: boolean; alt: boolean; altGraph: boolean; meta: boolean }> = {}) => routeKey({ code, ctrl: false, alt: false, altGraph: false, meta: false, ...modifiers });
@@ -176,4 +176,28 @@ test("显示：速率与指纹", () => {
   assert.equal(formatRate(28747), "29 Mbps");
   const text = formatFingerprint("80d5ac4e66b2c82e855263128335c7a52aea348e5d6b8b1cc5d42592a4009ecb");
   assert.equal(text, "80:D5:AC:4E:66:B2:C8:2E:85:52:63:12:83:35:C7:A5\n2A:EA:34:8E:5D:6B:8B:1C:C5:D4:25:92:A4:00:9E:CB");
+});
+
+test("工具栏的特殊键菜单：每一组都能换成扫描码，按下顺序与松开顺序相反", () => {
+  assert.deepEqual(sequenceRecords(keySequences.altShiftTab), [keyRecord(0x38, false, true), keyRecord(0x2a, false, true), keyRecord(0x0f, false, true), keyRecord(0x0f, false, false), keyRecord(0x2a, false, false), keyRecord(0x38, false, false)]);
+  assert.deepEqual(sequenceRecords(keySequences.ctrlEsc), [keyRecord(0x1d, false, true), keyRecord(0x01, false, true), keyRecord(0x01, false, false), keyRecord(0x1d, false, false)]);
+  assert.deepEqual(sequenceRecords(keySequences.winL), [keyRecord(0x5b, true, true), keyRecord(0x26, false, true), keyRecord(0x26, false, false), keyRecord(0x5b, true, false)]);
+  assert.deepEqual(sequenceRecords(keySequences.printScreen), [keyRecord(0x37, true, true), keyRecord(0x37, true, false)]);
+  assert.deepEqual(sequenceRecords(keySequences.winShiftS).map((record) => record[2]), [0x5b, 0x2a, 0x1f, 0x1f, 0x2a, 0x5b]);
+  for (const name of ["ctrlAltDel", "ctrlShiftEsc", "altTab", "altShiftTab", "altEsc", "altF4", "win", "ctrlEsc", "winR", "winD", "winE", "winL", "winTab", "winX", "winShiftS", "printScreen", "winSpace"]) assert.ok(name in keySequences, name);
+});
+
+test("截图文件名：带主机名与时间，去掉 Windows 不允许的字符", () => {
+  const at = new Date(2026, 11, 20, 9, 5, 7);
+  assert.equal(screenshotName("sh-win", at), "Farport-sh-win-20261220-090507.png");
+  assert.equal(screenshotName("a/b:c*?\"<>|", at), "Farport-a_b_c______-20261220-090507.png");
+  assert.equal(screenshotName("trailing. ", at), "Farport-trailing-20261220-090507.png");
+  assert.equal(screenshotName("", at), "Farport-desktop-20261220-090507.png");
+  assert.equal(screenshotName("服务器 甲", at), "Farport-服务器 甲-20261220-090507.png");
+});
+
+test("状态栏的上屏耗时：两次统计之间的平均值，没有新帧时为空", () => {
+  assert.equal(averageMs(30, 10, { totalMs: 0, frames: 0 }), 3);
+  assert.equal(averageMs(31.27, 12, { totalMs: 30, frames: 10 }), 0.6);
+  assert.equal(averageMs(30, 10, { totalMs: 30, frames: 10 }), null);
 });

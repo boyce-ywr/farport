@@ -20,7 +20,8 @@ Farport 内嵌 RDP 的共享核心。Windows 版（`windows/src-tauri`）用路�
 | `src/cabi.rs`、`include/farport_rdp.h` | C 接口 |
 | `src/target.rs` | 进程内靶机（IronRDP 自带服务端）。特性 `test-target`，只给测试用 |
 | `src/bin/tcp-relay.rs` | `ssh -W` 的替身，测试用 |
-| `examples/rdp-probe.rs` | 用同一套会话代码连真实主机，打印过程、存截图。实机验证用 |
+| `examples/rdp-probe.rs` | 用同一套会话代码连真实主机，打印过程、存截图；`--stdin` 时从标准输入读按键、点击命令，当“外层客户端”用。实机验证用 |
+| `examples/rdp-target.rs` | 进程内靶机做成独立程序（特性 `test-target`），打印收到的每个键鼠事件。实机验证壳的按键路径用 |
 
 ## 测试
 
@@ -44,12 +45,17 @@ export FARPORT_PROBE_PASSWORD=…          # 不要写进脚本或命令历史
 cargo run --release --locked --example rdp-probe -- 10.0.0.5 --user alice --trust-first --screenshot out.bmp
 cargo run --release --locked --example rdp-probe -- 10.0.0.5 --user alice --trust-first --via "ssh -W %h:%p jump"
 cargo run --release --locked --example rdp-probe -- 10.0.0.5 --user alice --trust-first --resize 1600x900
+cargo run --release --locked --example rdp-probe -- 10.0.0.5 --user alice --trust-first --seconds 3600 --stdin   # 再往标准输入写 win、alt+tab、click 640 400 …
+cargo run --release --locked --features test-target --example rdp-target -- 33890                         # 本机靶机，打印收到的按键
 ```
 
 ## 接口要点
 
 - 壳给会话一个 `FrameSink` 和一个 `SessionObserver`，之后只管送输入、报尺寸、暂停、关闭。
 - `FrameSink::present` 拿到的是整块帧缓冲加这一帧的脏矩形（已合并；脏面积过半时是一块整帧）。`FrameSink::ready` 返回 false 时会话跳过这一拍，脏区域留到下次——界面跟不上时自然降帧。
+- 只读：`Session::set_view_only(true)` 之后除“松开所有键”外的输入一律不发，打开时先让远端松开还按着的键。
+- 截图：`Session::snapshot()` 取会话帧缓冲里的整幅画面（远端分辨率）；断线等重连期间给的是断线前最后的画面。
+- 重连状态 `Reconnecting` 带 `limit`（这一轮最多几次），统计 `Status` 带 `reconnects`（重连上过几次），界面据此显示“第 N/6 次”“已重连 N 次”。
 - 暂停（后台标签）时会话照常读引擎的更新、贴进帧缓冲，只是不出帧；恢复时先出一次整帧。不能靠“不读”来暂停：引擎的输出队列有上限，不读会把会话堵住。
 - 证书：系统信任链认的直接放行；不认的只有和 `SessionConfig::pinned_certificate` 一致才放行，否则会话以 `CertificateUnknown` / `CertificateChanged` 结束并带上证书摘要，由壳问过用户后带着指纹重新开始。确认发生在密码发出之前。
 - 第一次连接失败不自动重试；连上之后断线才按 `reconnect_delays` 退避重连。认证、证书类失败任何时候都立刻停。
@@ -60,4 +66,6 @@ cargo run --release --locked --example rdp-probe -- 10.0.0.5 --user alice --trus
 - `ironrdp-pdu` 的 `qoi` 特性只要被依赖图里任何包打开，客户端就会通告 QOI，而会话这边没开解码，画面全黑。`ironrdp_engine::bitmap_codecs` 明确关掉了它，有测试守着。
 - 引擎在握手阶段没有超时，对端不应答会一直等。会话用 `connect_timeout` 兜底。
 - 服务器主动断开的原因，0.18.0 只交出一段英文描述，拿不到错误码；`classify_disconnect` 按固定措辞归类，有一条测试直接拿上游的枚举生成描述来核对，升级引擎时它会先失败。
+- 经回环桥连接失败时，通道子进程的报错要过一会儿才收齐（Windows 上连关闭的端口约 2 秒）。会话最多等 2 秒再归类，否则“通道建不起来”会被报成“连不上”。
+- 远端剪贴板里 `CF_DIB` 排在 `CF_DIBV5` 前面时，后者是远端系统合成的、像素错开 3 个，只取 `CF_DIB`（`channels::inbound_formats`）。
 - 往返时间与带宽：服务器的“网络特征”通知在实机上没有触发过。直连时状态里的往返时间是连接前探测那一次的；流量只有经回环桥时量得到。

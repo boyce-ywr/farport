@@ -58,6 +58,8 @@ struct Shared {
     received: AtomicU64,
     sent: AtomicU64,
     active: AtomicUsize,
+    /// 已经接进来、但结果（失败原因）还没记下的中继数。会话据此等到原因落地再归类失败。
+    unsettled: AtomicUsize,
     opened: AtomicU64,
     /// 最近一次通道失败的原因（子进程的标准错误，或退出码）。
     error: Mutex<Option<String>>,
@@ -104,6 +106,18 @@ impl LoopbackBridge {
         self.shared.error.lock().unwrap_or_else(std::sync::PoisonError::into_inner).take()
     }
 
+    /// 等所有已接进来的中继把结果记下（最多等 `within`），再取走失败原因。
+    ///
+    /// 引擎看到连接断开时，通道子进程的退出码和标准错误往往还没收齐：Windows 上连一个关闭的端口
+    /// 要重试约 2 秒才报错，收场时还要跑一次 `taskkill`。不等这一下，“通道建不起来”会被报成“连不上”。
+    pub async fn settled_error(&self, within: std::time::Duration) -> Option<String> {
+        let deadline = tokio::time::Instant::now() + within;
+        while self.shared.unsettled.load(Ordering::Acquire) > 0 && tokio::time::Instant::now() < deadline {
+            tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+        }
+        self.take_error()
+    }
+
     /// 关监听、断开现有连接、结束通道子进程。返回后端口已经关闭。
     pub async fn close(mut self) {
         let _ = self.shutdown.send(true);
@@ -147,13 +161,20 @@ async fn accept_loop(listener: TcpListener, command: TunnelCommand, shared: Arc<
             continue;
         }
         shared.active.fetch_add(1, Ordering::AcqRel);
+        shared.unsettled.fetch_add(1, Ordering::AcqRel);
         shared.opened.fetch_add(1, Ordering::Relaxed);
         let shared = Arc::clone(&shared);
         let command = command.clone();
         let closed = closed.clone();
         relays.spawn(async move {
-            if let Err(reason) = relay(stream, &command, &shared, closed).await {
+            let (result, leftover) = relay(stream, &command, &shared, closed).await;
+            // 先记原因、再报“已落地”，最后才去收拾子进程树：收拾可能要几百毫秒，不能让会话干等。
+            if let Err(reason) = result {
                 *shared.error.lock().unwrap_or_else(std::sync::PoisonError::into_inner) = Some(reason);
+            }
+            shared.unsettled.fetch_sub(1, Ordering::AcqRel);
+            if let Some(mut child) = leftover {
+                kill(&mut child).await;
             }
         });
     }
@@ -182,18 +203,20 @@ fn spawn(command: &TunnelCommand) -> io::Result<Child> {
 
 /// 接一条连接：起子进程，两个方向各拷各的，任一方向结束就收场。
 /// 子进程以非零状态退出时返回它的标准错误（没有就返回退出码），供界面说明“通道为什么建不起来”。
-async fn relay(local: TcpStream, command: &TunnelCommand, shared: &Shared, mut closed: watch::Receiver<bool>) -> Result<(), String> {
+/// 子进程自己退出时把它交回给调用方，在记下原因之后再收拾它可能留下的子进程（认证提示）。
+async fn relay(local: TcpStream, command: &TunnelCommand, shared: &Shared, mut closed: watch::Receiver<bool>) -> (Result<(), String>, Option<Child>) {
     let _ = local.set_nodelay(true);
     let mut child = match spawn(command) {
         Ok(child) => child,
         Err(error) => {
             shared.active.fetch_sub(1, Ordering::AcqRel);
-            return Err(format!("{}: {error}", command.program.to_string_lossy()));
+            return (Err(format!("{}: {error}", command.program.to_string_lossy())), None);
         }
     };
     let (Some(stdin), Some(stdout), Some(mut stderr)) = (child.stdin.take(), child.stdout.take(), child.stderr.take()) else {
         shared.active.fetch_sub(1, Ordering::AcqRel);
-        return Err("tunnel process has no standard streams".to_owned());
+        kill(&mut child).await;
+        return (Err("tunnel process has no standard streams".to_owned()), None);
     };
     let errors = tokio::spawn(async move {
         // 只留末尾 2 KiB：ssh 的报错在最后几行。
@@ -219,7 +242,7 @@ async fn relay(local: TcpStream, command: &TunnelCommand, shared: &Shared, mut c
     };
     // 这条连接到此为止，下一条可以进来了；子进程的收场在后面慢慢做。
     shared.active.fetch_sub(1, Ordering::AcqRel);
-    // 先看子进程是不是自己退出的，再结束它。
+    // 先看子进程是不是自己退出的：通道建不起来时，ssh 先写标准错误再退出，标准输出的结束往往先被看到。
     let status = match outcome {
         Some(status) => Some(status),
         None => match tokio::time::timeout(std::time::Duration::from_millis(200), child.wait()).await {
@@ -227,12 +250,15 @@ async fn relay(local: TcpStream, command: &TunnelCommand, shared: &Shared, mut c
             Err(_) => None,
         },
     };
-    kill(&mut child).await;
+    if status.is_none() {
+        kill(&mut child).await;
+    }
     let stderr_text = tokio::time::timeout(std::time::Duration::from_millis(500), errors).await.ok().and_then(Result::ok).unwrap_or_default();
-    match status {
+    let result = match status {
         Some(status) if !status.success() => Err(if stderr_text.is_empty() { format!("tunnel process exited with {status}") } else { stderr_text }),
         _ => Ok(()),
-    }
+    };
+    (result, status.is_some().then_some(child))
 }
 
 /// 结束通道子进程。Windows 上连它的子进程一起结束：ssh 可能正挂着一个认证提示进程。

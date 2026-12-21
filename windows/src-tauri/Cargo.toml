@@ -22,6 +22,8 @@ portable-pty = "0.9"
 uuid = { version = "1", features = ["v4"] }
 sha2 = "0.10"
 base64 = "0.22"
+# 远程桌面截图编码。tauri 已经依赖同一版本，不新增下载。
+png = "0.18"
 # 内嵌 RDP 的共享核心（IronRDP 0.18.0 加一个上游补丁，见 ../../rdp-core/vendor/README.md）。
 farport-rdp-core = { path = "../../rdp-core" }
 

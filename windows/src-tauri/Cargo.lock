@@ -1624,6 +1624,7 @@ version = "0.1.12"
 dependencies = [
  "base64 0.22.1",
  "farport-rdp-core",
+ "png",
  "portable-pty",
  "serde",
  "serde_json",

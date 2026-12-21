@@ -61,9 +61,13 @@ export function routeKey(key: KeyInput): KeyRoute {
 }
 
 /** 工具栏“发送按键”里的组合：按顺序按下，再逆序松开。 */
-export const keySequences: Record<string, string[]> = {
-  ctrlAltDel: ["ControlLeft", "AltLeft", "Delete"], win: ["MetaLeft"], altTab: ["AltLeft", "Tab"], ctrlShiftEsc: ["ControlLeft", "ShiftLeft", "Escape"], altF4: ["AltLeft", "F4"], winR: ["MetaLeft", "KeyR"], winSpace: ["MetaLeft", "Space"],
-};
+export const keySequences = {
+  ctrlAltDel: ["ControlLeft", "AltLeft", "Delete"], ctrlShiftEsc: ["ControlLeft", "ShiftLeft", "Escape"],
+  altTab: ["AltLeft", "Tab"], altShiftTab: ["AltLeft", "ShiftLeft", "Tab"], altEsc: ["AltLeft", "Escape"], altF4: ["AltLeft", "F4"],
+  win: ["MetaLeft"], ctrlEsc: ["ControlLeft", "Escape"], winR: ["MetaLeft", "KeyR"], winD: ["MetaLeft", "KeyD"], winE: ["MetaLeft", "KeyE"], winL: ["MetaLeft", "KeyL"],
+  winTab: ["MetaLeft", "Tab"], winX: ["MetaLeft", "KeyX"], winShiftS: ["MetaLeft", "ShiftLeft", "KeyS"], printScreen: ["PrintScreen"], winSpace: ["MetaLeft", "Space"],
+} satisfies Record<string, string[]>;
+export type KeySequence = keyof typeof keySequences;
 
 // ---- 发往后端的输入：每条记录 8 字节，前面是 4 字节会话号（格式见 rdp-core/src/wire.rs） ----
 
@@ -183,6 +187,19 @@ export function remoteSize(width: number, height: number): [number, number] {
 }
 
 // ---- 显示 ----
+
+/** 截图的默认文件名：`Farport-主机名-年月日-时分秒.png`，去掉 Windows 文件名里不能用的字符。 */
+export function screenshotName(hostName: string, at: Date): string {
+  const safe = hostName.replace(/[\\/:*?"<>|\u0000-\u001f]/g, "_").replace(/[. ]+$/, "").slice(0, 60) || "desktop";
+  const pad = (value: number) => String(value).padStart(2, "0");
+  return `Farport-${safe}-${at.getFullYear()}${pad(at.getMonth() + 1)}${pad(at.getDate())}-${pad(at.getHours())}${pad(at.getMinutes())}${pad(at.getSeconds())}.png`;
+}
+
+/** 两次统计之间每帧的平均上屏耗时（毫秒，一位小数）。这段时间没有新帧时为 null。 */
+export function averageMs(totalMs: number, frames: number, previous: { totalMs: number; frames: number }): number | null {
+  const count = frames - previous.frames;
+  return count > 0 ? Math.round(((totalMs - previous.totalMs) / count) * 10) / 10 : null;
+}
 
 export function formatRate(kbps: number): string { return kbps >= 1000 ? `${(kbps / 1000).toFixed(kbps >= 10000 ? 0 : 1)} Mbps` : `${Math.round(kbps)} kbps`; }
 /** 指纹两位一组，大写，冒号隔开，每 16 组换一行，方便核对。 */
