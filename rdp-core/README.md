@@ -22,6 +22,8 @@ Farport 内嵌 RDP 的共享核心。Windows 版（`windows/src-tauri`）用路�
 | `src/bin/tcp-relay.rs` | `ssh -W` 的替身，测试用 |
 | `examples/rdp-probe.rs` | 用同一套会话代码连真实主机，打印过程、存截图；`--stdin` 时从标准输入读按键、点击命令，当“外层客户端”用。实机验证用 |
 | `examples/rdp-target.rs` | 进程内靶机做成独立程序（特性 `test-target`），打印收到的每个键鼠事件。实机验证壳的按键路径用 |
+| `examples/rdp-avsync.rs` | 量音画差：同一进程里录声卡回采、看画面中心像素；`--calibrate` 量录音链路自身的开销。只在 Windows 上能跑，实机验证用 |
+| `examples/rdp-avsync-pulse.ps1`、`examples/rdp-avsync-jitter.mjs` | 配合上一项：远端会话里每秒刷白并出测试音的程序；回环上给服务端到客户端方向加抖动或卡顿的代理 |
 
 ## 测试
 
