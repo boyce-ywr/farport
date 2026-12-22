@@ -1,0 +1,140 @@
+diff -ruN a/crates/ironrdp-rdpsnd-native/src/cpal.rs b/crates/ironrdp-rdpsnd-native/src/cpal.rs
+--- a/crates/ironrdp-rdpsnd-native/src/cpal.rs
++++ b/crates/ironrdp-rdpsnd-native/src/cpal.rs
+@@ -15,6 +15,7 @@
+ use std::borrow::Cow;
+ use std::sync::{Arc, Mutex};
+ use std::thread::{self, JoinHandle};
++use std::time::Instant;
+ 
+ use cpal::traits::{DeviceTrait as _, StreamTrait as _};
+ use cpal::{SampleFormat, StreamConfig};
+@@ -65,6 +66,74 @@
+     }
+ }
+ 
++/// How late wave blocks arrive, judged from the server's audio timestamps (Farport patch).
++///
++/// The smallest transit time seen (arrival minus timestamp) is taken as on time, and a block's
++/// lateness is how much longer its transit took. The reference creeps up by 1 ms per second, so a
++/// lasting rise in network delay or a server clock running slow stops counting as late. A jump of
++/// more than [`LateAudio::DISCONTINUITY`] is taken as the server restarting its clock.
++#[doc(hidden)]
++#[derive(Debug, Default)]
++pub struct LateAudio {
++    last_timestamp: Option<u32>,
++    /// Server timestamp of the latest block with wraparound removed, in milliseconds.
++    timestamp_ms: i64,
++    /// Smallest transit seen and the arrival time it was seen at, in milliseconds.
++    reference: Option<(i64, i64)>,
++}
++
++impl LateAudio {
++    pub const DISCONTINUITY: Duration = Duration::from_secs(10);
++
++    /// Records a block carrying server timestamp `timestamp` that arrived at `arrival` (from any
++    /// fixed origin), and returns how late it is.
++    pub fn observe(&mut self, arrival: Duration, timestamp: u32) -> Duration {
++        let arrival_ms = i64::try_from(arrival.as_millis()).unwrap_or(i64::MAX);
++        let step = match self.last_timestamp {
++            None => 0,
++            // The Wave Info PDU carries a 16-bit timestamp, which wraps every 65.5 s.
++            #[expect(clippy::as_conversions, reason = "wrapping difference of two 16-bit timestamps")]
++            Some(last) if last <= 0xFFFF && timestamp <= 0xFFFF => i64::from(timestamp.wrapping_sub(last) as u16 as i16),
++            #[expect(clippy::as_conversions, reason = "wrapping difference of two 32-bit timestamps")]
++            Some(last) => i64::from(timestamp.wrapping_sub(last) as i32),
++        };
++        self.last_timestamp = Some(timestamp);
++        self.timestamp_ms += step;
++        let transit = arrival_ms - self.timestamp_ms;
++        let on_time = self
++            .reference
++            .map_or(transit, |(reference, since)| reference + (arrival_ms - since) / 1000);
++        let discontinuity = i64::try_from(Self::DISCONTINUITY.as_millis()).unwrap_or(i64::MAX);
++        if transit <= on_time || transit - on_time > discontinuity {
++            self.reference = Some((transit, arrival_ms));
++            return Duration::ZERO;
++        }
++        Duration::from_millis(u64::try_from(transit - on_time).unwrap_or(0))
++    }
++}
++
++/// Frames to discard from the front of a decoded block (Farport patch).
++///
++/// After the network stalls for longer than the latency target, the device runs dry and the
++/// audio held up in the stall then arrives in one burst. Playing all of it would leave sound
++/// behind the picture by the length of the stall until drift correction (0.5%) catches up, which
++/// takes tens of seconds; the playout controller keeps a backlog that is present when playback
++/// resumes. A frame of a block that arrived `late` frames behind schedule plays `late + buffered`
++/// frames after it was due, so the front of the block is dropped until that is back to `target`,
++/// without taking the buffer below `target`. Every frame of a block is equally late relative to
++/// its own timestamp, which is why dropping from the front shortens the delay of the rest.
++///
++/// The caller asks only while the buffer has underrun since the last block within bounds, that
++/// is, whose `late + buffered` was at most `target` plus a slack of one block or the controller's
++/// tolerance. A buffer that is merely full, such as a long block or audio queued while the device
++/// opens, is therefore never trimmed, and neither is ordinary jitter.
++#[doc(hidden)]
++pub fn late_frames(late: usize, buffered: usize, block: usize, target: usize) -> usize {
++    let behind = (late + buffered).saturating_sub(target);
++    let above_target = (buffered + block).saturating_sub(target);
++    behind.min(above_target).min(block)
++}
++
+ /// Pack left/right 16-bit volume levels into one atomic word.
+ ///
+ /// Layout is internal only: left in the high half, right in the low half.
+@@ -287,6 +356,10 @@
+     shared: Arc<StreamShared>,
+     thread: JoinHandle<()>,
+     decoded: Vec<i16>,
++    /// Arrival clock and lateness of wave blocks, and the underrun count at the last block within bounds (see [`late_frames`]).
++    opened: Instant,
++    late: LateAudio,
++    underruns_on_time: u64,
+ }
+ 
+ impl core::fmt::Debug for ActiveStream {
+@@ -390,6 +463,9 @@
+             shared,
+             thread,
+             decoded: Vec::new(),
++            opened: Instant::now(),
++            late: LateAudio::default(),
++            underruns_on_time: 0,
+         });
+         Ok(())
+     }
+@@ -507,7 +583,7 @@
+         chosen
+     }
+ 
+-    fn wave(&mut self, format: &AudioFormat, _ts: u32, data: Cow<'_, [u8]>) {
++    fn wave(&mut self, format: &AudioFormat, ts: u32, data: Cow<'_, [u8]>) {
+         if self
+             .stream
+             .as_ref()
+@@ -528,6 +604,23 @@
+ 
+         stream.decoded.clear();
+         stream.decoder.decode(&data, &mut stream.decoded);
++        let late = playout::frames_in(stream.late.observe(stream.opened.elapsed(), ts), stream.sample_rate);
++        let underruns = stream.shared.underruns.load(Ordering::Relaxed);
++        let target = playout::frames_in(self.config.latency, stream.sample_rate);
++        let block = stream.decoded.len() / stream.channels;
++        let buffered = stream.producer.occupied_len() / stream.channels;
++        let slack = block
++            .max(target / 4)
++            .max(playout::frames_in(Duration::from_millis(10), stream.sample_rate));
++        if late + buffered <= target + slack {
++            stream.underruns_on_time = underruns;
++        } else if underruns != stream.underruns_on_time {
++            let dropped = late_frames(late, buffered, block, target);
++            if dropped != 0 {
++                debug!(late_frames = late, dropped_frames = dropped, "Dropping audio that arrived too late");
++                stream.decoded.drain(..dropped * stream.channels);
++            }
++        }
+         let written = stream.producer.push_slice(&stream.decoded);
+         if written < stream.decoded.len() {
+             warn!(

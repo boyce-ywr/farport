@@ -1,3 +1,4 @@
+import { reviseDesktopLatency } from "./desktop-core";
 /** 界面偏好，保存在本机 WebView 存储里；键名与 Mac 版 UserDefaults 一致，便于对照。 */
 const defaults = {
   appearance: "system" as "system" | "dark" | "light",
@@ -12,7 +13,9 @@ const defaults = {
   terminalClipboardReadAllowed: false,
   desktopClipboard: "auto" as "auto" | "ask" | "off",
   desktopAudio: "local" as "local" | "remote" | "off",
-  desktopLatency: "100",
+  /** 本机播放缓冲（毫秒）。0.1.14 起默认 60，见 desktop-core.ts 的 reviseDesktopLatency。 */
+  desktopLatency: "60",
+  desktopLatencyRevised: true,
   /** 远程桌面连上之后意外断开时自动重连。 */
   desktopReconnect: true,
   showHiddenFiles: false,
@@ -29,7 +32,7 @@ const defaults = {
 export type Settings = typeof defaults;
 
 function load(): Settings {
-  try { return { ...defaults, ...JSON.parse(localStorage.getItem("farport.settings") ?? "{}") }; } catch { return { ...defaults }; }
+  try { return { ...defaults, ...reviseDesktopLatency(JSON.parse(localStorage.getItem("farport.settings") ?? "{}"), defaults.desktopLatency) }; } catch { return { ...defaults }; }
 }
 export const settings: Settings = load();
 // 旧版本单独保存的字号。

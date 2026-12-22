@@ -27,6 +27,15 @@ export const scancodes: Record<string, readonly [number, boolean]> = (() => {
   return table;
 })();
 
+/**
+ * 0.1.13 以前播放缓冲默认 100 ms，而设置是整份保存的，存下来的 "100" 分不出是不是用户自己选的。
+ * 实测 100 ms 时声音比画面多晚约 40 ms，所以没有改过标记的旧设置把 "100" 换成新默认；之后用户再选 100 会连同标记一起保存，不再改动。
+ */
+export function reviseDesktopLatency(stored: Record<string, unknown>, fallback: string): Record<string, unknown> {
+  if (stored.desktopLatencyRevised === true) return stored;
+  return { ...stored, ...(stored.desktopLatency === "100" ? { desktopLatency: fallback } : {}), desktopLatencyRevised: true };
+}
+
 /** 桌面有焦点时由 Farport 自己处理的前缀组合键（Ctrl+Alt 加一个键）。 */
 export type LocalAction = "fullscreen" | "release" | "close" | "ctrlAltDel";
 const prefixActions: Record<string, LocalAction> = { KeyF: "fullscreen", Escape: "release", KeyW: "close", End: "ctrlAltDel" };

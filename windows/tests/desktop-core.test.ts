@@ -1,7 +1,7 @@
 // `npm test`：Node 自带的测试运行器直接跑 TypeScript（Node 22.18 以上）。不需要 Windows。
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { averageMs, committedText, screenshotName, Wheel } from "../src/desktop-core.ts";
+import { averageMs, committedText, reviseDesktopLatency, screenshotName, Wheel } from "../src/desktop-core.ts";
 import { ackRecord, buttonRecord, encodeBatch, formatFingerprint, formatRate, keyRecord, keySequences, moveRecord, parseFrame, parsePointer, place, releaseAllRecord, remoteSize, routeKey, scancodes, sequenceRecords, toRemote, wheelRecord, wheelUnits } from "../src/desktop-core.ts";
 
 const key = (code: string, modifiers: Partial<{ ctrl: boolean; alt: boolean; altGraph: boolean; meta: boolean }> = {}) => routeKey({ code, ctrl: false, alt: false, altGraph: false, meta: false, ...modifiers });
@@ -200,4 +200,11 @@ test("状态栏的上屏耗时：两次统计之间的平均值，没有新帧�
   assert.equal(averageMs(30, 10, { totalMs: 0, frames: 0 }), 3);
   assert.equal(averageMs(31.27, 12, { totalMs: 30, frames: 10 }), 0.6);
   assert.equal(averageMs(30, 10, { totalMs: 30, frames: 10 }), null);
+});
+
+test("播放缓冲：旧版存下的默认 100 ms 换成新默认，用户改过的值和改过之后再选的 100 不动", () => {
+  assert.deepEqual(reviseDesktopLatency({ desktopLatency: "100", fontSize: 15 }, "60"), { desktopLatency: "60", fontSize: 15, desktopLatencyRevised: true });
+  assert.deepEqual(reviseDesktopLatency({ desktopLatency: "240" }, "60"), { desktopLatency: "240", desktopLatencyRevised: true });
+  assert.deepEqual(reviseDesktopLatency({}, "60"), { desktopLatencyRevised: true });
+  assert.deepEqual(reviseDesktopLatency({ desktopLatency: "100", desktopLatencyRevised: true }, "60"), { desktopLatency: "100", desktopLatencyRevised: true });
 });

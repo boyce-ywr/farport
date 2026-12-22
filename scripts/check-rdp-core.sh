@@ -17,12 +17,16 @@ fetch() { # 名字 版本 校验和
 }
 fetch ironrdp-client 0.2.0 61e8bbf5712bc8c38aff8a2ac220d2e8c858b47837e284a602278b05e63659f1
 fetch ironrdp-session 0.14.1 b013db59d11b88bc4fe937a2fee2bbc0003db963a220e0e8290a63360c03b8ae
-(cd "$work" && patch -s -p2 --no-backup-if-mismatch < "$OLDPWD/rdp-core/vendor/ironrdp-f7d8a4dc.patch" && rm ironrdp-client/Cargo.lock ironrdp-session/Cargo.lock)
+fetch ironrdp-rdpsnd-native 0.9.0 2aac22f50bee8e6c373c58a522244a504a7f5edf1893b968efd6e8052d948851
+(cd "$work" && patch -s -p2 --no-backup-if-mismatch < "$OLDPWD/rdp-core/vendor/ironrdp-f7d8a4dc.patch" \
+  && patch -s -p2 --no-backup-if-mismatch < "$OLDPWD/rdp-core/vendor/farport-rdpsnd-late-audio.patch" \
+  && rm ironrdp-client/Cargo.lock ironrdp-session/Cargo.lock ironrdp-rdpsnd-native/Cargo.lock)
 diff -r "$work/ironrdp-client" rdp-core/vendor/ironrdp-client
 diff -r "$work/ironrdp-session" rdp-core/vendor/ironrdp-session
-echo "PASS · vendor 两个包 = crates.io 原包（校验和已核对）+ 上游 f7d8a4dc 的补丁，逐字节一致"
+diff -r "$work/ironrdp-rdpsnd-native" rdp-core/vendor/ironrdp-rdpsnd-native
+echo "PASS · vendor 三个包 = crates.io 原包（校验和已核对）+ 上游 f7d8a4dc 的补丁 + Farport 的迟到声音补丁，逐字节一致"
 
-# 2. 锁文件：IronRDP 总包是 0.18.0；只有打补丁的两个包不来自 crates.io；没有 git 来源。
+# 2. 锁文件：IronRDP 总包是 0.18.0；只有打补丁的三个包不来自 crates.io；没有 git 来源。
 python3 - <<'PY'
 import re
 def ironrdp(path):
@@ -37,13 +41,13 @@ core = ironrdp("rdp-core/Cargo.lock")
 for path, packages in (("rdp-core/Cargo.lock", core), ("windows/src-tauri/Cargo.lock", ironrdp("windows/src-tauri/Cargo.lock"))):
     assert packages.get("ironrdp", ("",))[0] == "0.18.0", f"{path}: ironrdp 不是 0.18.0"
     local = sorted(name for name, (_, source) in packages.items() if source is None)
-    assert local == ["ironrdp-client", "ironrdp-session"], f"{path}: 不来自 crates.io 的 IronRDP 包应只有打补丁的两个，实际 {local}"
-    assert (packages["ironrdp-client"][0], packages["ironrdp-session"][0]) == ("0.2.0", "0.14.1"), path
+    assert local == ["ironrdp-client", "ironrdp-rdpsnd-native", "ironrdp-session"], f"{path}: 不来自 crates.io 的 IronRDP 包应只有打补丁的三个，实际 {local}"
+    assert (packages["ironrdp-client"][0], packages["ironrdp-session"][0], packages["ironrdp-rdpsnd-native"][0]) == ("0.2.0", "0.14.1", "0.9.0"), path
     assert all(source in (None, "registry+https://github.com/rust-lang/crates.io-index") for _, source in packages.values()), f"{path}: IronRDP 包有别的来源"
     # Windows 版的锁文件里，每个 IronRDP 包的版本都和核心自己的锁文件一致（核心多出来的是测试用的服务端）。
     drift = {name: (version, core.get(name, ("没有",))[0]) for name, (version, _) in packages.items() if core.get(name, ("",))[0] != version}
     assert not drift, f"{path}: 与 rdp-core/Cargo.lock 的 IronRDP 版本不一致 {drift}"
-    print(f"PASS · {path}：ironrdp 0.18.0，{len(packages)} 个 IronRDP 包，仅 ironrdp-client 0.2.0 与 ironrdp-session 0.14.1 取自 vendor")
+    print(f"PASS · {path}：ironrdp 0.18.0，{len(packages)} 个 IronRDP 包，仅 ironrdp-client 0.2.0、ironrdp-session 0.14.1、ironrdp-rdpsnd-native 0.9.0 取自 vendor")
 PY
 
 # 3. 测试。--locked：锁文件有任何出入都直接失败。
