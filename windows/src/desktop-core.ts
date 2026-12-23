@@ -218,3 +218,76 @@ export function formatFingerprint(sha256: string): string {
   for (let index = 0; index < pairs.length; index += 16) lines.push(pairs.slice(index, index + 16).join(":"));
   return lines.join("\n");
 }
+
+// ---- 断线重连与连接记录 ----
+
+/** 定时器的来源。界面用 `Date.now` 和 `window.setInterval`，测试用假时钟。 */
+export interface Clock { now(): number; every(callback: () => void, ms: number): unknown; cancel(handle: unknown): void }
+/** 提示层上重连的两种画面：等下一次（倒数）、正在连（已等几秒）。 */
+export interface ReconnectView { kind: "waiting" | "attempting"; retry: number; limit: number; seconds: number }
+
+/**
+ * 一轮断线重连：现在是第几次、最多几次，以及提示层上每秒刷新一次的秒数。
+ * 只有一个定时器。提示层换成别的内容之前要先 `halt()`，否则下一秒它又把重连画面盖回去。
+ */
+export class ReconnectProgress {
+  private timer: unknown = null;
+  /** 第几次、最多几次。不在重连时为 null。 */
+  current: { retry: number; limit: number } | null = null;
+  private clock: Clock;
+  private render: (view: ReconnectView) => void;
+  constructor(clock: Clock, render: (view: ReconnectView) => void) { this.clock = clock; this.render = render; }
+
+  /** 断线了，`delayMs` 后做第 `retry` 次：马上显示一次，之后每秒倒数。 */
+  waiting(retry: number, limit: number, delayMs: number) {
+    this.halt();
+    const current = { retry, limit: Math.max(retry, limit) }, until = this.clock.now() + delayMs;
+    this.current = current;
+    this.tick(() => ({ kind: "waiting", ...current, seconds: Math.max(0, Math.ceil((until - this.clock.now()) / 1000)) }));
+  }
+
+  /** 开始连接。在一轮重连里时显示“正在第 k 次，已等几秒”并返回 true；普通的连接返回 false，什么都不显示。 */
+  attempting(): boolean {
+    this.halt();
+    const current = this.current;
+    if (!current) return false;
+    const started = this.clock.now();
+    this.tick(() => ({ kind: "attempting", ...current, seconds: Math.max(0, Math.floor((this.clock.now() - started) / 1000)) }));
+    return true;
+  }
+
+  /** 这一轮结束（连上、失败、用户停止、会话关闭）：停掉定时器，返回刚才是第几次；不在重连时返回 null。 */
+  finish(): { retry: number; limit: number } | null {
+    this.halt();
+    const current = this.current;
+    this.current = null;
+    return current;
+  }
+
+  /** 只停定时器，这一轮还算数。 */
+  halt() {
+    if (this.timer === null) return;
+    this.clock.cancel(this.timer);
+    this.timer = null;
+  }
+
+  private tick(view: () => ReconnectView) {
+    const show = () => this.render(view());
+    show();
+    this.timer = this.clock.every(show, 1000);
+  }
+}
+
+/** 会话的连接记录一条（见核心的 `LifecycleEntry`）。 */
+export interface LifecycleEntry { atMs: number; phase: string; detail: string }
+
+/**
+ * “复制连接诊断”里的连接记录。`current` 是正在用的会话（没有会话时为 null），`ended` 是最近关掉的那个会话关掉前的记录。
+ * 自动重连用完、用户停止重连之后会话已经关了，这时断线和重试的经过只在 `ended` 里。
+ */
+export function lifecycleReport(current: LifecycleEntry[] | null, ended: LifecycleEntry[] | null): string {
+  const lines = (log: LifecycleEntry[]) => log.map((entry) => `${new Date(entry.atMs).toISOString()}  ${entry.phase}  ${entry.detail}`).join("\n") || "(none)";
+  const parts = [current === null ? "desktop session lifecycle: (no session)" : `desktop session lifecycle:\n${lines(current)}`];
+  if (ended !== null && ended.length > 0) parts.push(`last ended desktop session lifecycle:\n${lines(ended)}`);
+  return parts.join("\n\n");
+}

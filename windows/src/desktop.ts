@@ -3,7 +3,7 @@
 import { Channel, invoke } from "@tauri-apps/api/core";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { save as pickSave } from "@tauri-apps/plugin-dialog";
-import { ackRecord, averageMs, buttonRecord, committedText, encodeBatch, formatFingerprint, formatRate, keyRecord, keySequences, moveRecord, parseFrame, parsePointer, place, releaseAllRecord, remoteSize, routeKey, screenshotName, sequenceRecords, toRemote, Wheel, type FramePacket, type InputRecord, type KeySequence, type LocalAction, type Placement } from "./desktop-core";
+import { ackRecord, averageMs, buttonRecord, committedText, encodeBatch, formatFingerprint, formatRate, keyRecord, keySequences, lifecycleReport, moveRecord, parseFrame, parsePointer, place, ReconnectProgress, releaseAllRecord, remoteSize, routeKey, screenshotName, sequenceRecords, toRemote, Wheel, type Clock, type FramePacket, type InputRecord, type KeySequence, type LifecycleEntry, type LocalAction, type Placement, type ReconnectView } from "./desktop-core";
 import { settings } from "./settings";
 import { failure, t } from "./i18n";
 import { host, saveHosts, state, type Host } from "./state";
@@ -50,6 +50,8 @@ export interface DesktopCallbacks {
   /** 会话已经交给独立窗口：从标签栏拿掉这个标签，不要关闭会话。 */
   detached: () => void;
 }
+
+const browserClock: Clock = { now: () => Date.now(), every: (callback, ms) => window.setInterval(callback, ms), cancel: (handle) => clearInterval(handle as number) };
 
 const formatDate = (seconds: number) => { const date = new Date(seconds * 1000); return seconds > 0 ? `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}-${String(date.getDate()).padStart(2, "0")}` : "—"; };
 /** 后端的失败提示以中文模板为词条的键，`{0}` 处是“地址:端口”。 */
@@ -230,9 +232,14 @@ export class Desktop {
   private requested = "";
   private generation = 0;
   private observer: ResizeObserver;
-  private countdown: number | null = null;
-  /** 这一轮断线重连：第几次、最多几次。重新连上或结束时清空。 */
-  private retrying: { retry: number; limit: number } | null = null;
+  /** 这一轮断线重连：第几次、最多几次，提示层上的倒数。重新连上、失败、停止或会话关闭时结束。 */
+  private reconnect = new ReconnectProgress(browserClock, (view) => this.showReconnect(view));
+  /** 断线的原因，等重连时显示在倒数前面。 */
+  private reconnectReason = "";
+  /** 最近关掉的会话在关掉前的连接记录。自动重连用完、停止重连之后，“复制连接诊断”从这里取断线经过。 */
+  private endedLog: LifecycleEntry[] | null = null;
+  /** 正在关的会话（取连接记录、等后端关闭）。复制诊断前先等它。 */
+  private closing: Promise<void> = Promise.resolve();
   /** 上一次统计时的上屏累计值，用来算这一秒每帧的上屏耗时。 */
   private renderMark = { totalMs: 0, frames: 0 };
   /** 最近的状态与统计，标签栏和状态栏读它。 */
@@ -398,43 +405,50 @@ export class Desktop {
     const previous = this.phase;
     this.phase = message.state;
     this.syncFocus();
-    if (this.countdown !== null) { clearInterval(this.countdown); this.countdown = null; }
+    this.reconnect.halt();
     if (message.state === "connecting") {
-      const retrying = this.retrying;
-      this.message(retrying ? t("正在重新连接（第 {0}/{1} 次）…", retrying.retry, retrying.limit) : t("正在连接…"));
+      // 重连中的这一次：对端不回应时要等到超时，期间显示已等几秒，可以停止。
+      if (!this.reconnect.attempting()) this.message(t("正在连接…"));
     } else if (message.state === "connected") {
       // 断线后重新连上：说一声，提示层收起。
-      if (this.retrying && previous === "connecting") toast(t("已重新连上远程桌面。"));
-      this.retrying = null;
+      if (this.reconnect.finish() && previous === "connecting") toast(t("已重新连上远程桌面。"));
       this.message(this.screen.stats.frames > 0 ? "" : t("已登录，等待画面…"));
       void this.rememberLogin();
       this.layout();
     } else if (message.state === "reconnecting") {
-      const retry = message.retry ?? 1, limit = Math.max(retry, message.limit ?? retry);
-      this.retrying = { retry, limit };
-      const until = Date.now() + (message.delayMs ?? 0), text = failureText(message);
-      const show = () => this.message(`${text} ${t("{0} 秒后重新连接（第 {1}/{2} 次）。", Math.max(0, Math.ceil((until - Date.now()) / 1000)), retry, limit)}`, "error",
-        [h("button", { class: "primary", dataset: { action: "reconnect-now" }, onclick: () => { if (this.session !== null) void invoke("rdp_reconnect", { id: this.session }); } }, t("立即重连")),
-         h("button", { dataset: { action: "stop-reconnect" }, onclick: () => void this.stopReconnecting() }, t("停止重连"))]);
-      show(); this.countdown = window.setInterval(show, 1000);
+      const retry = message.retry ?? 1;
+      this.reconnectReason = failureText(message);
+      this.reconnect.waiting(retry, message.limit ?? retry, message.delayMs ?? 0);
     } else if (message.state === "failed") void this.failed(message);
     else if (message.state === "closed" && this.overlay.dataset.kind !== "error") this.message(t("远程桌面已断开"), "error", [this.retryButton()]);
     this.callbacks.changed();
   }
 
-  /** 用户在等重连时点“停止重连”：结束会话，留下手动重连的入口。 */
+  /** 重连的提示：等下一次时倒数，给“立即重连”“停止重连”；正在连时显示已等几秒，给“停止重连”。 */
+  private showReconnect(view: ReconnectView) {
+    const stop = h("button", { dataset: { action: "stop-reconnect" }, onclick: () => void this.stopReconnecting() }, t("停止重连"));
+    if (view.kind === "attempting") {
+      const waited = view.seconds >= 1 ? ` ${t("已等待 {0} 秒。", view.seconds)}` : "";
+      this.paint(`${t("正在重新连接（第 {0}/{1} 次）…", view.retry, view.limit)}${waited}`, "progress", [stop]);
+      return;
+    }
+    this.paint(`${this.reconnectReason} ${t("{0} 秒后重新连接（第 {1}/{2} 次）。", view.seconds, view.retry, view.limit)}`, "error",
+      [h("button", { class: "primary", dataset: { action: "reconnect-now" }, onclick: () => { if (this.session !== null) void invoke("rdp_reconnect", { id: this.session }); } }, t("立即重连")), stop]);
+  }
+
+  /** 用户在等重连或重连中点“停止重连”：结束会话，留下手动重连的入口。
+   * 会话号和代次在 closeSession 里同步作废，之后到的状态消息不会再改提示层；后端关会话可能要几秒，不等它就先换提示。 */
   private async stopReconnecting() {
-    this.retrying = null;
-    await this.closeSession();
+    const closing = this.closeSession();
     if (!this.disposed) this.fail(t("已停止自动重连。"));
+    await closing;
   }
 
   /** 会话以失败结束：按失败的种类决定下一步。认证类的重新问密码，证书类的问用户，其余显示原因并给出能做的动作。 */
   private async failed(message: StateMessage) {
     const target = host(this.hostId), profile = this.profile, kind = message.failure?.kind ?? "";
     // 自动重连到最后一次仍没连上：说清楚试过几次，再给手动重连和系统客户端两条路。
-    const exhausted = this.retrying;
-    this.retrying = null;
+    const exhausted = this.reconnect.finish();
     await this.closeSession();
     if (this.disposed) return;
     if (!target || !profile) { this.fail(failureText(message), message.failure?.detail); return; }
@@ -480,8 +494,12 @@ export class Desktop {
     this.callbacks.changed();
   }
 
-  /** 画面上的提示层。`text` 为空即隐藏。 */
+  /** 画面上的提示层。`text` 为空即隐藏。换成别的提示时重连的倒数一并停掉，免得下一秒又被盖回去。 */
   private message(text: string, kind: "progress" | "error" = "progress", buttons: HTMLElement[] = [], detail?: string) {
+    this.reconnect.halt();
+    this.paint(text, kind, buttons, detail);
+  }
+  private paint(text: string, kind: "progress" | "error" = "progress", buttons: HTMLElement[] = [], detail?: string) {
     this.overlay.dataset.kind = text === "" ? "" : kind;
     this.overlay.style.display = text === "" ? "none" : "";
     if (text === "") { this.overlay.replaceChildren(); return; }
@@ -490,13 +508,23 @@ export class Desktop {
       detail !== undefined && detail !== "" && h("details", null, h("summary", null, t("详情")), h("pre", { class: "mono" }, detail))));
   }
 
-  private async closeSession() {
+  /** 关掉当前会话。会话号与代次同步作废（之后到的消息都丢掉），这一轮重连随之结束；关之前留一份连接记录给诊断用。 */
+  private closeSession(): Promise<void> {
     this.syncFocus(false);
     this.queue = [];
+    this.reconnect.finish();
     const id = this.session;
     this.session = null;
     this.generation += 1;
-    if (id !== null) await invoke("rdp_close", { id }).catch(() => {});
+    if (id === null) return this.closing;
+    const previous = this.closing;
+    this.closing = (async () => {
+      await previous;
+      const log = await invoke<LifecycleEntry[]>("rdp_lifecycle", { id }).catch(() => null);
+      if (log && log.length > 0) this.endedLog = log;
+      await invoke("rdp_close", { id }).catch(() => {});
+    })();
+    return this.closing;
   }
 
   // ---------- 画面与尺寸 ----------
@@ -732,7 +760,7 @@ export class Desktop {
     this.syncFocus(false);
     try { await invoke("rdp_popout", { id, title: this.title }); } catch (error) { toast(failure(error), "error"); return; }
     // 会话交给新窗口：这边不再收它的帧，也不关闭它。
-    this.session = null; this.generation += 1;
+    this.session = null; this.generation += 1; this.reconnect.finish();
     this.callbacks.detached();
   }
 
@@ -750,12 +778,12 @@ export class Desktop {
   async copyDiagnostics() {
     try {
       const base = await invoke<string>("diagnostics", { hostId: this.hostId });
-      const log = this.session === null ? [] : await invoke<{ atMs: number; phase: string; detail: string }[]>("rdp_lifecycle", { id: this.session });
-      const lines = log.map((entry) => `${new Date(entry.atMs).toISOString()}  ${entry.phase}  ${entry.detail}`);
+      await this.closing;
+      const current = this.session === null ? null : await invoke<LifecycleEntry[]>("rdp_lifecycle", { id: this.session });
       const stats = this.screen.stats;
       const keyboard = this.session === null ? null : await invoke<KeyboardState>("rdp_keyboard_state", { id: this.session }).catch(() => null);
       const keys = keyboard ? `keyboard hook: capture=${this.capture} installed=${keyboard.installed} installs=${keyboard.installs} failures=${keyboard.failures} callbacks=${keyboard.callbacks} candidates=${keyboard.candidates} injected=${keyboard.injected} forwarded=${keyboard.forwarded} last-key=${keyboard.lastKey}` : "keyboard hook: (no session)";
-      await navigator.clipboard.writeText(`${base}\n\ndesktop session lifecycle:\n${lines.join("\n") || "(none)"}\n\nrenderer: frames=${stats.frames} full=${stats.full} rects=${stats.rects} dropped=${stats.dropped} upload-ms=${stats.uploadMs.toFixed(1)} texture=${this.screen.width}x${this.screen.height} context-lost=${stats.lost}\nview-only=${this.viewOnly}\n${keys} win-reached-page=${this.captureMissed}`);
+      await navigator.clipboard.writeText(`${base}\n\n${lifecycleReport(current, this.endedLog)}\n\nrenderer: frames=${stats.frames} full=${stats.full} rects=${stats.rects} dropped=${stats.dropped} upload-ms=${stats.uploadMs.toFixed(1)} texture=${this.screen.width}x${this.screen.height} context-lost=${stats.lost}\nview-only=${this.viewOnly}\n${keys} win-reached-page=${this.captureMissed}`);
       toast(t("已复制连接诊断（不含密码与密钥内容）。"));
     } catch (error) { toast(failure(error), "error"); }
   }
@@ -765,7 +793,7 @@ export class Desktop {
     const profile = this.profile, status = this.status, items = ["RDP"];
     if (profile) items.push(profile.via ? t("经 {0} 的 SSH 通道", profile.via) : t("直连"));
     if (this.phase !== "connected" || !status) {
-      const retrying = this.retrying;
+      const retrying = this.reconnect.current;
       items.push(retrying && (this.phase === "connecting" || this.phase === "reconnecting") ? t("正在重新连接（第 {0}/{1} 次）", retrying.retry, retrying.limit)
         : this.phase === "connecting" ? t("正在连接…") : this.phase === "connected" ? t("已连接") : t("未连接"));
       if (this.viewOnly) items.push(t("只读"));
@@ -791,7 +819,7 @@ export class Desktop {
     window.removeEventListener("focus", this.windowFocus);
     window.removeEventListener("blur", this.windowBlur);
     this.observer.disconnect();
-    if (this.countdown !== null) clearInterval(this.countdown);
+    this.reconnect.finish();
     if (document.getElementById("app")!.classList.contains("desktop-fullscreen")) { document.getElementById("app")!.classList.remove("desktop-fullscreen"); void getCurrentWindow().setFullscreen(false); }
     await this.closeSession();
     this.element.remove();
