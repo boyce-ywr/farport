@@ -3150,8 +3150,6 @@ dependencies = [
 [[package]]
 name = "ironrdp-rdpsnd-native"
 version = "0.9.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "2aac22f50bee8e6c373c58a522244a504a7f5edf1893b968efd6e8052d948851"
 dependencies = [
  "cpal",
  "ironrdp-core",

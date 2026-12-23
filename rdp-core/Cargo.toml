@@ -61,11 +61,19 @@ ironrdp-cliprdr = "=0.9.1"
 ironrdp-cliprdr-native = "=0.9.1"
 windows-sys = { version = "0.61", features = ["Win32_UI_WindowsAndMessaging", "Win32_System_DataExchange", "Win32_System_Threading", "Win32_System_Com"] }
 
-# 动态分辨率缺陷的上游修复（提交 f7d8a4dc，在 0.18.0 的 tag 之后一天）只改了这两个包。
-# vendor/ 里是 crates.io 上 0.18.0 对应的原包加这一个补丁，见 vendor/README.md。
+# cpal 只给 examples/rdp-avsync.rs 录本机声卡回采用，版本跟随锁文件里 IronRDP 声音后端用的那份；
+# ironrdp-rdpsnd-native 给 tests/late_audio.rs 直接测 vendor 里补上的迟到判断。
+[target.'cfg(windows)'.dev-dependencies]
+cpal = "=0.17.3"
+ironrdp-rdpsnd-native = "=0.9.0"
+
+# 动态分辨率缺陷的上游修复（提交 f7d8a4dc，在 0.18.0 的 tag 之后一天）只改了前两个包；
+# 声音后端 ironrdp-rdpsnd-native 打的是 Farport 自己的补丁（网络卡顿后丢掉迟到的声音，保持音画同步）。
+# vendor/ 里是 crates.io 原包加补丁，见 vendor/README.md。
 [patch.crates-io]
 ironrdp-client = { path = "vendor/ironrdp-client" }
 ironrdp-session = { path = "vendor/ironrdp-session" }
+ironrdp-rdpsnd-native = { path = "vendor/ironrdp-rdpsnd-native" }
 
 # 进程内靶机做成独立程序：监听回环端口、打印收到的每个输入。实机验证壳的键盘与系统快捷键时用。
 [[example]]

@@ -38,3 +38,4 @@ farport-rdp-core = { path = "../../rdp-core", features = ["test-target"] }
 [patch.crates-io]
 ironrdp-client = { path = "../../rdp-core/vendor/ironrdp-client" }
 ironrdp-session = { path = "../../rdp-core/vendor/ironrdp-session" }
+ironrdp-rdpsnd-native = { path = "../../rdp-core/vendor/ironrdp-rdpsnd-native" }

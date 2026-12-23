@@ -22,8 +22,10 @@ pub struct Channels {
 }
 
 impl Channels {
+    /// 本机播放的缓冲。默认 60 ms：Windows Server 2025 回环实测，声音块约 20 ms 一块、间隔最大约 40 ms，
+    /// 加 ±15 ms 网络抖动也不断音；100 ms 时音画差多出约 40 ms。网络更差时由用户调高。
     pub fn latency(&self) -> Duration {
-        Duration::from_millis(self.latency_ms.unwrap_or(100).clamp(40, 300).into())
+        Duration::from_millis(self.latency_ms.unwrap_or(60).clamp(40, 300).into())
     }
 }
 
@@ -85,7 +87,7 @@ mod tests {
 
     #[test]
     fn audio_latency_defaults_and_bounds() {
-        for (latency_ms, expected) in [(None, 100), (Some(0), 40), (Some(160), 160), (Some(u16::MAX), 300)] {
+        for (latency_ms, expected) in [(None, 60), (Some(0), 40), (Some(160), 160), (Some(u16::MAX), 300)] {
             assert_eq!(Channels { latency_ms, ..Default::default() }.latency().as_millis(), expected);
         }
     }

@@ -446,7 +446,7 @@
   "每次询问": "Ask every time",
   "本机播放": "Play locally",
   "远端播放": "Play on remote computer",
-  "新连接生效。自动同步会共享文本、图片和文件；不信任的主机请选择每次询问或关闭。声音断续时可加大缓冲。": "Applies to new connections. Automatic sync shares text, images and files. For untrusted hosts, choose Ask every time or Off. Increase the buffer if audio breaks up.",
+  "新连接生效。自动同步会共享文本、图片和文件；不信任的主机请选择每次询问或关闭。缓冲越小，声音越贴近画面；声音断续时再加大。": "Applies to new connections. Automatic sync shares text, images and files. For untrusted hosts, choose Ask every time or Off. A smaller buffer keeps sound closer to the picture; increase it if audio breaks up.",
   "系统客户端连接本机转发端口，可能提示证书名称与 127.0.0.1 不符。请核对目标证书，并保持 Farport 运行。": "The system client uses a local forwarded port. The certificate name may not match 127.0.0.1. Verify the target certificate and keep Farport running.",
   "系统客户端不能逐次询问，本次将关闭剪贴板。": "The system client cannot ask for each copy. Clipboard sharing will be disabled.",
   "无法捕获系统快捷键，请用工具栏发送。": "Unable to capture system shortcuts. Send them from the toolbar instead.",
