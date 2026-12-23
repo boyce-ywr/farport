@@ -71,4 +71,7 @@
 
 ## 发布状态
 
-（发布后补）
+- 2026-12-24 发布：[win-v0.1.14](https://github.com/boyce-ywr/farport/releases/tag/win-v0.1.14)，没有标为 Latest（Latest 仍是 Mac 版 v0.1.35）。附件是安装包（7,901,160 字节）、`.sig` 和 `latest.json`。
+- `windows-latest` 里的 `latest.json` 已换成 0.1.14，与 `win-v0.1.14` 里的那份逐字节相同。
+- 从公开地址重新下载核对：安装包 SHA-256 `6aca3ab873f0e8fcb55963c1d69c9d371349e96281e95bab51c0d02d0c2ecc39`，与构建机上的一致；清单里的地址可下载，签名用升级公钥验证通过。
+- 应用内从 0.1.13 升级到 0.1.14 没有实测。
