@@ -47,7 +47,10 @@
 
 **发布前**
 
-（打包时补）
+- 安装包在 sh-win 上用 `windows/scripts/build-release.ps1` 打出，源码与本次提交逐文件核对一致。安装包 7,901,160 字节，SHA-256 `6aca3ab873f0e8fcb55963c1d69c9d371349e96281e95bab51c0d02d0c2ecc39`。
+- `latest.json` 的版本是 0.1.14，地址指向 `win-v0.1.14` 的安装包，签名与 `.sig` 一致；用 `tauri.conf.json` 里的升级公钥（DDD73447A19CE60A）离线验过安装包签名。
+- 同一份源码在 sh-win 上跑单测：前端 29 项、`src-tauri` 26 项、`rdp-core` 77 项，全部通过。
+- 这次没有在 sh-win 上安装 0.1.14 正式包，也没有从 0.1.13 应用内升级。
 
 ## 没有验证的部分
 
