@@ -574,5 +574,8 @@
   "远程桌面断线后自动重连": "Reconnect remote desktops automatically",
   "只在连上之后意外断开时重试，按 1、2、4、8、16、30 秒间隔最多 6 次，可随时停止；认证失败、证书问题不重试。新连接生效。": "Retries only after an established connection drops unexpectedly: up to 6 times at 1, 2, 4, 8, 16 and 30 s, and you can stop at any time. Authentication and certificate failures are never retried. Applies to new connections.",
   "截图只能保存为 .png 文件。": "Screenshots can only be saved as .png files.",
-  "本机系统先处理了 Win 键，捕获没有生效。请用工具栏“发送按键”发送 Win、Alt+Tab 等组合。": "Windows handled the Win key before Farport could capture it. Use “Send keys” on the toolbar for Win, Alt+Tab and similar shortcuts."
+  "本机系统先处理了 Win 键，捕获没有生效。请用工具栏“发送按键”发送 Win、Alt+Tab 等组合。": "Windows handled the Win key before Farport could capture it. Use “Send keys” on the toolbar for Win, Alt+Tab and similar shortcuts.",
+  "已等待 {0} 秒。": "Waited {0} s.",
+  "直连没有取到这次更新。": "The direct connection did not return this update.",
+  "经本机代理 {0} 失败（{1}），直连也失败（{2}）。": "Failed through the local proxy {0} ({1}), and the direct connection also failed ({2})."
 }

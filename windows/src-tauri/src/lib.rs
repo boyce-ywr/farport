@@ -670,7 +670,7 @@ async fn rdp_system_client(host_id: String, defaults: rdp::Defaults) -> Result<(
 #[tauri::command]
 fn askpass_answer(id: u64, value: Option<String>, save: bool) { askpass::answer(id, value, save) }
 
-/// 与 Mac 版一致：本机 7897 端口有代理在监听时，更新检查与下载经它访问 GitHub；否则沿用系统代理设置。
+/// 本机 7897 端口有代理在监听时，更新检查与下载先经它访问 GitHub，失败了界面再直连一次（见 src/update-route.ts）；没有时沿用系统代理设置。
 #[tauri::command(async)]
 fn update_proxy() -> Option<String> {
     let address = std::net::SocketAddr::from(([127, 0, 0, 1], 7897));

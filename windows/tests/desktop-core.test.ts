@@ -1,7 +1,7 @@
 // `npm test`：Node 自带的测试运行器直接跑 TypeScript（Node 22.18 以上）。不需要 Windows。
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { averageMs, committedText, reviseDesktopLatency, screenshotName, Wheel } from "../src/desktop-core.ts";
+import { averageMs, committedText, lifecycleReport, ReconnectProgress, reviseDesktopLatency, screenshotName, Wheel, type ReconnectView } from "../src/desktop-core.ts";
 import { ackRecord, buttonRecord, encodeBatch, formatFingerprint, formatRate, keyRecord, keySequences, moveRecord, parseFrame, parsePointer, place, releaseAllRecord, remoteSize, routeKey, scancodes, sequenceRecords, toRemote, wheelRecord, wheelUnits } from "../src/desktop-core.ts";
 
 const key = (code: string, modifiers: Partial<{ ctrl: boolean; alt: boolean; altGraph: boolean; meta: boolean }> = {}) => routeKey({ code, ctrl: false, alt: false, altGraph: false, meta: false, ...modifiers });
@@ -207,4 +207,93 @@ test("播放缓冲：旧版存下的默认 100 ms 换成新默认，用户改过
   assert.deepEqual(reviseDesktopLatency({ desktopLatency: "240" }, "60"), { desktopLatency: "240", desktopLatencyRevised: true });
   assert.deepEqual(reviseDesktopLatency({}, "60"), { desktopLatencyRevised: true });
   assert.deepEqual(reviseDesktopLatency({ desktopLatency: "100", desktopLatencyRevised: true }, "60"), { desktopLatency: "100", desktopLatencyRevised: true });
+});
+
+/** 假时钟：手动拨时间，到点的定时器才触发。 */
+function fakeClock() {
+  let now = 1_000_000, next = 1;
+  const timers = new Map<number, { callback: () => void; ms: number; due: number }>();
+  return {
+    clock: {
+      now: () => now,
+      every: (callback: () => void, ms: number) => { const id = next++; timers.set(id, { callback, ms, due: now + ms }); return id; },
+      cancel: (handle: unknown) => { timers.delete(handle as number); },
+    },
+    advance(ms: number) {
+      const end = now + ms;
+      for (;;) {
+        const due = [...timers.entries()].filter(([, timer]) => timer.due <= end).sort((a, b) => a[1].due - b[1].due)[0];
+        if (!due) break;
+        now = due[1].due; due[1].due += due[1].ms; due[1].callback();
+      }
+      now = end;
+    },
+    get pending() { return timers.size; },
+  };
+}
+
+test("断线重连：等待中倒数，停止后倒数不再刷新提示层", () => {
+  // 2026-12-23 实测的问题：点“停止重连”后，下一秒倒数又把“N 秒后重新连接”盖回提示层。
+  const time = fakeClock(), views: ReconnectView[] = [];
+  const progress = new ReconnectProgress(time.clock, (view) => views.push(view));
+  progress.waiting(4, 6, 8000);
+  assert.deepEqual(views, [{ kind: "waiting", retry: 4, limit: 6, seconds: 8 }]);
+  time.advance(1000);
+  assert.deepEqual(views.at(-1), { kind: "waiting", retry: 4, limit: 6, seconds: 7 });
+  assert.deepEqual(progress.finish(), { retry: 4, limit: 6 });
+  const shown = views.length;
+  time.advance(10_000);
+  assert.equal(views.length, shown, "停止之后不应再刷新");
+  assert.equal(time.pending, 0);
+  assert.equal(progress.current, null);
+  assert.equal(progress.attempting(), false, "这一轮结束后的连接不算重连");
+});
+
+test("断线重连：换别的提示时 halt 停掉倒数，这一轮还在", () => {
+  const time = fakeClock(), views: ReconnectView[] = [];
+  const progress = new ReconnectProgress(time.clock, (view) => views.push(view));
+  progress.waiting(2, 6, 2000);
+  progress.halt();
+  time.advance(5000);
+  assert.equal(views.length, 1);
+  assert.deepEqual(progress.current, { retry: 2, limit: 6 });
+});
+
+test("断线重连：正在连的那一次显示已等几秒，可以停止", () => {
+  // 对端不回应时一次尝试要等到超时（约 20 秒），期间提示层要有进度和“停止重连”。
+  const time = fakeClock(), views: ReconnectView[] = [];
+  const progress = new ReconnectProgress(time.clock, (view) => views.push(view));
+  assert.equal(progress.attempting(), false, "第一次连接不显示重连进度");
+  assert.deepEqual(views, []);
+  progress.waiting(5, 6, 16_000);
+  time.advance(16_000);
+  assert.deepEqual(views.at(-1), { kind: "waiting", retry: 5, limit: 6, seconds: 0 });
+  assert.equal(progress.attempting(), true);
+  assert.deepEqual(views.at(-1), { kind: "attempting", retry: 5, limit: 6, seconds: 0 });
+  time.advance(12_500);
+  assert.deepEqual(views.at(-1), { kind: "attempting", retry: 5, limit: 6, seconds: 12 });
+  assert.equal(time.pending, 1, "倒数和计时共用一个定时器");
+  progress.finish();
+  const shown = views.length;
+  time.advance(10_000);
+  assert.equal(views.length, shown);
+  assert.equal(time.pending, 0);
+});
+
+test("连接诊断：会话关掉以后仍带上它的断线与重试记录", () => {
+  // 2026-12-23 实测的问题：重试用完后会话已关，诊断里只有“(none)”。
+  const ended = [
+    { atMs: Date.UTC(2026, 11, 23, 8, 0, 0), phase: "ended", detail: "kind=NetworkLost code=- detail=connection reset" },
+    { atMs: Date.UTC(2026, 11, 23, 8, 0, 0, 5), phase: "retry-wait", detail: "retry=6 delay=30000ms" },
+    { atMs: Date.UTC(2026, 11, 23, 8, 0, 31), phase: "failed", detail: "" },
+  ];
+  const text = lifecycleReport(null, ended);
+  assert.match(text, /^desktop session lifecycle: \(no session\)\n\nlast ended desktop session lifecycle:\n/);
+  assert.ok(text.includes("2026-12-23T08:00:00.005Z  retry-wait  retry=6 delay=30000ms"), text);
+  assert.ok(text.includes("kind=NetworkLost"), text);
+  // 重新连上以后两段都在：当前会话在前。
+  const both = lifecycleReport([{ atMs: Date.UTC(2026, 11, 23, 8, 1, 0), phase: "connected", detail: "size=1280x800" }], ended);
+  assert.ok(both.indexOf("connected") < both.indexOf("retry-wait"), both);
+  assert.equal(lifecycleReport([], null), "desktop session lifecycle:\n(none)");
+  assert.equal(lifecycleReport(null, []), "desktop session lifecycle: (no session)");
 });
