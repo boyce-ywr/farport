@@ -73,13 +73,13 @@ HTML 可引用同级目录或子目录中的图片、CSS、SVG、字体和媒体
 
 **旧版 0.1.8 构建 9 用户请更新**：当前版本包含预览服务闪退修复。
 
-从 [GitHub Releases](https://github.com/boyce-ywr/farport/releases/latest) 下载稳定版。**当前正式版为 0.1.34（40）**，内嵌 Windows 远程桌面加入只读、截图、更多特殊键和断线重连提示，经 SSH 或跳板时状态栏显示到 SSH 主机的延迟；0.1.33 起可在桌面标签中内嵌连接 Windows 远程桌面（RDP：NLA 登录、证书指纹确认、钥匙串保存密码，可经 SSH 或跳板转发），向 Windows OpenSSH 主机贴附件不再报错，herdr 中的复制可经 Farport 写入 Mac 剪贴板；0.1.32 起侧栏主机支持分组管理（多分组、未分组、组排序与折叠），输入框可直接粘贴截图；0.1.31 起终端窗格新增可视化输入框（⌘⇧E），长文本和附件编辑好再一次发送；Windows 原生 Shell 的 SSH 主机可以管理 herdr 会话，设置中可让 HTML 预览默认允许脚本；0.1.30 起远程桌面连 macOS 屏幕共享时可以正常复制粘贴；0.1.29 起侧栏主机可手动排序；0.1.28 起会话页卡片可手动排序；0.1.27 起 herdr 窗格里的 Docker 容器支持附件粘贴和路径点击，herdr 会话可停止、恢复和重命名；0.1.25 起本机终端可设置默认用 tmux、Zellij 或 herdr 打开；0.1.24 起“会话”页在 tmux 之外支持 Zellij 和 herdr，主机可设置连接时自动进入；终端输出中的路径可按住 Cmd 点击，tmux 中运行在 Docker 容器里的程序输出的路径也能按挂载换算后打开；0.1.21 起提供内嵌远程桌面第一期（预览）；0.1.19 起支持远端 tmux 中 Docker 容器的截图粘贴与全屏程序复制。验证范围及签名、安装限制见 [版本说明](docs/releases/0.1.34.md)。
+从 [GitHub Releases](https://github.com/boyce-ywr/farport/releases/latest) 下载稳定版。**当前正式版为 0.1.35（41）**，与 Windows 0.1.14 同步发布，Mac 应用本身没有功能改动；0.1.34 起内嵌 Windows 远程桌面加入只读、截图、更多特殊键和断线重连提示，经 SSH 或跳板时状态栏显示到 SSH 主机的延迟；0.1.33 起可在桌面标签中内嵌连接 Windows 远程桌面（RDP：NLA 登录、证书指纹确认、钥匙串保存密码，可经 SSH 或跳板转发），向 Windows OpenSSH 主机贴附件不再报错，herdr 中的复制可经 Farport 写入 Mac 剪贴板；0.1.32 起侧栏主机支持分组管理（多分组、未分组、组排序与折叠），输入框可直接粘贴截图；0.1.31 起终端窗格新增可视化输入框（⌘⇧E），长文本和附件编辑好再一次发送；Windows 原生 Shell 的 SSH 主机可以管理 herdr 会话，设置中可让 HTML 预览默认允许脚本；0.1.30 起远程桌面连 macOS 屏幕共享时可以正常复制粘贴；0.1.29 起侧栏主机可手动排序；0.1.28 起会话页卡片可手动排序；0.1.27 起 herdr 窗格里的 Docker 容器支持附件粘贴和路径点击，herdr 会话可停止、恢复和重命名；0.1.25 起本机终端可设置默认用 tmux、Zellij 或 herdr 打开；0.1.24 起“会话”页在 tmux 之外支持 Zellij 和 herdr，主机可设置连接时自动进入；终端输出中的路径可按住 Cmd 点击，tmux 中运行在 Docker 容器里的程序输出的路径也能按挂载换算后打开；0.1.21 起提供内嵌远程桌面第一期（预览）；0.1.19 起支持远端 tmux 中 Docker 容器的截图粘贴与全屏程序复制。验证范围及签名、安装限制见 [版本说明](docs/releases/0.1.35.md)。
 
 | 你的 Mac | 下载 |
 | --- | --- |
-| Apple Silicon（M 系列） | [Apple Silicon 版](https://github.com/boyce-ywr/farport/releases/download/v0.1.34/Farport-0.1.34-arm64.dmg) |
-| Intel 芯片 | [Intel 版](https://github.com/boyce-ywr/farport/releases/download/v0.1.34/Farport-0.1.34-x86_64.dmg) |
-| 不确定芯片，或需要两种架构 | [Universal 通用版](https://github.com/boyce-ywr/farport/releases/download/v0.1.34/Farport-0.1.34-universal.dmg) |
+| Apple Silicon（M 系列） | [Apple Silicon 版](https://github.com/boyce-ywr/farport/releases/download/v0.1.35/Farport-0.1.35-arm64.dmg) |
+| Intel 芯片 | [Intel 版](https://github.com/boyce-ywr/farport/releases/download/v0.1.35/Farport-0.1.35-x86_64.dmg) |
+| 不确定芯片，或需要两种架构 | [Universal 通用版](https://github.com/boyce-ywr/farport/releases/download/v0.1.35/Farport-0.1.35-universal.dmg) |
 
 1. 打开 DMG，将 **Farport.app** 拖入 **Applications（应用程序）**。
 2. 从“应用程序”打开 Farport。升级前请先保存工作并退出旧版。
@@ -97,14 +97,14 @@ HTML 可引用同级目录或子目录中的图片、CSS、SVG、字体和媒体
 
 ### Windows 版
 
-Windows 版是独立实现的客户端（Tauri 2 + WebView2，SSH 与 SFTP 调用系统自带的 OpenSSH），版本号与 Mac 版分开，**当前为 0.1.13**。
+Windows 版是独立实现的客户端（Tauri 2 + WebView2，SSH 与 SFTP 调用系统自带的 OpenSSH），版本号与 Mac 版分开，**当前为 0.1.14**。
 
 | 系统 | 下载 |
 | --- | --- |
-| Windows 10 / 11，x64 | [Farport_0.1.13_x64-setup.exe](https://github.com/boyce-ywr/farport/releases/download/win-v0.1.13/Farport_0.1.13_x64-setup.exe) |
+| Windows 10 / 11，x64 | [Farport_0.1.14_x64-setup.exe](https://github.com/boyce-ywr/farport/releases/download/win-v0.1.14/Farport_0.1.14_x64-setup.exe) |
 
 1. 运行安装包。按当前用户安装到 `%LOCALAPPDATA%\Farport`，不需要管理员权限；需要 WebView2 运行时（Windows 11 自带）。
-2. 安装包没有代码签名证书，首次运行时 SmartScreen 会提示“未知发布者”。请先核对 [Release](https://github.com/boyce-ywr/farport/releases/tag/win-v0.1.13) 里的 SHA-256 校验清单。
+2. 安装包没有代码签名证书，首次运行时 SmartScreen 会提示“未知发布者”。请先核对 [Release](https://github.com/boyce-ywr/farport/releases/tag/win-v0.1.14) 里的 SHA-256 校验清单。
 3. 之后在应用内升级：启动时或在设置中检查更新，下载后用内置公钥校验签名再安装。
 
 已有的页面：终端（标签、分屏、多窗口、可视化输入框、附件）、会话（tmux / Zellij / herdr）、Agent 会话、文件与预览编辑、传输、隧道与服务模板、主机监控、内嵌远程桌面（RDP，含剪贴板与声音）。主机配置 `hosts.json` 与 Mac 版格式相同，可以互相导入导出（不含密码和私钥）；密码保存在 Windows 凭据管理器。
